@@ -2198,6 +2198,73 @@ window.addEventListener('drop', async (e) => {
   if (e.dataTransfer.files.length) await importFiles(e.dataTransfer.files);
 });
 
+// Windows 桌面端兜底滚轮：App 把滚轮事件转发到 __biquWheel。
+// 原生滚轮若已生效（会先触发 wheel 事件），这里跳过，避免双倍滚动。
+let NATIVE_WHEEL_AT = 0;
+document.addEventListener('wheel', () => { NATIVE_WHEEL_AT = Date.now(); }, { passive: true, capture: true });
+function wheelScrollChain(start, dx, dy) {
+  // 从指针所在元素向上找第一个能沿该方向滚动的容器（与浏览器的滚动链一致）。
+  for (let n = start; n && n.nodeType === 1; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    const canY = /(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1;
+    const canX = /(auto|scroll)/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 1;
+    let moved = false;
+    if (canY && dy) { const b = n.scrollTop; n.scrollTop = b + dy; moved = n.scrollTop !== b; }
+    if (canX && dx) { const b = n.scrollLeft; n.scrollLeft = b + dx; moved = moved || n.scrollLeft !== b; }
+    if (moved) return true;
+  }
+  return false;
+}
+window.__biquWheel = function (x, y, dx, dy) {
+  const target = document.elementFromPoint(x, y) || document.body;
+  setTimeout(() => {
+    if (Date.now() - NATIVE_WHEEL_AT < 150) return; // 原生滚轮已处理
+    wheelScrollChain(target, dx, dy);
+  }, 40);
+};
+
+// Windows 桌面端兜底编辑快捷键：App 拦截 Ctrl+C/V/X/A 后通过此函数与页面交互。
+window.__biquEdit = function (cmd, text) {
+  const el = document.activeElement;
+  const isField = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !el.disabled;
+  if (cmd === 'copy') {
+    if (isField && typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd) {
+      return el.value.slice(el.selectionStart, el.selectionEnd);
+    }
+    return String(window.getSelection ? window.getSelection() : '');
+  }
+  if (cmd === 'cut') {
+    if (!isField || el.readOnly || typeof el.selectionStart !== 'number') return '';
+    const s = el.selectionStart, e = el.selectionEnd;
+    if (s === e) return '';
+    const sel = el.value.slice(s, e);
+    el.setRangeText('', s, e, 'end');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return sel;
+  }
+  if (cmd === 'paste') {
+    if (typeof text !== 'string' || !text) return false;
+    if (isField && !el.readOnly) {
+      const s = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+      const e = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+      el.setRangeText(text, s, e, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    if (el && el.isContentEditable) {
+      document.execCommand('insertText', false, text);
+      return true;
+    }
+    return false;
+  }
+  if (cmd === 'selectAll') {
+    if (isField) { el.select(); return true; }
+    document.execCommand('selectAll');
+    return true;
+  }
+  return '';
+};
+
 renderDetail();
 refresh();
 if (!STANDALONE) {

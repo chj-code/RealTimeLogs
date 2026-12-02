@@ -6,6 +6,7 @@ import 'dart:ui' show FontFeature, lerpDouble;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -344,6 +345,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     _panelWidth.dispose();
     _panelCtrl.dispose();
     _uiTimer?.cancel();
+    _wheelTimer?.cancel();
     _serverSub?.cancel();
     _server?.dispose();
     _portController.dispose();
@@ -1326,79 +1328,198 @@ class _RelayHomePageState extends State<RelayHomePage>
       color: bg,
       child: Opacity(
         opacity: ready ? 1 : 0,
-        child: InAppWebView(
-          key: ValueKey(port),
-          initialUrlRequest: URLRequest(url: WebUri('http://127.0.0.1:$port/')),
-          initialSettings: _webSettings(),
-          initialUserScripts: UnmodifiableListView<UserScript>([
-            UserScript(
-              source: _bootBackgroundJs,
-              injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        child: _wrapWindowsWheel(
+          InAppWebView(
+            key: ValueKey(port),
+            initialUrlRequest: URLRequest(
+              url: WebUri('http://127.0.0.1:$port/'),
             ),
-            // 告诉页面“我在桌面端里”：是否连接中转由 App 通过 liveSet() 控制。
-            UserScript(
-              source: 'window.__biquHost = true;',
-              injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-            ),
-          ]),
-          onWebViewCreated: (controller) {
-            _webController = controller;
-            _canGoBack = false;
-            controller.addJavaScriptHandler(
-              handlerName: 'biquTheme',
-              callback: (args) {
-                _applyWebTheme(args.isEmpty ? null : args.first);
-              },
-            );
-            controller.addJavaScriptHandler(
-              handlerName: 'biquSave',
-              callback: _saveExport,
-            );
-            // 页面点“清空”：连同中转的回放缓存一起清，否则下次监听会把旧日志放回来。
-            controller.addJavaScriptHandler(
-              handlerName: 'biquClear',
-              callback: (args) {
-                _server?.clearData();
-              },
-            );
-          },
-          onUpdateVisitedHistory: (controller, url, isReload) {
-            _syncBackState();
-          },
-          onLoadStop: (controller, url) async {
-            _markViewerReady(port, url);
-            _syncBackState();
-            // 页面（重新）加载后告诉它当前是否在监听，监听中才会连接。
-            unawaited(_pushLiveState());
-            final theme = await controller.evaluateJavascript(
-              source: "document.documentElement.dataset.theme || 'dark'",
-            );
-            _applyWebTheme(theme);
-          },
-          onReceivedError: (controller, request, error) {
-            if (request.isForMainFrame == true) {
-              _markViewerReady(port, request.url);
-            }
-          },
-          onJsAlert: (controller, request) async {
-            await _showMessage(request.message ?? '');
-            return JsAlertResponse(
-              handledByClient: true,
-              action: JsAlertResponseAction.CONFIRM,
-            );
-          },
-          // 分析器页面的“清空”用 confirm 确认，必须由桌面端弹窗，否则会被直接当作取消。
-          onJsConfirm: (controller, request) async {
-            final ok = await _showMessage(request.message ?? '', confirm: true);
-            return JsConfirmResponse(
-              handledByClient: true,
-              action: ok
-                  ? JsConfirmResponseAction.CONFIRM
-                  : JsConfirmResponseAction.CANCEL,
-            );
-          },
+            initialSettings: _webSettings(),
+            initialUserScripts: UnmodifiableListView<UserScript>([
+              UserScript(
+                source: _bootBackgroundJs,
+                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+              ),
+              // 告诉页面“我在桌面端里”：是否连接中转由 App 通过 liveSet() 控制。
+              UserScript(
+                source: 'window.__biquHost = true;',
+                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+              ),
+            ]),
+            onWebViewCreated: (controller) {
+              _webController = controller;
+              _canGoBack = false;
+              controller.addJavaScriptHandler(
+                handlerName: 'biquTheme',
+                callback: (args) {
+                  _applyWebTheme(args.isEmpty ? null : args.first);
+                },
+              );
+              controller.addJavaScriptHandler(
+                handlerName: 'biquSave',
+                callback: _saveExport,
+              );
+              // 页面点“清空”：连同中转的回放缓存一起清，否则下次监听会把旧日志放回来。
+              controller.addJavaScriptHandler(
+                handlerName: 'biquClear',
+                callback: (args) {
+                  _server?.clearData();
+                },
+              );
+            },
+            onUpdateVisitedHistory: (controller, url, isReload) {
+              _syncBackState();
+            },
+            onLoadStop: (controller, url) async {
+              _markViewerReady(port, url);
+              _syncBackState();
+              // 页面（重新）加载后告诉它当前是否在监听，监听中才会连接。
+              unawaited(_pushLiveState());
+              final theme = await controller.evaluateJavascript(
+                source: "document.documentElement.dataset.theme || 'dark'",
+              );
+              _applyWebTheme(theme);
+            },
+            onReceivedError: (controller, request, error) {
+              if (request.isForMainFrame == true) {
+                _markViewerReady(port, request.url);
+              }
+            },
+            onJsAlert: (controller, request) async {
+              await _showMessage(request.message ?? '');
+              return JsAlertResponse(
+                handledByClient: true,
+                action: JsAlertResponseAction.CONFIRM,
+              );
+            },
+            // 分析器页面的“清空”用 confirm 确认，必须由桌面端弹窗，否则会被直接当作取消。
+            onJsConfirm: (controller, request) async {
+              final ok = await _showMessage(
+                request.message ?? '',
+                confirm: true,
+              );
+              return JsConfirmResponse(
+                handledByClient: true,
+                action: ok
+                    ? JsConfirmResponseAction.CONFIRM
+                    : JsConfirmResponseAction.CANCEL,
+              );
+            },
+          ),
         ),
       ),
+    );
+  }
+
+  // Windows 上插件自带的滚轮转发（WebView2 SendMouseInput）和键盘快捷键在本应用里不可靠：
+  // 1) 滚轮事件直接交给页面的 __biquWheel（页面侧会检测原生滚轮是否已生效，避免双倍滚动）。
+  // 2) Ctrl+C/V/X/A 通过 Flutter 剪贴板与页面 __biquEdit 桥接；Focus 只包住 WebView 子树，
+  //    不影响外部端口输入框等 Flutter 控件。macOS 由 MainFlutterWindow.swift 原生处理。
+  Widget _wrapWindowsWheel(Widget web) {
+    if (defaultTargetPlatform != TargetPlatform.windows) return web;
+    return Focus(
+      skipTraversal: true,
+      onKeyEvent: _onWindowsWebKey,
+      child: Listener(
+        onPointerSignal: (signal) {
+          if (signal is PointerScrollEvent) {
+            _queueWheel(signal.localPosition, signal.scrollDelta);
+          }
+        },
+        child: web,
+      ),
+    );
+  }
+
+  KeyEventResult _onWindowsWebKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final kb = HardwareKeyboard.instance;
+    if (!kb.isControlPressed || kb.isAltPressed || kb.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.keyC) {
+      unawaited(_webEditCopy(cut: false));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyX) {
+      unawaited(_webEditCopy(cut: true));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyV) {
+      unawaited(_webEditPaste());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyA) {
+      final web = _webController;
+      if (web != null) {
+        unawaited(
+          web
+              .evaluateJavascript(
+                source: "window.__biquEdit&&window.__biquEdit('selectAll')",
+              )
+              .catchError((_) {}),
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _webEditCopy({required bool cut}) async {
+    final web = _webController;
+    if (web == null) return;
+    final cmd = cut ? 'cut' : 'copy';
+    try {
+      final res = await web.evaluateJavascript(
+        source: "window.__biquEdit&&window.__biquEdit('$cmd')",
+      );
+      if (res is String && res.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: res));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _webEditPaste() async {
+    final web = _webController;
+    if (web == null) return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text;
+      if (text == null || text.isEmpty) return;
+      await web.evaluateJavascript(
+        source:
+            "window.__biquEdit&&window.__biquEdit('paste',${jsonEncode(text)})",
+      );
+    } catch (_) {}
+  }
+
+  // 滚轮按 16ms 合并后再发给页面，避免每个滚轮事件都做一次 JS 调用。
+  Offset? _wheelPos;
+  Offset _wheelDelta = Offset.zero;
+  Timer? _wheelTimer;
+
+  void _queueWheel(Offset pos, Offset delta) {
+    _wheelPos = pos;
+    _wheelDelta += delta;
+    _wheelTimer ??= Timer(const Duration(milliseconds: 16), _flushWheel);
+  }
+
+  void _flushWheel() {
+    _wheelTimer = null;
+    final web = _webController;
+    final pos = _wheelPos;
+    final d = _wheelDelta;
+    _wheelDelta = Offset.zero;
+    if (web == null || pos == null || (d.dx == 0 && d.dy == 0)) return;
+    // Flutter 的 scrollDelta 正值表示向下滚动，与 DOM scrollBy 方向一致。
+    unawaited(
+      web
+          .evaluateJavascript(
+            source:
+                'window.__biquWheel&&window.__biquWheel(${pos.dx},${pos.dy},${d.dx},${d.dy})',
+          )
+          .catchError((_) {}),
     );
   }
 
