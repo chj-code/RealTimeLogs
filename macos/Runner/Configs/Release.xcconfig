@@ -1,0 +1,7 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+
+// 只打 Apple 芯片包。Xcode 27 的 lipo 不再支持 `-verify_arch arm64 x86_64` 一次校验两个架构，
+// Flutter 3.41.9 的 release_unpack_macos 会因此误报“不包含架构”。
+ARCHS = arm64
+ONLY_ACTIVE_ARCH = NO
