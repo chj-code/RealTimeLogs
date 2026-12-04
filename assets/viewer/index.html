@@ -47,7 +47,8 @@
 /* 列表配色：时间与各日志类型（模块列）分色，浅色 / 深色各一套，保证在对应底色上都看得清。 */
 :root[data-theme=light]{--t-time:#2b5fa8;--t-app:#5b4bd5;--t-http:#0b77b8;--t-socket:#15803d;--t-analytics:#b45309;--t-route:#475569;--t-nfc:#be185d;--t-discover:#0f766e;--t-other:#6b7380}
 :root,:root[data-theme=dark]{--t-time:#8ab4ff;--t-app:#b4a6ff;--t-http:#67c1ee;--t-socket:#6fdc9a;--t-analytics:#f5c05c;--t-route:#aab4c3;--t-nfc:#f48fb1;--t-discover:#5fd3c4;--t-other:#9aa3af}
-*{box-sizing:border-box;overscroll-behavior:none}
+*{box-sizing:border-box}
+/* 只在页面根上禁止回弹；不能用 * 通配：内部 overflow 容器（如行、代码块）设置后会截断滚轮冒泡，导致列表无法滚动。 */
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);position:fixed;inset:0;width:100%}
 button,input,select{font:inherit;color:inherit}
@@ -267,8 +268,8 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 
 /* ---------- JSON 折叠树：键 / 字符串 / 数字 / 布尔 / null 用不同颜色 ---------- */
 .jl{white-space:pre-wrap;word-break:break-all;font:12px/17px var(--mono)}
-.jl .jt{display:inline-block;width:14px;text-indent:0;text-align:center;font-size:10px;color:var(--muted);cursor:pointer;user-select:none}
-.jl .jt:hover{color:var(--accent)}
+.jl .jt{display:inline-block;width:18px;text-indent:0;text-align:center;font-size:14px;line-height:1;color:var(--muted);cursor:pointer;user-select:none;border-radius:4px;vertical-align:-1px}
+.jl .jt:hover{background:var(--accent-bg);color:var(--accent)}
 .jl .jk{color:var(--jk)}.jl .js{color:var(--js)}.jl .jn{color:var(--jn)}.jl .jb{color:var(--jb);font-weight:600}
 .jl .jz{color:var(--jz);font-style:italic}.jl .jp{color:var(--jp)}
 .jl .jc{color:var(--muted);background:rgba(127,127,127,.16);border-radius:8px;padding:0 7px;margin:0 3px;cursor:pointer;font-size:11px}
@@ -308,9 +309,9 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .kv div:nth-child(odd){color:var(--muted)}
 .kv div:nth-child(even){word-break:break-all}
 .blk{margin:10px 0;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-.blk .bh{display:flex;align-items:center;gap:4px;margin:0;padding:7px 8px;font-weight:600;cursor:pointer;user-select:none;border-radius:8px}
+.blk .bh{display:flex;align-items:center;gap:6px;margin:0;padding:7px 8px;font-weight:600;cursor:pointer;user-select:none;border-radius:8px}
 .blk .bh:hover{background:var(--panel2)}
-.blk .bh .car{flex:none;display:inline-block;width:14px;color:var(--muted);transition:transform .12s}
+.blk .bh .car{flex:none;display:inline-block;width:20px;font-size:16px;line-height:1;text-align:center;color:var(--muted);transition:transform .12s}
 .blk.fold .bh .car{transform:rotate(-90deg)}
 .blk .bh .bt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .blk .bh .tools{margin-left:auto;display:flex;gap:4px;flex:none}
@@ -318,7 +319,7 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .blk.fold .jsonly{display:none}
 .blk .bbody{padding:0 8px 8px}
 .blk.fold .bbody{display:none}
-.blk pre,.blk .jtree{border-radius:6px}
+.blk pre,.blk .jtree{border-radius:6px;max-height:max(760px,82vh)}
 .ev-sub{margin:12px 0 4px;font-weight:600}
 pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;max-height:420px;overflow:auto;font:12px/1.5 var(--mono)}
 
@@ -637,8 +638,15 @@ async function importTexts(files) {
 function closeImport(id) {
   const idx = S.imports.findIndex((b) => b.id === id);
   if (idx < 0) return;
-  for (const e of S.imports[idx].entries) forgetEntry(e);
+  const bag = S.imports[idx];
+  for (const e of bag.entries) forgetEntry(e, bag.map);
+  if (bag.map) bag.map.clear();
   S.imports.splice(idx, 1);
+  if (bag.isMirror && bag.mirrorId && window.flutter_inappwebview) {
+    try {
+      window.flutter_inappwebview.callHandler('biquCloseMirror', bag.mirrorId);
+    } catch (_) {}
+  }
   if (S.source === id) {
     S.source = STANDALONE && S.imports.length ? S.imports[0].id : 'live';
     S.sel = null;
@@ -660,7 +668,8 @@ function renderSources() {
   bar.hidden = false;
   bar.innerHTML = (STANDALONE ? '' : chip('live', '实时', S.all.length, false))
     + S.imports.map((b) => chip(b.id, b.label, b.entries.length, true)).join('');
-  const liveOn = !STANDALONE && S.source === 'live' && !$('#liveBox').hidden;
+  const curBag = S.imports.find((b) => b.id === S.source);
+  const liveOn = (!STANDALONE && S.source === 'live' && !$('#liveBox').hidden) || (curBag && curBag.isMirror === true);
   $('#followLbl').hidden = !liveOn;
 }
 async function importFiles(fileList) {
@@ -669,6 +678,80 @@ async function importFiles(fileList) {
   if (files.length) await importTexts(files);
 }
 window.__loadText = (name, text) => importTexts([{ name, text }]);   // 供调试/自动化测试
+
+window.__openMirrorTab = (id, label) => {
+  const tabId = 'mir-' + id;
+  let bag = S.imports.find((b) => b.id === tabId);
+  if (!bag) {
+    bag = {
+      id: tabId,
+      mirrorId: id,
+      name: label,
+      label,
+      entries: [],
+      isMirror: true,
+      map: new Map(),
+      runs: new Map(),
+    };
+    S.imports.push(bag);
+  }
+  S.source = tabId;
+  S.sel = null;
+  clearFilters();
+  S.tab = 'logs';
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'view-logs'));
+  refresh();
+};
+
+window.__appendMirrorEntries = (id, session, entries) => {
+  if (!Array.isArray(entries) || !entries.length) return;
+  const tabId = 'mir-' + id;
+  const bag = S.imports.find((b) => b.id === tabId);
+  // 若镜像 Tab 已被用户关闭，直接忽略后续残余条目，不再自动重建。
+  if (!bag) return;
+  if (!bag.map) bag.map = new Map();
+  if (!bag.runs) bag.runs = new Map();
+  let run = bag.runs.get(session);
+  if (!run) {
+    run = { name: session, label: session, count: 0, skipped: 0, bytes: 0 };
+    bag.runs.set(session, run);
+  }
+  let added = false;
+  for (const j of entries) {
+    const e = toEntry(j, run);
+    if (!e) { run.skipped++; continue; }
+    const key = session + ':' + e.id;
+    e._key = key;
+    const old = bag.map.get(key);
+    if (old) {
+      const keepI = old.i;
+      const bytes = old._bytes;
+      Object.assign(old, e, { i: keepI, _bytes: bytes, _key: key });
+      accountReplace(old, utf8Len(JSON.stringify(j)));
+      delete old._h; delete old._hi; delete old._rp; delete old._pj; delete old._jl; delete old._mh; delete old._mw; delete old._sm;
+      continue;
+    }
+    accountNew(e, utf8Len(JSON.stringify(j)));
+    bag.map.set(key, e);
+    bag.entries.push(e);
+    run.count++;
+    added = true;
+  }
+  if (added) {
+    bag.entries.sort((a, b) => a.t - b.t || a.id - b.id);
+    bag.entries.forEach((e, i) => { e.i = i; });
+  }
+  trimLogs();
+  if (S.source === tabId) {
+    applyFilters();
+    if (U.logMode === 'chat') buildChat();
+    if (S.sel && !selStillThere()) { S.sel = null; renderDetail(); }
+    const follow = S.follow && S.tab === 'logs';
+    renderAll({ ...(follow ? followTarget() : { anchor: true }), noSide: false });
+  } else {
+    renderSources();
+  }
+};
 
 /* ===================== 搜索与筛选 ===================== */
 function hay(e) {
@@ -698,11 +781,25 @@ function makeMatcher() {
   if (inc.length) S.hlRe = new RegExp(inc.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
   return (e) => { const h = hay(e); return inc.every((t) => h.includes(t)) && !exc.some((t) => h.includes(t)); };
 }
+function parseLocalInput(s, isEnd) {
+  if (!s) return NaN;
+  const m = String(s).trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) {
+    const t = new Date(s).getTime();
+    return Number.isNaN(t) ? NaN : (isEnd ? t + 999 : t);
+  }
+  const hasSec = m[6] != null;
+  const sec = hasSec ? Number(m[6]) : (isEnd ? 59 : 0);
+  const ms = isEnd ? 999 : 0;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), sec, ms).getTime();
+}
 function applyFilters() {
   const f = S.f;
   const m = makeMatcher();
-  const from = f.from ? new Date(f.from).getTime() : -Infinity;
-  const to = f.to ? new Date(f.to).getTime() + 999 : Infinity;
+  const fromVal = parseLocalInput(f.from, false);
+  const toVal = parseLocalInput(f.to, true);
+  const from = Number.isNaN(fromVal) ? -Infinity : fromVal;
+  const to = Number.isNaN(toVal) ? Infinity : toVal;
   const passFacet = (e, skip) => FACETS.every((x) => x.k === skip || !f[x.k].size || f[x.k].has(x.get(e)));
   const passExType = (e) => !f.excludeTypes.size || !f.excludeTypes.has(e.type);
   const all = currentLogs();
@@ -832,7 +929,7 @@ function renderSide() {
     <input type="text" id="q" placeholder="关键字，空格=且，-词=排除" value="${esc(f.q)}">
     <label class="chk"><input type="checkbox" id="rx" ${f.regex ? 'checked' : ''}>正则表达式（按行匹配）</label>
     ${S.qBad ? '<div style="color:var(--error);margin-top:4px">正则表达式写法有误</div>' : ''}
-    <div class="fh">时间范围</div>
+    <div class="fh">时间范围<span style="display:inline-flex;gap:6px;align-items:center">${(f.from || f.to) ? '<span class="link" data-act="clearTime">清空</span>' : ''}<button class="btn" style="padding:2px 8px;font-size:11px;line-height:1.4" data-act="applyTime">确认</button></span></div>
     <input type="datetime-local" step="1" id="tf" value="${esc(f.from)}">
     <div style="height:6px"></div>
     <input type="datetime-local" step="1" id="tt" value="${esc(f.to)}">
@@ -1568,9 +1665,7 @@ function renderDetail() {
       <button data-act="context" title="清除筛选，只按时间看这条日志前后 5 秒">前后 5 秒</button>
       <button data-act="clearSel" title="取消选择 (Esc)">✕</button></div>
     <div class="dbody">
-      <div class="kv"><div>级别</div><div><span class="lv lv-${e.level}">${LEVEL_TEXT[e.level]}</span></div>
-        <div>类型</div><div>${esc(e.type)}</div><div>模块</div><div>${esc(e.module) || '-'}</div>
-        <div>运行</div><div>${esc(e.runLabel)}（${esc(e.run)}）</div><div>ID</div><div>${e.id}</div>
+      <div class="kv">
         <div>来源</div><div>${esc(e.source) || '-'}</div>${e.prefix ? `<div>前缀</div><div>${esc(e.prefix)}</div>` : ''}
         ${tags ? `<div>标签</div><div style="white-space:pre-wrap">${esc(tags)}</div>` : ''}
         ${e.truncated ? '<div>提示</div><div>内容在写入前已被截断</div>' : ''}</div>
@@ -1750,10 +1845,10 @@ let logBytes = 0;
 function syncLogBytes() { window.__logBytes = logBytes; }
 function accountNew(e, bytes) { e._bytes = bytes; logBytes += bytes; syncLogBytes(); }
 function accountReplace(e, bytes) { logBytes += bytes - (e._bytes || 0); e._bytes = bytes; syncLogBytes(); }
-function forgetEntry(e) {
+function forgetEntry(e, map) {
   logBytes -= e._bytes || 0;
   e._bytes = 0;
-  if (e._key) LIVE.map.delete(e._key);
+  if (map && e._key) map.delete(e._key);
 }
 /** 超出 512MB 时先丢最旧的实时日志，再从最早的导入里丢。 */
 function trimLogs() {
@@ -1774,15 +1869,17 @@ function trimLogs() {
     const bag = S.imports[i];
     let n = 0;
     while (n < bag.entries.length && logBytes > LOG_MAX_BYTES) {
-      logBytes -= bag.entries[n]._bytes || 0;
-      if (S.sel === bag.entries[n]) S.sel = null;
+      const old = bag.entries[n];
+      logBytes -= old._bytes || 0;
+      if (bag.map && old._key) bag.map.delete(old._key);
+      if (S.sel === old) S.sel = null;
       n++;
     }
     if (n) {
       bag.entries.splice(0, n);
       bag.entries.forEach((e, k) => { e.i = k; });
     }
-    if (!bag.entries.length) S.imports.splice(i, 1);
+    if (!bag.entries.length && !bag.isMirror) S.imports.splice(i, 1);
     else i++;
   }
   if (S.source !== 'live' && !S.imports.some((b) => b.id === S.source)) S.source = 'live';
@@ -2036,6 +2133,19 @@ document.addEventListener('click', (ev) => {
     case 'resetAll': resetAll(); break;
     case 'theme': cycleTheme(); break;
     case 'extraDel': S.f.extras.splice(Number(d.i), 1); refresh(); break;
+    case 'applyTime': {
+      const tfEl = $('#tf');
+      const ttEl = $('#tt');
+      S.f.from = tfEl ? tfEl.value : '';
+      S.f.to = ttEl ? ttEl.value : '';
+      refresh();
+      break;
+    }
+    case 'clearTime':
+      S.f.from = '';
+      S.f.to = '';
+      refresh();
+      break;
     case 'bucket': S.f.from = toInput(Number(d.a)); S.f.to = toInput(Number(d.b)); refresh(); break;
     case 'open': selectEntry(currentLogs()[Number(d.i)], false); break;
     case 'source':
@@ -2118,8 +2228,6 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.id === 'rx') { S.f.regex = t.checked; refresh(); }
-  else if (t.id === 'tf') { S.f.from = t.value; refresh(); }
-  else if (t.id === 'tt') { S.f.to = t.value; refresh(); }
   else if (t.id === 'incWarn') { S.includeWarn = t.checked; renderErrors(); }
   else if (t.id === 'sortSel') { S.sort = t.value; refresh(); }
   else if (t.id === 'wrapSel') { U.wrap = Number(t.value); saveUI(); renderLogs({ anchor: true }); }

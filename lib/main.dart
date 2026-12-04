@@ -10,18 +10,42 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:window_manager/window_manager.dart';
 
+import 'relay/peer_client.dart';
 import 'relay/relay_server.dart';
+import 'ui/device_panel.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+    await windowManager.ensureInitialized();
+    const windowOptions = WindowOptions(
+      titleBarStyle: TitleBarStyle.hidden,
+      windowButtonVisibility: true,
+    );
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
   runApp(BiQuLogsApp(light: _ThemeStore.loadLight()));
 }
 
-/// 记住上次的深浅色。沙盒里这份文件和窗口标题栏读的是同一处。
+/// 记住上次的深浅色。macOS 沙盒里这份文件和窗口标题栏读的是同一处。
 class _ThemeStore {
   static File get _file {
-    final home = Platform.environment['HOME'] ?? '';
-    return File('$home/Library/Application Support/biqu_logs/theme');
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'] ?? '';
+      return File('$home/Library/Application Support/biqu_logs/theme');
+    }
+    final base =
+        Platform.environment['APPDATA'] ??
+        Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        Directory.current.path;
+    final sep = Platform.pathSeparator;
+    return File('$base${sep}biqu_logs${sep}theme');
   }
 
   static bool loadLight() {
@@ -228,10 +252,12 @@ class RelayHomePage extends StatefulWidget {
 }
 
 class _RelayHomePageState extends State<RelayHomePage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WindowListener {
   static const _defaultPort = 8787;
   static const _viewerAsset = 'assets/viewer/index.html';
   static const _railWidth = 68.0;
+  static const _titleBarHeight = 38.0;
+  static const _macTrafficLightsWidth = 76.0;
 
   /// 展开后的默认宽度。
   static const _panelDefaultWidth = 260.0;
@@ -302,17 +328,41 @@ class _RelayHomePageState extends State<RelayHomePage>
   bool get _started => _server?.lastPort != null;
 
   Future<void>? _serverReady;
+  bool _isMaximized = false;
+  late final PeerMirrorClient _mirrorClient;
 
   @override
   void initState() {
     super.initState();
+    _mirrorClient = PeerMirrorClient(
+      onNotify: _notify,
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
     _panelCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 220),
       value: 1,
     );
+    if (Platform.isWindows || Platform.isLinux) {
+      windowManager.addListener(this);
+      windowManager.isMaximized().then((value) {
+        if (mounted) setState(() => _isMaximized = value);
+      });
+    }
     _refreshAddresses();
     _serverReady = _ensureServer();
+  }
+
+  @override
+  void onWindowMaximize() {
+    if (mounted) setState(() => _isMaximized = true);
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    if (mounted) setState(() => _isMaximized = false);
   }
 
   /// 启动就拉起本机分析器页面，没开始监听也能导入、查看外部日志。
@@ -320,6 +370,12 @@ class _RelayHomePageState extends State<RelayHomePage>
     final server = RelayServer(
       loadViewer: () => rootBundle.loadString(_viewerAsset),
     );
+    server.onShareOffer = _confirmShareOffer;
+    server.onShareFileReceived = _onShareFileReceived;
+    server.onMirrorOffer = _confirmMirrorOffer;
+    server.onMirrorStarted = _onMirrorStarted;
+    server.onMirrorEntries = _onMirrorEntries;
+    server.onMirrorClosed = _onMirrorClosed;
     _server = server;
     _serverSub = server.changes.listen((_) => _scheduleUi());
     try {
@@ -342,6 +398,10 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   @override
   void dispose() {
+    if (Platform.isWindows || Platform.isLinux) {
+      windowManager.removeListener(this);
+    }
+    unawaited(_mirrorClient.dispose());
     _panelWidth.dispose();
     _panelCtrl.dispose();
     _uiTimer?.cancel();
@@ -486,16 +546,13 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   /// 暂停监听：断开手机，已收到的日志仍留在页面里。
   Future<void> _pause() async {
+    if (_mirrorClient.isActive) {
+      await _mirrorClient.stop(notifyPeer: true, silent: true);
+    }
     // 先停手机再让网页断开：网页的连接还开着时，手机最后发来的日志也能收齐。
     await _server?.stop();
     await _pushLiveState();
     if (mounted) setState(() {});
-  }
-
-  /// 监听中改端口：先暂停，再用新端口继续，日志保留。
-  Future<void> _changePort() async {
-    await _pause();
-    await _start();
   }
 
   /// 连接数和计数变化很频繁，合并成每 200ms 刷新一次界面。
@@ -590,6 +647,157 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (mounted) setState(() {});
   }
 
+  void _notify(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+    );
+  }
+
+  Future<bool> _confirmShareOffer(IncomingShareOffer offer) async {
+    if (!mounted) return false;
+    final sizeText = offer.bytes < 1024 * 1024
+        ? '${(offer.bytes / 1024).toStringAsFixed(1)} KB'
+        : '${(offer.bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black26,
+      builder: (_) => AlertDialog(
+        title: const Text('收到本地日志共享请求', style: TextStyle(fontSize: 15)),
+        content: Text(
+          '来自：${offer.fromIp}'
+          '${offer.deviceName.isNotEmpty ? '（${offer.deviceName}）' : ''}\n'
+          '文件：${offer.fileName}（$sizeText）\n\n'
+          '接受后将在独立的日志标签页中打开，不会混入当前实时日志。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('拒绝'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('接受'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  void _onShareFileReceived(IncomingShareOffer offer, Uint8List bytes) {
+    final text = utf8.decode(bytes, allowMalformed: true);
+    final label = offer.deviceName.isNotEmpty
+        ? '共享 · ${offer.deviceName} · ${offer.fileName}'
+        : '共享 · ${offer.fileName}';
+    unawaited(_openLogText(label, text));
+    _notify('已接收共享日志：${offer.fileName}');
+  }
+
+  Future<bool> _confirmMirrorOffer(IncomingMirrorOffer offer) async {
+    if (!mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black26,
+      builder: (_) => AlertDialog(
+        title: const Text('收到实时日志镜像请求', style: TextStyle(fontSize: 15)),
+        content: Text(
+          '来自：${offer.fromIp}'
+          '${offer.deviceName.isNotEmpty ? '（${offer.deviceName}）' : ''}\n\n'
+          '接受后将新建独立的「镜像」标签页实时接收对方推送的日志，双方随时可主动断开。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('拒绝'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('接受'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  void _onMirrorStarted(ActiveInboundMirror mirror) {
+    final web = _webController;
+    if (web == null) return;
+    unawaited(
+      web.evaluateJavascript(
+        source:
+            'window.__openMirrorTab(${jsonEncode(mirror.mirrorId)}, ${jsonEncode(mirror.displayLabel)});',
+      ),
+    );
+    _notify('实时镜像已建立（来自 ${mirror.fromIp}）');
+  }
+
+  void _onMirrorEntries(
+    String mirrorId,
+    String session,
+    List<dynamic> entries,
+  ) {
+    final web = _webController;
+    if (web == null) return;
+    unawaited(
+      web.evaluateJavascript(
+        source:
+            'window.__appendMirrorEntries(${jsonEncode(mirrorId)}, ${jsonEncode(session)}, ${jsonEncode(entries)});',
+      ),
+    );
+  }
+
+  void _onMirrorClosed(String mirrorId, String reason) {
+    if (reason == 'peer_closed') {
+      _notify('对方已关闭实时镜像');
+    } else if (reason == 'local_closed') {
+      _notify('已断开入站实时镜像');
+    } else if (reason == 'disconnected') {
+      _notify('入站实时镜像连接已断开');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _startOutboundMirror() async {
+    final server = _server;
+    if (server == null) return;
+    if (!server.isRunning) {
+      _notify('请先点击「开始」监听后再开启实时镜像');
+      return;
+    }
+    final target = await showPeerTargetDialog(
+      context,
+      title: '开启实时镜像',
+      actionLabel: '发起镜像',
+      subtitle: '输入对方电脑 IP，对方弹窗确认后，本机收到的手机实时日志将同步到对方的独立镜像标签页。',
+    );
+    if (target == null || !mounted) return;
+    final devices = server.devices;
+    final deviceLabel = devices.isEmpty
+        ? '实时日志'
+        : devices.map((d) => d.displayName).join(', ');
+    await _mirrorClient.start(
+      target: target,
+      fromName: Platform.localHostname,
+      deviceLabel: deviceLabel,
+      source: server.phoneLogFrames,
+    );
+  }
+
+  Future<void> _openLogText(String fileName, String text) async {
+    final web = _webController;
+    if (web == null) return;
+    await web.evaluateJavascript(
+      source:
+          'window.__loadText(${jsonEncode(fileName)}, ${jsonEncode(text)});',
+    );
+    await _pullLogBytes();
+    if (mounted) setState(() {});
+  }
+
   void _copy(String text) {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
@@ -600,17 +808,82 @@ class _RelayHomePageState extends State<RelayHomePage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Row(
+      body: Column(
         children: [
-          _buildPanelShell(),
-          _PanelResizeHandle(
-            enabled: _panelExpanded,
-            onDrag: _resizePanel,
-            onReset: _resetPanelWidth,
-          ),
+          _buildTitleBar(),
           Expanded(
-            child: _viewerPort != null ? _buildViewer() : _buildPlaceholder(),
+            child: Row(
+              children: [
+                _buildPanelShell(),
+                _PanelResizeHandle(
+                  enabled: _panelExpanded,
+                  onDrag: _resizePanel,
+                  onReset: _resetPanelWidth,
+                ),
+                Expanded(
+                  child: _viewerPort != null
+                      ? _buildViewer()
+                      : _buildPlaceholder(),
+                ),
+              ],
+            ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTitleBar() {
+    final scheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
+    final isMac = Platform.isMacOS;
+    final showWinButtons = Platform.isWindows || Platform.isLinux;
+
+    return Container(
+      height: _titleBarHeight,
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(
+          bottom: BorderSide(color: scheme.outline.withValues(alpha: 0.6)),
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(width: isMac ? _macTrafficLightsWidth : 12),
+          _statusRow(_listening, _started, _server),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onDoubleTap: () async {
+                if (await windowManager.isMaximized()) {
+                  await windowManager.unmaximize();
+                } else {
+                  await windowManager.maximize();
+                }
+              },
+              child: const DragToMoveArea(child: SizedBox.expand()),
+            ),
+          ),
+          if (showWinButtons) ...[
+            WindowCaptionButton.minimize(
+              brightness: brightness,
+              onPressed: () => windowManager.minimize(),
+            ),
+            if (_isMaximized)
+              WindowCaptionButton.unmaximize(
+                brightness: brightness,
+                onPressed: () => windowManager.unmaximize(),
+              )
+            else
+              WindowCaptionButton.maximize(
+                brightness: brightness,
+                onPressed: () => windowManager.maximize(),
+              ),
+            WindowCaptionButton.close(
+              brightness: brightness,
+              onPressed: () => windowManager.close(),
+            ),
+          ],
         ],
       ),
     );
@@ -656,7 +929,6 @@ class _RelayHomePageState extends State<RelayHomePage>
     final started = _started;
     final canImport = _viewerPort != null;
     final typed = _port;
-    final portChanged = listening && typed != null && typed != server!.port;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -694,52 +966,105 @@ class _RelayHomePageState extends State<RelayHomePage>
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
-          child: _statusPill(listening, started),
-        ),
+        const SizedBox(height: 8),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
             children: [
               _card(
-                title: '监听',
                 children: [
-                  TextField(
-                    controller: _portController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(5),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        height: 30,
+                        child: Center(
+                          child: Text(
+                            '端口：',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Container(
+                          height: 30,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          decoration: BoxDecoration(
+                            color: theme.inputDecorationTheme.fillColor,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: listening
+                                  ? scheme.outline.withValues(alpha: 0.45)
+                                  : scheme.outline,
+                            ),
+                          ),
+                          child: TextField(
+                            controller: _portController,
+                            enabled: !listening,
+                            maxLines: 1,
+                            keyboardType: TextInputType.number,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.2,
+                              color: listening
+                                  ? scheme.onSurface.withValues(alpha: 0.5)
+                                  : scheme.onSurface,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(5),
+                            ],
+                            onChanged: (_) => setState(() {}),
+                            onSubmitted: (_) {
+                              if (!listening) _start();
+                            },
+                            decoration: null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 70,
+                        height: 30,
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(70, 30),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 0,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          onPressed: listening ? _pause : _start,
+                          icon: Icon(
+                            listening
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            listening ? '停止' : '开始',
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      ),
                     ],
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) {
-                      if (portChanged) _changePort();
-                    },
-                    decoration: InputDecoration(
-                      labelText: '端口',
-                      helperText: listening ? '当前监听 ${server!.port}' : null,
-                      errorText: typed == null ? '请输入 1024–65535' : null,
-                    ),
                   ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: listening ? _pause : _start,
-                    icon: Icon(
-                      listening
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 18,
-                    ),
-                    label: Text(
-                      listening ? '暂停监听' : (started ? '继续监听' : '开始监听'),
-                    ),
-                  ),
-                  if (portChanged) ...[
-                    const SizedBox(height: 8),
-                    FilledButton.tonal(
-                      onPressed: _changePort,
-                      child: Text('改用端口 $typed'),
+                  if (typed == null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '端口需在 1024–65535 之间',
+                      style: TextStyle(color: scheme.error, fontSize: 11.5),
                     ),
                   ],
                   if (_error != null) ...[
@@ -768,18 +1093,11 @@ class _RelayHomePageState extends State<RelayHomePage>
               ),
               _card(
                 title: '连接',
-                trailing: server?.lastPort != null
-                    ? IconButton(
-                        tooltip: '刷新电脑 IP',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _refreshAddresses,
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                      )
-                    : null,
                 children: server?.lastPort != null
                     ? _buildConnectInfo(server!)
                     : [_buildIdleHint(started)],
               ),
+              _card(title: '协作镜像', children: _buildMirrorSection(server)),
               _card(
                 title: '运行状态',
                 children: [
@@ -925,36 +1243,102 @@ class _RelayHomePageState extends State<RelayHomePage>
     );
   }
 
+  Widget _statusRow(bool listening, bool started, RelayServer? server) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final ip = _lanAddresses.isNotEmpty ? _lanAddresses.first : null;
+    final port =
+        (listening ? server?.lastPort : null) ?? _port ?? server?.lastPort;
+    final endpoint = ip == null ? null : (port != null ? '$ip:$port' : ip);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _statusPill(listening, started),
+        const SizedBox(width: 8),
+        if (endpoint != null)
+          Tooltip(
+            message: '点击复制 $endpoint',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => _copy(endpoint),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      endpoint,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.copy_rounded,
+                      size: 13,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          Text(
+            '未检测到 IP',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        const SizedBox(width: 2),
+        SizedBox(
+          width: 24,
+          height: 24,
+          child: IconButton(
+            padding: EdgeInsets.zero,
+            tooltip: '刷新电脑 IP',
+            onPressed: _refreshAddresses,
+            icon: Icon(
+              Icons.refresh_rounded,
+              size: 15,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _statusPill(bool listening, bool started) {
     final theme = Theme.of(context);
     final color = _statusColor(listening, started);
     final text = _statusText(listening, started);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            text,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(width: 7),
-            Text(
-              text,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -993,7 +1377,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Widget _card({
-    required String title,
+    String? title,
     Widget? trailing,
     required List<Widget> children,
   }) {
@@ -1002,7 +1386,9 @@ class _RelayHomePageState extends State<RelayHomePage>
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: title != null
+          ? const EdgeInsets.fromLTRB(12, 10, 12, 12)
+          : const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(12),
@@ -1011,13 +1397,15 @@ class _RelayHomePageState extends State<RelayHomePage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(title, style: _kicker(theme))),
-              ?trailing,
-            ],
-          ),
-          const SizedBox(height: 8),
+          if (title != null) ...[
+            Row(
+              children: [
+                Expanded(child: Text(title, style: _kicker(theme))),
+                ?trailing,
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           ...children,
         ],
       ),
@@ -1036,8 +1424,8 @@ class _RelayHomePageState extends State<RelayHomePage>
     final theme = Theme.of(context);
     return Text(
       started
-          ? '已暂停，日志仍保留在右侧。点击「继续监听」后，手机会重新连接。'
-          : '点击「开始监听」后，这里会显示电脑的 IP、端口和 App 连接方式。不监听也可以直接导入外部日志查看。',
+          ? '已暂停，日志仍保留在右侧。点击「开始」后，手机会重新连接。'
+          : '点击「开始」后等待 App 连接。不监听也可以直接导入外部日志查看。',
       style: theme.textTheme.bodySmall?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
         height: 1.45,
@@ -1045,48 +1433,149 @@ class _RelayHomePageState extends State<RelayHomePage>
     );
   }
 
-  /// 开始监听后一直保留：电脑 IP、端口和 App 连接方式。暂停时也不收起。
+  List<Widget> _buildMirrorSection(RelayServer? server) {
+    final scheme = Theme.of(context).colorScheme;
+    final outboundStatus = _mirrorClient.status;
+    final outboundTarget = _mirrorClient.target;
+    final inbounds = server?.inboundMirrors ?? const <ActiveInboundMirror>[];
+
+    String statusLabel(OutboundMirrorStatus s) {
+      switch (s) {
+        case OutboundMirrorStatus.waitingConfirm:
+          return '等待对方确认…';
+        case OutboundMirrorStatus.active:
+          return '镜像中';
+        case OutboundMirrorStatus.retrying:
+          return '断线重试中（1/1）…';
+        case OutboundMirrorStatus.idle:
+          return '';
+      }
+    }
+
+    return [
+      if (outboundStatus == OutboundMirrorStatus.idle)
+        SizedBox(
+          width: double.infinity,
+          height: 34,
+          child: FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(double.infinity, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: server != null ? _startOutboundMirror : null,
+            child: const Text('实时镜像到他人', style: TextStyle(fontSize: 12.5)),
+          ),
+        )
+      else
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '发往 ${outboundTarget?.display ?? ''}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      statusLabel(outboundStatus),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: outboundStatus == OutboundMirrorStatus.active
+                            ? _ShellTheme.listening
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => _mirrorClient.stop(),
+                child: const Text('断开', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      for (final m in inbounds) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '来自 ${m.fromIp}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      m.deviceName.isNotEmpty ? '接收中 · ${m.deviceName}' : '接收中',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: _ShellTheme.listening,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => server?.stopInboundMirror(m.mirrorId),
+                child: const Text('断开', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ];
+  }
+
+  /// 连接状态与在线设备列表。
   List<Widget> _buildConnectInfo(RelayServer server) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final listening = server.isRunning;
     final phones = server.phoneCount;
-    final port = server.lastPort!;
     return [
-      if (_lanAddresses.isEmpty)
-        Text(
-          '未检测到局域网 IP，请确认电脑已连接 Wi-Fi 或网线。',
-          style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-        )
-      else ...[
-        for (final ip in _lanAddresses) _buildValueRow('IP', ip),
-        _buildValueRow('端口', '$port'),
-        if (_lanAddresses.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 2, bottom: 4),
-            child: Text(
-              '检测到多个 IP，请选择与手机在同一网络的那一个。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ),
-      ],
-      const SizedBox(height: 10),
-      Text('App 连接方式', style: _kicker(theme)),
-      const SizedBox(height: 6),
-      Text(
-        '1. 手机和电脑连接同一个 Wi-Fi\n'
-        '2. 在 App 的实时日志设置中填写上面的 IP 和端口\n'
-        '3. 连接成功后，日志会实时显示在右侧',
-        style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
-      ),
-      if (_lanAddresses.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        for (final ip in _lanAddresses) _buildUrlRow('ws://$ip:$port/ingest'),
-      ],
-      const SizedBox(height: 8),
       Row(
         children: [
           Container(
@@ -1103,103 +1592,30 @@ class _RelayHomePageState extends State<RelayHomePage>
           Expanded(
             child: Text(
               !listening
-                  ? '已暂停，继续监听后手机会重新连接'
-                  : (phones > 0 ? 'App 已连接：$phones 台' : '等待 App 连接'),
+                  ? '已暂停，点击「开始」后手机会重新连接'
+                  : (phones > 0 ? '已连接设备：$phones 台' : '等待 App 连接…'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
       ),
-      const SizedBox(height: 8),
-      Text(
-        '首次监听时 macOS 可能弹出防火墙提示，请选择允许。',
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: scheme.onSurfaceVariant,
-          height: 1.4,
+      if (listening)
+        OnlineDevicesSection(
+          server: server,
+          onOpenLog: _openLogText,
+          onNotify: (msg) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(msg),
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          },
         ),
-      ),
     ];
-  }
-
-  Widget _buildValueRow(String label, String value) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: scheme.surface,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 32,
-                child: Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: SelectableText(
-                  value,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: '复制$label',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _copy(value),
-                icon: Icon(
-                  Icons.copy_rounded,
-                  size: 16,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUrlRow(String url) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: SelectableText(
-              url,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                color: scheme.onSurface,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: '复制连接地址',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _copy(url),
-            icon: Icon(
-              Icons.copy_rounded,
-              size: 15,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _logSizeMeter(RelayServer? server) {
@@ -1364,6 +1780,16 @@ class _RelayHomePageState extends State<RelayHomePage>
                 handlerName: 'biquClear',
                 callback: (args) {
                   _server?.clearData();
+                },
+              );
+              // 关闭镜像标签页时，同步向对端下发 mirror_stop 断开镜像连接。
+              controller.addJavaScriptHandler(
+                handlerName: 'biquCloseMirror',
+                callback: (args) {
+                  final id = args.isNotEmpty ? '${args.first}' : '';
+                  if (id.isNotEmpty) {
+                    unawaited(_server?.stopInboundMirror(id));
+                  }
                 },
               );
             },
