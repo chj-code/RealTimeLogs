@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// 已连接的手机设备信息（用于桌面端实时在线列表展示与交互命令路由）。
+/// 手机设备信息（在线 / 断联均用于桌面端列表展示；仅在线设备可发交互命令）。
 class ConnectedDevice {
   const ConnectedDevice({
     required this.connectionId,
@@ -19,6 +19,8 @@ class ConnectedDevice {
     this.env = '',
     this.debugControlSupported = false,
     this.debugState = const {},
+    this.online = true,
+    this.disconnectedAt,
   });
 
   /// 本次 WebSocket 连接的唯一标识，用于向该连接发命令。
@@ -35,8 +37,78 @@ class ConnectedDevice {
   final bool debugControlSupported;
   final Map<String, Object?> debugState;
 
+  /// 当前是否在线；断联后仍保留在本轮监听生命周期内，便于回看日志。
+  final bool online;
+
+  /// 断联时间；在线时为空。
+  final DateTime? disconnectedAt;
+
   String get displayName =>
       name.isNotEmpty ? name : (session.isNotEmpty ? session : ip);
+
+  /// 跨重连识别同一台设备的稳定键：按 IP + 设备名去重。
+  /// hello 到达前可能只有 IP，此时用临时键，hello 后会合并到正式键。
+  String get identityKey {
+    final ipNorm = ip.trim();
+    final nameNorm = name.trim();
+    final hasIp = ipNorm.isNotEmpty && ipNorm != 'unknown';
+    if (hasIp && nameNorm.isNotEmpty) return 'ipname:$ipNorm|$nameNorm';
+    if (hasIp) return 'ip:$ipNorm';
+    if (nameNorm.isNotEmpty) return 'name:$nameNorm';
+    if (deviceId.isNotEmpty) return 'id:$deviceId';
+    if (session.isNotEmpty) return 'session:$session';
+    return connectionId.isNotEmpty ? 'conn:$connectionId' : '';
+  }
+
+  /// 是否与 [other] 视为同一台物理设备（IP 相同，且设备名一致或任一方尚无名）。
+  bool isSamePhysicalDevice(ConnectedDevice other) {
+    final a = ip.trim();
+    final b = other.ip.trim();
+    if (a.isEmpty || b.isEmpty || a == 'unknown' || b == 'unknown') return false;
+    if (a != b) return false;
+    final an = name.trim();
+    final bn = other.name.trim();
+    if (an.isNotEmpty && bn.isNotEmpty) return an == bn;
+    return true;
+  }
+
+  ConnectedDevice copyWith({
+    String? connectionId,
+    String? deviceId,
+    String? name,
+    String? platform,
+    String? model,
+    String? appVersion,
+    String? ip,
+    String? session,
+    DateTime? connectedAt,
+    String? env,
+    bool? debugControlSupported,
+    Map<String, Object?>? debugState,
+    bool? online,
+    DateTime? disconnectedAt,
+    bool clearDisconnectedAt = false,
+  }) {
+    return ConnectedDevice(
+      connectionId: connectionId ?? this.connectionId,
+      deviceId: deviceId ?? this.deviceId,
+      name: name ?? this.name,
+      platform: platform ?? this.platform,
+      model: model ?? this.model,
+      appVersion: appVersion ?? this.appVersion,
+      ip: ip ?? this.ip,
+      session: session ?? this.session,
+      connectedAt: connectedAt ?? this.connectedAt,
+      env: env ?? this.env,
+      debugControlSupported:
+          debugControlSupported ?? this.debugControlSupported,
+      debugState: debugState ?? this.debugState,
+      online: online ?? this.online,
+      disconnectedAt: clearDisconnectedAt
+          ? null
+          : (disconnectedAt ?? this.disconnectedAt),
+    );
+  }
 }
 
 /// 手机端返回的本地日志文件元信息。
@@ -177,20 +249,23 @@ class _PhoneSession {
   bool debugControlSupported = false;
   Map<String, Object?> debugState = const {};
 
-  ConnectedDevice toSnapshot() => ConnectedDevice(
-    connectionId: connectionId,
-    deviceId: deviceId,
-    name: name,
-    platform: platform,
-    model: model,
-    appVersion: appVersion,
-    ip: ip,
-    session: session,
-    connectedAt: connectedAt,
-    env: env,
-    debugControlSupported: debugControlSupported,
-    debugState: Map<String, Object?>.unmodifiable(debugState),
-  );
+  ConnectedDevice toSnapshot({bool online = true, DateTime? disconnectedAt}) =>
+      ConnectedDevice(
+        connectionId: connectionId,
+        deviceId: deviceId,
+        name: name,
+        platform: platform,
+        model: model,
+        appVersion: appVersion,
+        ip: ip,
+        session: session,
+        connectedAt: connectedAt,
+        env: env,
+        debugControlSupported: debugControlSupported,
+        debugState: Map<String, Object?>.unmodifiable(debugState),
+        online: online,
+        disconnectedAt: disconnectedAt,
+      );
 }
 
 class _PendingRequest<T> {
@@ -253,6 +328,9 @@ class RelayServer {
   int? _lastPort;
   final Set<WebSocket> _phones = {};
   final Map<WebSocket, _PhoneSession> _phoneSessions = {};
+
+  /// 本轮监听生命周期内已断联、但仍保留展示的设备（key = [ConnectedDevice.identityKey]）。
+  final Map<String, ConnectedDevice> _disconnectedDevices = {};
   final Set<WebSocket> _peers = {};
   final Map<String, _InboundMirrorSession> _inboundMirrors = {};
   final Set<String> _acceptedMirrorIds = {};
@@ -316,9 +394,26 @@ class RelayServer {
   /// 本机分析器服务的端口；还没调用 [startViewer] 时为空。
   int? get viewerPort => _viewerServer?.port;
   int get phoneCount => _phones.length;
+
+  /// 当前在线设备。
   List<ConnectedDevice> get devices => [
     for (final s in _phoneSessions.values) s.toSnapshot(),
   ];
+
+  /// 本轮已断联但仍保留的设备（可回看其已推送日志，不可再发远程命令）。
+  List<ConnectedDevice> get disconnectedDevices {
+    final list = _disconnectedDevices.values.toList(growable: false);
+    list.sort((a, b) {
+      final at = a.disconnectedAt ?? a.connectedAt;
+      final bt = b.disconnectedAt ?? b.connectedAt;
+      return bt.compareTo(at);
+    });
+    return list;
+  }
+
+  /// 在线 + 断联设备合计（同一生命周期内出现过的设备）。
+  List<ConnectedDevice> get allDevices => [...devices, ...disconnectedDevices];
+
   int get viewerCount => _viewers.length;
   int get frameCount => _frameCount;
   int get entryCount => _entryCount;
@@ -354,13 +449,19 @@ class RelayServer {
 
   /// 暂停监听并断开所有手机。已收到的日志和统计保留，可用 [start] 继续。
   /// 本机分析器页面保持连接，仍可查看和导入日志。
+  /// 当前在线设备会进入断联列表，仍属同一监听生命周期。
   Future<void> stop() async {
     final server = _server;
     if (server == null) return;
     _server = null;
     final sockets = [..._phones];
+    final sessions = [..._phoneSessions.values];
     _phones.clear();
     _phoneSessions.clear();
+    final now = DateTime.now();
+    for (final session in sessions) {
+      _rememberDisconnected(session, at: now);
+    }
     for (final pending in _pendingRequests.values) {
       pending.timer.cancel();
       if (!pending.completer.isCompleted) {
@@ -493,7 +594,7 @@ class RelayServer {
   /// 获取指定设备当前的 UI 调试开关状态。
   Future<Map<String, Object?>> getDeviceDebugState(
     String connectionId, {
-    Duration timeout = const Duration(seconds: 10),
+    Duration timeout = const Duration(seconds: 5),
   }) {
     return _sendRequest<Map<String, Object?>>(
       connectionId,
@@ -507,7 +608,7 @@ class RelayServer {
     String connectionId,
     String action, {
     Map<String, Object?> args = const {},
-    Duration timeout = const Duration(seconds: 10),
+    Duration timeout = const Duration(seconds: 5),
   }) {
     return _sendRequest<Map<String, Object?>>(
       connectionId,
@@ -595,7 +696,7 @@ class RelayServer {
     }
   }
 
-  /// 本机分析器服务只提供页面和 `/view`，其它路径一律 404。
+  /// 本机分析器服务：页面、`/view`，以及仅本机可访问的 HTTP API。
   Future<void> _handleViewer(HttpRequest request) async {
     try {
       switch (request.uri.path) {
@@ -604,6 +705,16 @@ class RelayServer {
         case '/':
         case '/index.html':
           await _servePage(request);
+        case '/api':
+        case '/api/':
+        case '/api/help':
+          await _serveApiHelp(request);
+        case '/api/status':
+          await _serveApiStatus(request);
+        case '/api/logs':
+          await _serveApiLogs(request, asJsonl: false);
+        case '/api/logs.jsonl':
+          await _serveApiLogs(request, asJsonl: true);
         default:
           await _reply(request, HttpStatus.notFound, 'not found');
       }
@@ -856,6 +967,7 @@ class RelayServer {
     final removed = _phones.remove(ws);
     final session = _phoneSessions.remove(ws);
     if (session != null) {
+      _rememberDisconnected(session);
       final toFail = _pendingRequests.entries
           .where((e) => e.value.connectionId == session.connectionId)
           .map((e) => e.key)
@@ -869,6 +981,34 @@ class RelayServer {
       }
     }
     if (removed || session != null) _notify();
+  }
+
+  void _rememberDisconnected(_PhoneSession session, {DateTime? at}) {
+    final snap = session.toSnapshot(
+      online: false,
+      disconnectedAt: at ?? DateTime.now(),
+    );
+    final key = snap.identityKey;
+    if (key.isEmpty) return;
+    // 同一 IP(+名) 只保留一条断联记录，避免多次重连刷出多台「历史设备」。
+    _disconnectedDevices.removeWhere((_, d) => d.isSamePhysicalDevice(snap));
+    _disconnectedDevices[key] = snap;
+  }
+
+  /// 同一设备再次上线：从断联列表移除所有匹配条目。
+  void _clearDisconnectedMatch(_PhoneSession session) {
+    final snap = session.toSnapshot();
+    final before = _disconnectedDevices.length;
+    _disconnectedDevices.removeWhere((_, d) => d.isSamePhysicalDevice(snap));
+    if (_disconnectedDevices.length != before) _notify();
+  }
+
+  /// 从断联列表手动移除（不影响已缓存日志）。
+  bool removeDisconnectedDevice(String identityKey) {
+    if (identityKey.isEmpty) return false;
+    final removed = _disconnectedDevices.remove(identityKey) != null;
+    if (removed) _notify();
+    return removed;
   }
 
   void _onPhoneMessage(_PhoneSession session, String raw) {
@@ -900,6 +1040,8 @@ class RelayServer {
     final s = decoded['session'];
     if (s is String && session.session != s) {
       session.session = s;
+      _clearDisconnectedMatch(session);
+      _notify();
     }
     _onLogFrame(raw, size, decoded);
   }
@@ -930,6 +1072,7 @@ class RelayServer {
         }
         final s = msg['session'];
         if (s is String) session.session = s;
+        _clearDisconnectedMatch(session);
         _notify();
       case 'debug_state':
         final rawState = msg['state'];
@@ -1110,5 +1253,377 @@ class RelayServer {
       ..headers.contentType = ContentType.text
       ..write(message);
     await request.response.close();
+  }
+
+  Future<void> _replyJson(
+    HttpRequest request,
+    int status,
+    Object body, {
+    String? contentType,
+  }) async {
+    final text = body is String ? body : jsonEncode(body);
+    request.response
+      ..statusCode = status
+      ..headers.contentType = contentType != null
+          ? ContentType.parse(contentType)
+          : ContentType.json
+      ..headers.set('Cache-Control', 'no-store')
+      ..headers.set('Access-Control-Allow-Origin', '*')
+      ..write(text);
+    await request.response.close();
+  }
+
+  /// 供界面展示 / 一键复制的本机 AI 接口说明（含参数与响应示例）。
+  Map<String, dynamic> apiCatalog() {
+    final port = viewerPort;
+    final base = port == null
+        ? 'http://127.0.0.1:<viewerPort>'
+        : 'http://127.0.0.1:$port';
+    const logsQuery = {
+      'q': '可选。关键字，空格分隔表示同时包含；匹配 message/data/module/source/type/prefix',
+      'level': '可选。日志级别：error | warning | info',
+      'type':
+          '可选。日志类型：app | http | socket | analytics | route | nfc | discover 等',
+      'session': '可选。会话 id，精确匹配',
+      'from': '可选。起始时间：ISO-8601（如 2026-12-01T10:00:00）或毫秒/秒时间戳',
+      'to': '可选。结束时间：格式同 from',
+      'limit': '可选。最多返回条数，默认 200，最大 5000',
+      'offset': '可选。跳过前 N 条，默认 0，用于翻页',
+    };
+    const entryFields = {
+      'id': '日志条目 id（同 session 内唯一；HTTP 可能同 id 更新）',
+      'time': '日志时间字符串',
+      'type': '类型，如 app / http / socket / analytics',
+      'level': '级别：error / warning / info',
+      'module': '模块名',
+      'message': '主消息文本',
+      'source': '来源',
+      'prefix': '代码来源 / 前缀',
+      'data': '附加数据（常为 JSON 字符串）',
+      'session': '所属会话 id（API 展开时附加）',
+      'http': 'HTTP 相关字段对象（仅 http 类型常见）',
+      'tags': '标签对象',
+      'sections': '额外分段内容',
+      'truncated': '内容是否曾被截断',
+    };
+    return {
+      'base': base,
+      'note': '仅本机回环地址可访问，供本地 AI / 脚本读取实时日志缓存。',
+      'endpoints': [
+        {
+          'method': 'GET',
+          'path': '/api',
+          'summary': '接口目录（本说明，含参数与响应示例）',
+          'example': '$base/api',
+          'responseExample': {
+            'base': base,
+            'note': '仅本机回环地址可访问…',
+            'endpoints': '…',
+          },
+        },
+        {
+          'method': 'GET',
+          'path': '/api/status',
+          'summary': '监听状态、连接数、缓存条数与体积、设备列表',
+          'example': '$base/api/status',
+          'responseFields': {
+            'listening': '是否正在监听手机推送',
+            'listenPort': '手机连接端口；未听过则为 null',
+            'viewerPort': '本机分析器 / API 端口',
+            'phoneCount': '当前在线手机数',
+            'viewerCount': '当前分析器 WebSocket 连接数',
+            'frameCount': '回放缓存中的帧数',
+            'entryCount': '累计收到的日志条目数',
+            'bufferBytes': '当前缓存占用字节',
+            'maxBufferBytes': '缓存上限字节（默认 512MB）',
+            'rejectedCount': '被丢弃的无效帧数',
+            'devices': '本轮设备列表（含在线/断联）',
+            'devices[].connectionId': '本次连接 id，发命令用',
+            'devices[].deviceId': '设备上报 id（展示用）',
+            'devices[].name': '展示名；与 ip 一起作为跨重连去重键',
+            'devices[].ip': '设备 IP；与 name 一起作为跨重连去重键',
+            'devices[].session': '会话 id',
+            'devices[].online': '是否在线',
+            'devices[].disconnectedAt': '断联时间；在线为 null',
+          },
+          'responseExample': {
+            'listening': true,
+            'listenPort': 8787,
+            'viewerPort': port ?? 54321,
+            'phoneCount': 1,
+            'viewerCount': 1,
+            'frameCount': 12,
+            'entryCount': 128,
+            'bufferBytes': 65432,
+            'maxBufferBytes': 536870912,
+            'rejectedCount': 0,
+            'devices': [
+              {
+                'connectionId': 'c1',
+                'deviceId': 'device-1',
+                'name': 'Pixel',
+                'ip': '192.168.1.20',
+                'session': 'android-…',
+                'online': true,
+                'disconnectedAt': null,
+              },
+            ],
+          },
+        },
+        {
+          'method': 'GET',
+          'path': '/api/logs',
+          'summary': '查询日志，返回 JSON（同一 session:id 保留最后一次）',
+          'example': '$base/api/logs?level=error&limit=50',
+          'query': logsQuery,
+          'responseFields': {
+            'total': '筛选后的总条数（未受 limit 截断前）',
+            'offset': '本次请求的 offset',
+            'limit': '本次请求的 limit',
+            'count': '本次实际返回条数',
+            'entries': '日志对象数组',
+            'entries[]': entryFields,
+          },
+          'responseExample': {
+            'total': 1,
+            'offset': 0,
+            'limit': 50,
+            'count': 1,
+            'entries': [
+              {
+                'id': 2,
+                'time': '2026-12-01T10:00:01.000',
+                'type': 'http',
+                'level': 'error',
+                'module': 'net',
+                'message': 'GET /api/user',
+                'source': 'lib/net.dart',
+                'prefix': '',
+                'data': '{"code":500}',
+                'session': 'api-s',
+              },
+            ],
+          },
+        },
+        {
+          'method': 'GET',
+          'path': '/api/logs.jsonl',
+          'summary': '同上筛选条件，返回 JSON Lines（每行一条日志对象）',
+          'example': '$base/api/logs.jsonl?type=http&limit=100',
+          'query': logsQuery,
+          'responseFields': {'(每行)': entryFields},
+          'responseExample':
+              '{"id":2,"time":"2026-12-01T10:00:01.000","type":"http","level":"error","message":"GET /api/user","session":"api-s"}\n',
+        },
+      ],
+    };
+  }
+
+  Future<void> _serveApiHelp(HttpRequest request) async {
+    if (!_isLocal(request)) {
+      return _reply(request, HttpStatus.forbidden, 'API 只允许本机访问');
+    }
+    if (request.method != 'GET') {
+      return _reply(request, HttpStatus.methodNotAllowed, '只支持 GET');
+    }
+    await _replyJson(request, HttpStatus.ok, apiCatalog());
+  }
+
+  Future<void> _serveApiStatus(HttpRequest request) async {
+    if (!_isLocal(request)) {
+      return _reply(request, HttpStatus.forbidden, 'API 只允许本机访问');
+    }
+    if (request.method != 'GET') {
+      return _reply(request, HttpStatus.methodNotAllowed, '只支持 GET');
+    }
+    await _replyJson(request, HttpStatus.ok, {
+      'listening': isRunning,
+      'listenPort': lastPort,
+      'viewerPort': viewerPort,
+      'phoneCount': phoneCount,
+      'viewerCount': viewerCount,
+      'frameCount': frameCount,
+      'entryCount': entryCount,
+      'bufferBytes': bufferBytes,
+      'maxBufferBytes': maxBufferBytes,
+      'rejectedCount': rejectedCount,
+      'devices': [
+        for (final d in allDevices)
+          {
+            'connectionId': d.connectionId,
+            'deviceId': d.deviceId,
+            'name': d.displayName,
+            'ip': d.ip,
+            'session': d.session,
+            'online': d.online,
+            'disconnectedAt': d.disconnectedAt?.toIso8601String(),
+          },
+      ],
+    });
+  }
+
+  Future<void> _serveApiLogs(
+    HttpRequest request, {
+    required bool asJsonl,
+  }) async {
+    if (!_isLocal(request)) {
+      return _reply(request, HttpStatus.forbidden, 'API 只允许本机访问');
+    }
+    if (request.method != 'GET') {
+      return _reply(request, HttpStatus.methodNotAllowed, '只支持 GET');
+    }
+    final q = request.uri.queryParameters;
+    final limit = _clampInt(q['limit'], fallback: 200, min: 1, max: 5000);
+    final offset = _clampInt(q['offset'], fallback: 0, min: 0, max: 1000000);
+    final filtered = _queryApiEntries(
+      keyword: q['q'],
+      level: q['level'],
+      type: q['type'],
+      session: q['session'],
+      from: _parseApiTime(q['from']),
+      to: _parseApiTime(q['to']),
+    );
+    final page = filtered.skip(offset).take(limit).toList(growable: false);
+    if (asJsonl) {
+      final buf = StringBuffer();
+      for (final row in page) {
+        buf.writeln(jsonEncode(row));
+      }
+      await _replyJson(
+        request,
+        HttpStatus.ok,
+        buf.toString(),
+        contentType: 'application/x-ndjson; charset=utf-8',
+      );
+      return;
+    }
+    await _replyJson(request, HttpStatus.ok, {
+      'total': filtered.length,
+      'offset': offset,
+      'limit': limit,
+      'count': page.length,
+      'entries': page,
+    });
+  }
+
+  /// 把回放缓存里的帧展开为条目列表；同一 session:id 保留最后一次（与分析器合并规则一致）。
+  List<Map<String, dynamic>> _apiEntriesLatest() {
+    final latest = <String, Map<String, dynamic>>{};
+    final order = <String>[];
+    for (final frame in _frames) {
+      Object? decoded;
+      try {
+        decoded = jsonDecode(frame.raw);
+      } catch (_) {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      final session = decoded['session']?.toString() ?? '';
+      final entries = decoded['entries'];
+      if (entries is! List) continue;
+      for (final item in entries) {
+        if (item is! Map) continue;
+        final id = item['id'];
+        final key = '$session:$id';
+        final row = <String, dynamic>{
+          for (final e in item.entries) e.key.toString(): e.value,
+          'session': session,
+        };
+        if (!latest.containsKey(key)) order.add(key);
+        latest[key] = row;
+      }
+    }
+    return [for (final key in order) latest[key]!];
+  }
+
+  List<Map<String, dynamic>> _queryApiEntries({
+    String? keyword,
+    String? level,
+    String? type,
+    String? session,
+    DateTime? from,
+    DateTime? to,
+  }) {
+    final levelFilter = level?.trim().toLowerCase();
+    final typeFilter = type?.trim().toLowerCase();
+    final sessionFilter = session?.trim();
+    final words = (keyword ?? '')
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList(growable: false);
+
+    bool match(Map<String, dynamic> e) {
+      if (levelFilter != null &&
+          levelFilter.isNotEmpty &&
+          (e['level']?.toString().toLowerCase() ?? '') != levelFilter) {
+        return false;
+      }
+      if (typeFilter != null &&
+          typeFilter.isNotEmpty &&
+          (e['type']?.toString().toLowerCase() ?? '') != typeFilter) {
+        return false;
+      }
+      if (sessionFilter != null &&
+          sessionFilter.isNotEmpty &&
+          (e['session']?.toString() ?? '') != sessionFilter) {
+        return false;
+      }
+      final t = _entryTime(e);
+      if (from != null && (t == null || t.isBefore(from))) return false;
+      if (to != null && (t == null || t.isAfter(to))) return false;
+      if (words.isEmpty) return true;
+      final hay = [
+        e['message'],
+        e['data'],
+        e['module'],
+        e['source'],
+        e['type'],
+        e['prefix'],
+      ].map((v) => v?.toString().toLowerCase() ?? '').join('\n');
+      return words.every((w) => hay.contains(w));
+    }
+
+    return [
+      for (final e in _apiEntriesLatest())
+        if (match(e)) e,
+    ];
+  }
+
+  static int _clampInt(
+    String? raw, {
+    required int fallback,
+    required int min,
+    required int max,
+  }) {
+    final v = int.tryParse(raw ?? '');
+    if (v == null) return fallback;
+    if (v < min) return min;
+    if (v > max) return max;
+    return v;
+  }
+
+  static DateTime? _parseApiTime(String? raw) {
+    if (raw == null) return null;
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final asInt = int.tryParse(text);
+    if (asInt != null) {
+      // 秒级时间戳约 10 位，毫秒约 13 位。
+      final ms = asInt < 100000000000 ? asInt * 1000 : asInt;
+      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: false);
+    }
+    return DateTime.tryParse(text);
+  }
+
+  static DateTime? _entryTime(Map<String, dynamic> e) {
+    final raw = e['time']?.toString();
+    if (raw == null || raw.isEmpty) return null;
+    final cleaned = raw.replaceFirstMapped(
+      RegExp(r'(\.\d{3})\d+'),
+      (m) => m[1]!,
+    );
+    return DateTime.tryParse(cleaned);
   }
 }

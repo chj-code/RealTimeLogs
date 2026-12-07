@@ -72,6 +72,7 @@ header h1{font-size:16px;margin:0;flex:none}
 main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0}
 #detail{flex:1.5 1 0;min-width:280px}
 .pane .ph{display:flex;align-items:center;gap:6px;height:38px;flex:none;padding:0 8px 0 12px;border-bottom:1px solid var(--line);font-weight:600}
+.pane .ph .dtime{margin-left:8px;font:12px/1 var(--mono);font-weight:500;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pane .pb{flex:1;min-height:0;overflow:auto;padding:12px}
 .cb{padding:0;width:24px;height:24px;line-height:1;border-radius:6px;color:var(--muted)}
 .rail{display:none;flex:1;flex-direction:column;align-items:center;gap:10px;padding-top:10px;cursor:pointer;color:var(--muted);background:var(--panel)}
@@ -112,19 +113,23 @@ main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0}
 .fh{display:flex;align-items:center;margin:14px 0 6px;font-weight:600}
 .fh:first-child{margin-top:0}
 .fh .link{margin-left:auto;color:var(--accent);cursor:pointer;font-weight:400;font-size:12px;padding:2px 4px}
-.modebar{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.modebar{display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap}
 .modebar .hint{color:var(--muted);font-size:12px;line-height:1.4}
+.modebar .link{margin-left:auto;color:var(--accent);cursor:pointer;font-size:12px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;flex:none}
 .seg button{border:0;border-radius:0;padding:4px 12px;background:var(--panel)}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button.on,.seg button.on:hover{background:var(--send);color:#fff}
 .fg{margin-top:10px}
-.fg .fh{margin:0 0 4px;cursor:pointer;user-select:none;padding:4px 2px;border-radius:6px}
+.fg .fh{margin:0 0 4px;cursor:pointer;user-select:none;padding:4px 2px;border-radius:6px;flex-wrap:wrap;gap:4px 0}
 .fg .fh:hover{background:var(--panel2)}
 .fg .fh .car{display:inline-block;width:14px;color:var(--muted);transition:transform .12s}
 .fg.fold .fh .car{transform:rotate(-90deg)}
 .fg.fold .flist,.fg.fold .fs{display:none}
-.fg .fh .sel-n{margin-left:6px;color:var(--accent);font-weight:400;font-size:12px}
+.fg .fh .type-mode{margin-left:8px;font-weight:400}
+.fg .fh .type-mode button{padding:2px 8px;font-size:11px;line-height:1.3}
+.fg.ex-mode .fitem.on{background:var(--error-bg)}
+.fg.ex-mode .fitem.on .ck{background:var(--error);border-color:var(--error)}
 .fs{margin-bottom:6px;padding:4px 8px}
 .flist{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:3px}
 .fitem{display:flex;align-items:center;gap:9px;padding:8px 10px;min-height:36px;cursor:pointer;user-select:none;border-radius:6px}
@@ -145,6 +150,9 @@ main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{background:var(--accent-bg);color:var(--accent);border-radius:12px;padding:2px 10px;cursor:pointer}
 .chip:after{content:" ×"}
+.time-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.time-row > span:first-child{flex:none;width:1.2em;color:var(--muted);font-size:12px}
+.time-row input[type=time]{flex:1;min-width:0}
 
 .bars .b{display:flex;align-items:center;gap:8px;padding:3px 4px;border-radius:4px;cursor:pointer}
 .bars .b:hover{background:var(--panel2)}
@@ -301,10 +309,13 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .dempty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--muted);padding:24px}
 .dempty .ic{font-size:30px;opacity:.5}
 .dempty b{color:var(--text);font-weight:500}
-.dh{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.dh b{flex:1;min-width:140px;font-family:var(--mono);font-weight:500;white-space:nowrap}
-.dh button{padding:2px 10px}
 .dbody{padding:12px}
+.dmeta{margin:0 0 10px;font-size:12px;color:var(--muted);word-break:break-all;line-height:1.5}
+.dmeta b{color:var(--text);font-weight:600;margin-right:6px}
+.dsrc{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.dsrc .src-part,.dsrc .code-part{min-width:0;word-break:break-all}
+.dnav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.dnav button{padding:4px 12px}
 .kv{display:grid;grid-template-columns:62px 1fr;gap:4px 10px;margin-bottom:10px}
 .kv div:nth-child(odd){color:var(--muted)}
 .kv div:nth-child(even){word-break:break-all}
@@ -344,6 +355,7 @@ svg text{fill:var(--muted);font-size:10px}
     <button id="btnTheme" data-act="theme" title="切换深色 / 浅色"></button>
     <button id="btnLayout" data-act="resetLayout" title="恢复左 : 中 : 右 = 1 : 4 : 1.5，并展开两侧">重置布局</button>
     <button id="btnImport" class="primary">导入日志</button>
+    <button id="btnCopyView" disabled title="复制当前筛选结果为 JSONL 文本到剪贴板">复制筛选结果</button>
     <button id="btnJsonl" disabled>导出筛选结果 (JSONL)</button>
     <button id="btnCsv" disabled>导出筛选结果 (CSV)</button>
     <button id="btnClear" disabled>清空</button>
@@ -361,10 +373,9 @@ svg text{fill:var(--muted);font-size:10px}
       <div class="views">
         <div class="view on" id="view-logs">
           <div class="bar">
-            <span class="info" id="listInfo"></span>
-            <div class="spacer"></div>
             <span class="seg" id="modeSeg">
-              <button data-act="logMode" data-v="list">列表</button><button data-act="logMode" data-v="chat">Socket 对话</button>
+              <button data-act="logMode" data-v="list">列表</button>
+              <button data-act="logMode" data-v="chat">Socket 对话</button>
             </span>
             <label class="muted" id="wrapLbl">行显示
               <select id="wrapSel"><option value="1">单行</option><option value="3">最多 3 行</option><option value="0">完整内容</option></select>
@@ -375,6 +386,8 @@ svg text{fill:var(--muted);font-size:10px}
             <label class="muted" id="followLbl" hidden><input type="checkbox" id="followChk" checked>跟随最新</label>
             <button class="ib" data-act="toTop" title="回到顶部">⤒</button>
             <button class="ib" data-act="toEnd" title="跳到底部">⤓</button>
+            <div class="spacer"></div>
+            <span class="info" id="listInfo"></span>
           </div>
           <div class="fbar" id="logFilterBar" hidden></div>
           <div id="listWrap">
@@ -387,7 +400,7 @@ svg text{fill:var(--muted);font-size:10px}
     </main>
     <div class="splitter" id="splitR" data-split="detail" title="拖动调整宽度，双击恢复默认"></div>
     <section id="detail" class="pane">
-      <div class="ph"><span>日志详情</span><div class="spacer"></div>
+      <div class="ph"><span>日志详情</span><span class="dtime" id="detailTime" hidden></span><div class="spacer"></div>
         <button class="cb" data-act="fold" data-p="detail" title="折叠详情栏">»</button></div>
       <div class="pb" id="detailBody"></div>
       <div class="rail" data-act="fold" data-p="detail" title="展开详情栏"><span>«</span><span class="vt">详情</span></div>
@@ -427,10 +440,46 @@ const toInput = (ms) => {
   const d = new Date(ms);
   return `${dayOf(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
+const clockOfInput = (s) => {
+  const m = /T(\d{2}:\d{2}:\d{2})/.exec(s || '');
+  return m ? m[1] : '';
+};
+const normalizeClock = (c) => {
+  if (!c) return '';
+  const p = String(c).split(':');
+  if (p.length === 2) return `${pad(Number(p[0]))}:${pad(Number(p[1]))}:00`;
+  if (p.length >= 3) return `${pad(Number(p[0]))}:${pad(Number(p[1]))}:${pad(Number(p[2]))}`;
+  return '';
+};
 function minMax(list) {
   let lo = Infinity, hi = -Infinity;
   for (const e of list) { if (e.t < lo) lo = e.t; if (e.t > hi) hi = e.t; }
   return [lo, hi];
+}
+/** 实时 / 镜像来源：结束时间用「--」；历史导入：起止都取当前日志范围。 */
+function isLiveSource() {
+  if (S.source === 'live') return true;
+  const bag = S.imports.find((b) => b.id === S.source);
+  return !!(bag && bag.isMirror);
+}
+function syncTimeDefaults() {
+  const all = currentLogs();
+  const live = isLiveSource();
+  if (!all.length) {
+    S.f.from = '';
+    S.f.to = '';
+    S.timeBound = { fromDay: '', toDay: '', live, ready: false };
+    return;
+  }
+  const [lo, hi] = minMax(all);
+  S.timeBound = {
+    fromDay: dayOf(new Date(lo)),
+    toDay: dayOf(new Date(hi)),
+    live,
+    ready: true,
+  };
+  S.f.from = toInput(lo);
+  S.f.to = live ? '' : toInput(hi);
 }
 const pct = (n, total) => total ? (n * 100 / total).toFixed(1) + '%' : '-';
 function percentile(sorted, p) {
@@ -451,13 +500,13 @@ function download(name, text, mime) {
   a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-async function copyText(text) {
+async function copyText(text, tip = '已复制') {
   try { await navigator.clipboard.writeText(text); }
   catch (_) {
     const ta = document.createElement('textarea');
     ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
   }
-  toast('已复制');
+  if (tip) toast(tip);
 }
 // 让出主线程让界面刷新。用 MessageChannel 而不是 setTimeout：后台标签里定时器会被浏览器限流到每秒一次。
 const _ch = new MessageChannel();
@@ -470,6 +519,7 @@ const U = {
   wrap: 3,                       // 列表行显示：1 单行 / 3 最多 3 行 / 0 完整
   logMode: 'list',               // 日志视图：list 列表 / chat Socket 对话
   chatNotes: true,               // 对话里是否插入其它 Socket 日志
+  typeExclude: false,            // 类型：false=筛选选中项 / true=排除选中项
   side: { w: null, c: false },   // 左栏宽度（null=按 1:4:1.5 自动）与是否折叠
   detail: { w: null, c: false },
   colTm: null,                   // 列表时间列宽度，null 为默认
@@ -483,6 +533,7 @@ try {
     if (saved[k] === undefined) continue;
     U[k] = U[k] && typeof U[k] === 'object' ? Object.assign(U[k], saved[k]) : saved[k];
   }
+  U.typeExclude = !!U.typeExclude;
 } catch (_) {}
 const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(U)); } catch (_) {} };
 const DETAIL_TABS = ['logs', 'http'];   // 只有这两个页签会展示右侧详情
@@ -522,21 +573,20 @@ const S = {
   tab: 'logs',
   sort: 'asc',
   sel: null,           // 当前在右侧查看详情的记录
-  f: { days: new Set(), runs: new Set(), types: new Set(), excludeTypes: new Set(), levels: new Set(), modules: new Set(),
+  f: { types: new Set(), levels: new Set(),
        q: '', regex: false, from: '', to: '', extras: [] },
   chatFilter: { tab: 'type', type: new Set(), topic: new Set(), device: new Set() },
-  typeBarCounts: new Map(),
   facetQ: {},          // 筛选分组里的“在列表中查找”
   facetCounts: {},
   httpSort: { k: 'count', dir: -1 },
   follow: true,          // 实时模式：列表是否自动跟随最新一条
+  showFollow: false,     // 当前来源是否显示「跟随最新」
+  // 时间筛选的日期锁定信息：界面只改时分秒，日期取当前日志范围。
+  timeBound: { fromDay: '', toDay: '', live: false, ready: false },
 };
 const FACETS = [
-  { k: 'levels',  title: '级别',        get: (e) => e.level },
-  { k: 'types',   title: '类型',        get: (e) => e.type },
-  { k: 'modules', title: '模块',        get: (e) => e.module || '(无)' },
-  { k: 'days',    title: '日期',        get: (e) => e.day },
-  { k: 'runs',    title: '运行（文件）', get: (e) => e.runLabel },
+  { k: 'levels',  title: '级别', get: (e) => e.level },
+  { k: 'types',   title: '类型', get: (e) => e.type },
 ];
 const LEVELS = ['error', 'warning', 'info'];
 const LEVEL_TEXT = { error: '错误', warning: '警告', info: '信息' };
@@ -657,9 +707,12 @@ function closeImport(id) {
 }
 function renderSources() {
   const bar = $('#srcBar');
+  const curBag = S.imports.find((b) => b.id === S.source);
+  const liveOn = (!STANDALONE && S.source === 'live' && !$('#liveBox').hidden) || (curBag && curBag.isMirror === true);
+  S.showFollow = !!liveOn;
   if (!S.imports.length) {
     bar.hidden = true; bar.innerHTML = '';
-    if (STANDALONE) $('#followLbl').hidden = true;
+    if (STANDALONE) S.showFollow = false;
     return;
   }
   const chip = (id, label, n, closable) => `<span class="src ${S.source === id ? 'on' : ''}">
@@ -668,9 +721,6 @@ function renderSources() {
   bar.hidden = false;
   bar.innerHTML = (STANDALONE ? '' : chip('live', '实时', S.all.length, false))
     + S.imports.map((b) => chip(b.id, b.label, b.entries.length, true)).join('');
-  const curBag = S.imports.find((b) => b.id === S.source);
-  const liveOn = (!STANDALONE && S.source === 'live' && !$('#liveBox').hidden) || (curBag && curBag.isMirror === true);
-  $('#followLbl').hidden = !liveOn;
 }
 async function importFiles(fileList) {
   const files = [];
@@ -743,6 +793,7 @@ window.__appendMirrorEntries = (id, session, entries) => {
   }
   trimLogs();
   if (S.source === tabId) {
+    if (!S.timeBound.ready && bag.entries.length) syncTimeDefaults();
     applyFilters();
     if (U.logMode === 'chat') buildChat();
     if (S.sel && !selStillThere()) { S.sel = null; renderDetail(); }
@@ -800,13 +851,18 @@ function applyFilters() {
   const toVal = parseLocalInput(f.to, true);
   const from = Number.isNaN(fromVal) ? -Infinity : fromVal;
   const to = Number.isNaN(toVal) ? Infinity : toVal;
-  const passFacet = (e, skip) => FACETS.every((x) => x.k === skip || !f[x.k].size || f[x.k].has(x.get(e)));
-  const passExType = (e) => !f.excludeTypes.size || !f.excludeTypes.has(e.type);
+  // 「类型」facet 支持筛选（包含）和排除（排除选中项）两种模式；其余 facet 始终是包含模式。
+  // 任意 facet 未选中时（size === 0）视为"不限"，直接放行，不影响性能。
+  const passFacet = (e, skip) => FACETS.every((x) => {
+    if (x.k === skip || !f[x.k].size) return true;
+    const hit = f[x.k].has(x.get(e));
+    return (x.k === 'types' && U.typeExclude) ? !hit : hit;
+  });
   const all = currentLogs();
   for (const e of all) {
     e._b = e.t >= from && e.t <= to && (!m || m(e)) && f.extras.every((x) => x.fn(e));
   }
-  S.view = all.filter((e) => e._b && passExType(e) && passFacet(e, null));
+  S.view = all.filter((e) => e._b && passFacet(e, null));
   if (S.sort === 'desc') S.view = S.view.slice().reverse();
   S.pos = new Map();
   S.view.forEach((e, i) => S.pos.set(e.i, i));
@@ -814,7 +870,7 @@ function applyFilters() {
   for (const x of FACETS) {
     const c = new Map();
     for (const e of all) {
-      if (e._b && (x.k === 'types' || passExType(e)) && passFacet(e, x.k)) {
+      if (e._b && passFacet(e, x.k)) {
         const v = x.get(e); c.set(v, (c.get(v) || 0) + 1);
       }
     }
@@ -822,10 +878,6 @@ function applyFilters() {
     for (const v of f[x.k]) if (!c.has(v)) c.set(v, 0);
     S.facetCounts[x.k] = c;
   }
-  // 日志上方「排除类型」条的计数：不含 excludeTypes 自身过滤，已排除项保留显示方便取消。
-  const tc = new Map(S.facetCounts.types);
-  for (const v of f.excludeTypes) if (!tc.has(v)) tc.set(v, 0);
-  S.typeBarCounts = tc;
 }
 
 /* ===================== HTTP 与错误的派生信息 ===================== */
@@ -904,35 +956,46 @@ function renderSide() {
   const keep = {};
   box.querySelectorAll('.flist[data-f]').forEach((el) => { keep[el.dataset.f] = el.scrollTop; });   // 点选后列表不回到顶部
   $('#side').classList.toggle('single', U.single);
+  const liveTime = isLiveSource();
+  const fromClock = clockOfInput(f.from);
+  const toClock = clockOfInput(f.to);
   const facets = FACETS.map((x) => {
     const counts = S.facetCounts[x.k] || new Map();
     let items = [...counts.entries()];
-    if (x.k === 'days' || x.k === 'runs') items.sort((a, b) => a[0] < b[0] ? 1 : -1);
-    else if (x.k === 'levels') items.sort((a, b) => LEVELS.indexOf(a[0]) - LEVELS.indexOf(b[0]));
+    if (x.k === 'levels') items.sort((a, b) => LEVELS.indexOf(a[0]) - LEVELS.indexOf(b[0]));
     else items.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-    const label = (v) => x.k === 'types' ? (TYPE_TEXT[v] ? `${TYPE_TEXT[v]} (${v})` : v) : x.k === 'levels' ? LEVEL_TEXT[v] || v : v;
+    const label = (v) => x.k === 'types' ? (TYPE_TEXT[v] ? `${TYPE_TEXT[v]} (${v})` : v) : LEVEL_TEXT[v] || v;
     const fq = (S.facetQ[x.k] || '').toLowerCase();
     const picked = f[x.k].size;
-    return `<div class="fg ${U.fold[x.k] ? 'fold' : ''}">
-      <div class="fh" data-act="facetFold" data-f="${x.k}"><span class="car">▾</span>${x.title}${picked ? `<span class="sel-n">已选 ${picked}</span>` : ''}${picked ? `<span class="link" data-act="facetClear" data-f="${x.k}">清除</span>` : ''}</div>
+    const typeMode = x.k === 'types';
+    // 注意：不要在 seg 上 stopPropagation，否则 document 级 data-act 点不到「排除」。
+    const modeSeg = typeMode ? `<span class="seg type-mode">
+        <button type="button" data-act="typeMode" data-v="include" class="${U.typeExclude ? '' : 'on'}">筛选</button>
+        <button type="button" data-act="typeMode" data-v="exclude" class="${U.typeExclude ? 'on' : ''}">排除</button>
+      </span>` : '';
+    return `<div class="fg ${U.fold[x.k] ? 'fold' : ''}${typeMode && U.typeExclude ? ' ex-mode' : ''}">
+      <div class="fh" data-act="facetFold" data-f="${x.k}"><span class="car">▾</span>${x.title}${modeSeg}${picked ? `<span class="link" data-act="facetClear" data-f="${x.k}">清除</span>` : ''}</div>
       ${items.length > 8 ? `<input type="text" class="fs" data-fq="${x.k}" placeholder="在 ${items.length} 项中查找" value="${esc(S.facetQ[x.k] || '')}">` : ''}
       <div class="flist" data-f="${x.k}">${items.length ? items.map(([v, c]) => `
         <div class="fitem ${f[x.k].has(v) ? 'on' : ''} ${c ? '' : 'zero'}" data-act="facet" data-f="${x.k}" data-v="${enc(v)}" ${fq && !label(v).toLowerCase().includes(fq) ? 'hidden' : ''}>
           <i class="ck"></i>${x.k === 'levels' ? `<i class="dot" style="background:var(--${v})"></i>` : ''}<span class="t" title="${esc(label(v))}">${esc(label(v))}</span><span class="c">${fmtNum(c)}</span>
         </div>`).join('') : '<div class="fitem muted">无数据</div>'}</div></div>`;
   }).join('');
-  const hasFilter = FACETS.some((x) => f[x.k].size) || f.excludeTypes.size || f.q || f.from || f.to || f.extras.length;
+  const hasFilter = FACETS.some((x) => f[x.k].size) || f.q || f.extras.length;
   box.innerHTML = `
     <div class="modebar"><span class="seg"><button data-act="mode" data-v="multi" class="${U.single ? '' : 'on'}">多选</button><button data-act="mode" data-v="single" class="${U.single ? 'on' : ''}">单选</button></span>
-      <span class="hint">${U.single ? '点一项只看它，再点取消' : '可同时勾选多项'}</span></div>
-    <div class="fh">搜索${hasFilter ? '<span class="link" data-act="resetAll">清除全部筛选</span>' : ''}</div>
-    <input type="text" id="q" placeholder="关键字，空格=且，-词=排除" value="${esc(f.q)}">
+      <span class="hint">${U.single ? '点一项只看它，再点取消' : '可同时勾选多项'}</span>
+      ${hasFilter ? '<span class="link" data-act="resetAll">清除全部</span>' : ''}</div>
+    <div class="fh">自定义关键词</div>
+    <input type="text" id="q" placeholder="关键词，空格=且，-词=排除" value="${esc(f.q)}">
     <label class="chk"><input type="checkbox" id="rx" ${f.regex ? 'checked' : ''}>正则表达式（按行匹配）</label>
     ${S.qBad ? '<div style="color:var(--error);margin-top:4px">正则表达式写法有误</div>' : ''}
-    <div class="fh">时间范围<span style="display:inline-flex;gap:6px;align-items:center">${(f.from || f.to) ? '<span class="link" data-act="clearTime">清空</span>' : ''}<button class="btn" style="padding:2px 8px;font-size:11px;line-height:1.4" data-act="applyTime">确认</button></span></div>
-    <input type="datetime-local" step="1" id="tf" value="${esc(f.from)}">
-    <div style="height:6px"></div>
-    <input type="datetime-local" step="1" id="tt" value="${esc(f.to)}">
+    <div class="fh">时间范围<span style="display:inline-flex;gap:6px;align-items:center"><span class="link" data-act="clearTime">重置</span><button class="btn" style="padding:2px 8px;font-size:11px;line-height:1.4" data-act="applyTime">确认</button></span></div>
+    <div class="time-row"><span>起</span><input type="time" step="1" id="tf" value="${esc(fromClock)}"></div>
+    <div class="time-row"><span>止</span>
+      <input type="time" step="1" id="tt" value="${esc(toClock)}" title="${liveTime && !toClock ? '留空表示不限制结束时间' : ''}">
+    </div>
+    <div class="muted" style="font-size:11px;margin:-2px 0 8px">只调时分秒；日期取当前日志范围${S.timeBound.fromDay ? `（${esc(S.timeBound.fromDay)}${!S.timeBound.toDay || S.timeBound.toDay === S.timeBound.fromDay ? '' : ' ~ ' + esc(S.timeBound.toDay)}）` : ''}${liveTime ? '；结束时间留空表示不限' : ''}</div>
     ${f.extras.length ? `<div class="chips">${f.extras.map((x, i) => `<span class="chip" data-act="extraDel" data-i="${i}" title="${esc(x.label)}">${esc(x.label.length > 26 ? x.label.slice(0, 26) + '…' : x.label)}</span>`).join('')}</div>` : ''}
     ${facets}`;
   box.querySelectorAll('.flist[data-f]').forEach((el) => { if (keep[el.dataset.f]) el.scrollTop = keep[el.dataset.f]; });
@@ -1198,7 +1261,8 @@ function analyticsInfo(e) {
   const context = [];
   const params = [];
   if (obj) {
-    const used = new Set(['event']);
+    // input 不拆到业务参数，完整内容只在「原始参数」里看。
+    const used = new Set(['event', 'input']);
     for (const [k, label] of ANALYTICS_CONTEXT) {
       if (obj[k] == null || obj[k] === '') continue;
       used.add(k);
@@ -1444,7 +1508,7 @@ function drawChat(i, top, h) {
     ${tree ? `<div class="bd tree" data-jt="e:${e.i}">${jTreeHtml(tree, 'e:' + e.i)}</div>` : `<div class="bd">${hl(chatBody(e))}</div>`}</div></div>`;
 }
 
-/* ===================== 渲染：日志上方筛选栏（列表排除类型 / Socket Tab 筛选） ===================== */
+/* ===================== 渲染：日志上方筛选栏（仅 Socket 对话 Tab 筛选） ===================== */
 const CHAT_FILTER_TABS = [
   { k: 'type', label: 'type' },
   { k: 'topic', label: 'topic' },
@@ -1453,22 +1517,10 @@ const CHAT_FILTER_TABS = [
 function renderLogFilterBar() {
   const bar = $('#logFilterBar');
   if (!bar) return;
-  const chat = U.logMode === 'chat';
-  if (!chat) {
-    const items = [...S.typeBarCounts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-    if (!items.length) { bar.hidden = true; bar.innerHTML = ''; return; }
-    const ex = S.f.excludeTypes;
-    const folded = !!U.fold.exTypes;
-    const labelOf = (v) => TYPE_TEXT[v] ? `${TYPE_TEXT[v]} (${v})` : v;
-    const sum = ex.size ? `已排除 ${ex.size} 项：${[...ex].map((v) => TYPE_TEXT[v] || v).join('、')}` : '点击类型可排除';
-    bar.hidden = false;
-    bar.className = 'fbar' + (folded ? ' fold' : '');
-    bar.innerHTML = `<div class="fbar-h" data-act="logFilterFold" data-k="exTypes"><span class="car">▾</span>
-        <span class="title">排除类型</span><span class="sum">${esc(sum)}</span>
-        ${ex.size ? '<span class="link" data-act="exTypeClear">清除排除</span>' : ''}</div>
-      <div class="fbar-b"><div class="fchips">${items.map(([v, c]) =>
-        `<button class="fchip${ex.has(v) ? ' ex' : ''}" data-act="exType" data-v="${enc(v)}" title="${esc(labelOf(v))}">
-          <span class="t">${esc(labelOf(v))}</span><span class="c">${fmtNum(c)}</span></button>`).join('')}</div></div>`;
+  // 列表模式的类型筛选已并入左侧「类型」；顶部栏只保留 Socket 对话筛选。
+  if (U.logMode !== 'chat') {
+    bar.hidden = true;
+    bar.innerHTML = '';
     return;
   }
   const cf = S.chatFilter;
@@ -1505,29 +1557,33 @@ function renderLogFilterBar() {
 function renderLogs(o = {}) {
   applyCols();
   const chat = U.logMode === 'chat';
-  $('#modeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === U.logMode));
-  $('#wrapLbl').style.display = $('#sortLbl').style.display = chat ? 'none' : '';
-  $('#wrapSel').value = String(U.wrap);
-  $('#sortSel').value = S.sort;
+  const modeSeg = $('#modeSeg');
+  if (modeSeg) modeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === U.logMode));
+  const wrapLbl = $('#wrapLbl'), sortLbl = $('#sortLbl');
+  if (wrapLbl) wrapLbl.hidden = chat;
+  if (sortLbl) sortLbl.hidden = chat;
+  const wrapSel = $('#wrapSel'), sortSel = $('#sortSel');
+  if (wrapSel) wrapSel.value = String(U.wrap);
+  if (sortSel) sortSel.value = S.sort;
+  const followLbl = $('#followLbl');
+  if (followLbl) followLbl.hidden = !S.showFollow;
   renderLogFilterBar();
   const box = $('#listBox'), n = S.view.length;
   box.className = chat ? 'chat' : 'lm' + U.wrap;
-  const hint = DETAIL_TABS.includes(S.tab) && !U.detail.c ? '，点击一行在右侧查看详情' : '';
   if (chat) {
     const c = S.chat;
     vlSet(c.items.length, chatHeights(), drawChat,
-      `<div class="emptyhint">当前筛选下没有 Socket 日志。<br>对话视图只显示类型为 Socket 的日志，可在左侧调整筛选条件。</div>`, o.anchor);
+      '<div class="emptyhint">没有符合条件的 Socket 日志</div>', o.anchor);
     $('#listInfo').textContent = c.items.length
-      ? `发送 ${fmtNum(c.stat.send)} · 收到 ${fmtNum(c.stat.recv)}${U.chatNotes ? ` · 其它 Socket 日志 ${fmtNum(c.stat.note)}` : ''}${c.skipped ? `（已隐藏 ${fmtNum(c.skipped)} 条非 Socket 日志）` : ''}${hint}`
-      : '没有符合条件的 Socket 日志';
+      ? `发送 ${fmtNum(c.stat.send)} · 收到 ${fmtNum(c.stat.recv)}${U.chatNotes ? ` · 其它 ${fmtNum(c.stat.note)}` : ''}`
+      : '';
   } else {
     const emptyMsg = STANDALONE && !S.imports.length
       ? `<div class="emptyhint"><div>拖入 <code>.jsonl</code> / <code>.log</code> 日志文件到窗口，或点击下方按钮导入</div>
          <div style="margin-top:12px"><button class="primary" data-act="pickFile">导入日志文件</button></div></div>`
       : '<div class="emptyhint">没有符合条件的日志</div>';
     vlSet(n, listHeights(), drawListRow, emptyMsg, o.anchor);
-    const total = currentLogs().length;
-    $('#listInfo').textContent = n ? `共 ${fmtNum(n)} 条${n < total ? `（全部 ${fmtNum(total)} 条）` : ''}${hint}` : '没有符合条件的日志';
+    $('#listInfo').textContent = n ? `${fmtNum(n)} 条` : '';
   }
   if (o.bottom) box.scrollTop = box.scrollHeight;
   else if (o.top) box.scrollTop = 0;
@@ -1632,8 +1688,17 @@ function httpSectionOpen(key, text) {
   if (key !== 'responseBody' && blankPayload(text)) return false;
   return true;
 }
+function syncDetailTime(e) {
+  const t = $('#detailTime');
+  if (!t) return;
+  if (!e) { t.hidden = true; t.textContent = ''; return; }
+  t.hidden = false;
+  t.textContent = fmtFull(e.t);
+  t.title = fmtFull(e.t);
+}
 function renderDetail() {
   const el = $('#detailBody'), e = S.sel;
+  syncDetailTime(e);
   if (!e) {
     el.innerHTML = `<div class="dempty"><div class="ic">☰</div><b>点击日志可在这里查看详情</b>
       <div class="small">选中后可用 ↑ ↓ 切换上一条 / 下一条<br>Esc 取消选择</div></div>`;
@@ -1658,17 +1723,21 @@ function renderDetail() {
   const hk = Object.keys(e.http).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
   for (const k of hk) add(httpSectionTitle(k), e.http[k], httpSectionOpen(k, e.http[k]));
   const tags = Object.entries(e.tags).filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(', ')}`).join('\n');
+  const src = esc(e.source) || '-';
+  const code = e.prefix ? esc(e.prefix) : '';
   el.innerHTML = `
-    <div class="dh"><button id="dPrev" data-act="prev">上一条</button><button id="dNext" data-act="next">下一条</button>
-      <b>${fmtFull(e.t)}</b>
-      <button data-act="copyJson" title="复制整条日志 JSON">复制 JSON</button>
-      <button data-act="context" title="清除筛选，只按时间看这条日志前后 5 秒">前后 5 秒</button>
-      <button data-act="clearSel" title="取消选择 (Esc)">✕</button></div>
     <div class="dbody">
-      <div class="kv">
-        <div>来源</div><div>${esc(e.source) || '-'}</div>${e.prefix ? `<div>前缀</div><div>${esc(e.prefix)}</div>` : ''}
-        ${tags ? `<div>标签</div><div style="white-space:pre-wrap">${esc(tags)}</div>` : ''}
-        ${e.truncated ? '<div>提示</div><div>内容在写入前已被截断</div>' : ''}</div>
+      <div class="dmeta dsrc">
+        <span class="src-part" title="来源"><b>来源</b>${src}</span>
+        ${code ? `<span class="code-part" title="代码行"><b>代码行</b>${code}</span>` : ''}
+      </div>
+      <div class="dnav">
+        <button id="dPrev" data-act="prev">上一条</button>
+        <button id="dNext" data-act="next">下一条</button>
+        <button data-act="copyJson" title="复制整条日志 JSON">复制 JSON</button>
+      </div>
+      ${tags ? `<div class="dmeta"><b>标签</b><span style="white-space:pre-wrap">${esc(tags)}</span></div>` : ''}
+      ${e.truncated ? '<div class="dmeta"><b>提示</b>内容在写入前已被截断</div>' : ''}
       ${analytic ? analyticsDetailHtml(e) : ''}
       ${blocks.map((b, i) => `<div class="blk${b.open ? '' : ' fold'}"><div class="bh" data-act="blkFold"><span class="car">▾</span><span class="bt">${esc(b.title)}</span>
         <span class="tools">${b.json ? `<button class="jsonly" data-act="jall" data-i="${i}" data-v="fold">折叠 JSON</button><button class="jsonly" data-act="jall" data-i="${i}" data-v="open">展开 JSON</button>` : ''}<button data-act="copyBlock" data-i="${i}">复制</button></span></div>
@@ -1893,7 +1962,9 @@ function liveStatus(text, cls) {
   el.hidden = false;
   el.textContent = text;
   el.className = 'live ' + cls;
-  $('#followLbl').hidden = false;
+  S.showFollow = true;
+  const fl = $('#followLbl');
+  if (fl) fl.hidden = false;
 }
 function connectLive() {
   if (!LIVE.want || !/^https?:$/.test(location.protocol) || LIVE.ws) return;
@@ -1930,7 +2001,7 @@ function disconnectLive() {
   if (ws) { try { ws.close(); } catch (_) {} }
 }
 function liveIdleStatus() {
-  liveStatus(LIVE.received ? `实时：未监听 · 已收 ${fmtNum(LIVE.received)} 条` : '实时：未监听', 'off');
+  liveStatus(LIVE.received ? `实时：未开启 · 已收 ${fmtNum(LIVE.received)} 条` : '实时：未开启', 'off');
 }
 /** 桌面端调用：on=true 开始监听时连接；on=false 暂停监听时断开，不再重试。 */
 function liveSet(on) {
@@ -1985,6 +2056,8 @@ function liveFlush() {
   const before = S.all.length;
   trimLogs();
   if (hadPending || S.all.length !== before) S.all.forEach((e, i) => { e.i = i; });
+  // 实时首批日志到达后，把起始时间默认到最早一条；结束时间保持「--」。
+  if (!S.timeBound.ready && isLiveSource() && S.all.length) syncTimeDefaults();
   liveRefresh();
 }
 function liveRefresh() {
@@ -2024,7 +2097,7 @@ function liveReset() {
 function renderAll(o = {}) {
   renderSources();
   const has = currentLogs().length > 0;
-  $('#btnJsonl').disabled = $('#btnCsv').disabled = $('#btnClear').disabled = !has;
+  $('#btnCopyView').disabled = $('#btnJsonl').disabled = $('#btnCsv').disabled = $('#btnClear').disabled = !has;
   if (!o.noSide) renderSide();
   applyLayout();
   S.tab = 'logs';
@@ -2046,6 +2119,7 @@ function setTab() {
 }
 function toggleFacet(k, v) {
   const s = S.f[k];
+  if (!(s instanceof Set)) return;   // 防御：k 不合法时不报错
   if (U.single) {
     if (s.size === 1 && s.has(v)) s.clear(); else { s.clear(); s.add(v); }
   } else {
@@ -2059,31 +2133,40 @@ function addExtra(label, fn) {
 }
 function clearFilters() {
   for (const x of FACETS) S.f[x.k].clear();
-  S.f.excludeTypes.clear();
   S.chatFilter.type.clear(); S.chatFilter.topic.clear(); S.chatFilter.device.clear();
   S.facetQ = {};
   Object.assign(S.f, { q: '', regex: false, from: '', to: '', extras: [] });
+  syncTimeDefaults();
 }
 function resetAll() { clearFilters(); refresh(); }
-async function exportRows(kind) {
+/** 当前筛选结果按时间正序序列化；与 App 磁盘 jsonl 同格式，可再导入。 */
+function filteredRowsText(kind) {
   const rows = S.view.slice().sort((a, b) => a.t - b.t || a.id - b.id);
-  if (!rows.length) return toast('当前没有可导出的日志');
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  let name, text, mime;
+  if (!rows.length) return { rows, text: '' };
   if (kind === 'jsonl') {
-    // 与 App 写入磁盘的 jsonl 同格式（time 保持原始字符串），导出的文件可以直接再导入。
-    text = rows.map((e) => JSON.stringify({
+    const text = rows.map((e) => JSON.stringify({
       id: e.id, time: e.time || fmtFull(e.t), type: e.type, level: e.level, module: e.module,
       message: e.message, source: e.source, prefix: e.prefix, data: e.data || undefined,
       sections: e.sections, http: e.http, tags: e.tags, truncated: e.truncated || undefined,
     })).join('\n') + '\n';
-    name = `筛选日志_${stamp}.jsonl`; mime = 'application/x-ndjson';
-  } else {
-    const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
-    text = '\ufeff时间,运行,级别,类型,模块,消息,来源\n' + rows.map((e) =>
-      [fmtFull(e.t), e.runLabel, e.level, e.type, e.module, e.message, e.source].map(q).join(',')).join('\n');
-    name = `筛选日志_${stamp}.csv`; mime = 'text/csv';
+    return { rows, text };
   }
+  const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+  const text = '\ufeff时间,运行,级别,类型,模块,消息,来源\n' + rows.map((e) =>
+    [fmtFull(e.t), e.runLabel, e.level, e.type, e.module, e.message, e.source].map(q).join(',')).join('\n');
+  return { rows, text };
+}
+async function copyFilteredRows() {
+  const { rows, text } = filteredRowsText('jsonl');
+  if (!rows.length) return toast('当前没有可复制的日志');
+  await copyText(text, `已复制 ${fmtNum(rows.length)} 条筛选结果`);
+}
+async function exportRows(kind) {
+  const { rows, text } = filteredRowsText(kind);
+  if (!rows.length) return toast('当前没有可导出的日志');
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const name = kind === 'jsonl' ? `筛选日志_${stamp}.jsonl` : `筛选日志_${stamp}.csv`;
+  const mime = kind === 'jsonl' ? 'application/x-ndjson' : 'text/csv';
   const saved = await saveExport(name, text, mime);
   if (saved === 'cancel') return;
   toast(saved === 'fail' ? '保存失败，请重试' : `已导出 ${fmtNum(rows.length)} 条${typeof saved === 'string' && saved !== 'ok' ? '：' + saved : ''}`, 3600);
@@ -2104,16 +2187,26 @@ async function saveExport(name, text, mime) {
 }
 
 document.addEventListener('click', (ev) => {
+  if (!(ev.target instanceof Element)) return;
   const t = ev.target.closest('[data-act]');
   if (!t) return;
   const d = t.dataset;
   switch (d.act) {
     case 'facet': toggleFacet(d.f, dec(d.v)); break;
     case 'facetClear': S.f[d.f].clear(); refresh(); break;
-    case 'facetFold': U.fold[d.f] = !U.fold[d.f]; saveUI(); t.parentElement.classList.toggle('fold', !!U.fold[d.f]); break;
+    case 'facetFold':
+      // typeMode 已 stopPropagation；facetClear 冒泡会命中自身不命中 facetFold；无需二次检测。
+      U.fold[d.f] = !U.fold[d.f]; saveUI(); t.parentElement.classList.toggle('fold', !!U.fold[d.f]); break;
     case 'logFilterFold': U.fold[d.k] = !U.fold[d.k]; saveUI(); t.parentElement.classList.toggle('fold', !!U.fold[d.k]); relayout(); break;
-    case 'exType': { const v = dec(d.v), s = S.f.excludeTypes; s.has(v) ? s.delete(v) : s.add(v); refresh(); break; }
-    case 'exTypeClear': S.f.excludeTypes.clear(); refresh(); break;
+    case 'typeMode': {
+      ev.stopPropagation();
+      const next = d.v === 'exclude';
+      if (U.typeExclude === next) break;
+      U.typeExclude = next;
+      saveUI();
+      refresh();
+      break;
+    }
     case 'chatFilterTab': S.chatFilter.tab = d.v; renderLogFilterBar(); break;
     case 'chatFilterPick': {
       const v = dec(d.v), s = S.chatFilter[d.k];
@@ -2134,16 +2227,28 @@ document.addEventListener('click', (ev) => {
     case 'theme': cycleTheme(); break;
     case 'extraDel': S.f.extras.splice(Number(d.i), 1); refresh(); break;
     case 'applyTime': {
-      const tfEl = $('#tf');
-      const ttEl = $('#tt');
-      S.f.from = tfEl ? tfEl.value : '';
-      S.f.to = ttEl ? ttEl.value : '';
+      if (!S.timeBound.ready) syncTimeDefaults();
+      const fromClock = normalizeClock($('#tf') ? $('#tf').value : '');
+      const toClock = normalizeClock($('#tt') ? $('#tt').value : '');
+      const fromDay = S.timeBound.fromDay;
+      const toDay = S.timeBound.toDay || fromDay;
+      const nextFrom = fromClock && fromDay ? `${fromDay}T${fromClock}` : '';
+      const nextTo = toClock && toDay ? `${toDay}T${toClock}` : '';
+      if (nextFrom && nextTo) {
+        const fromMs = parseLocalInput(nextFrom, false);
+        const toMs = parseLocalInput(nextTo, true);
+        if (!Number.isNaN(fromMs) && !Number.isNaN(toMs) && toMs < fromMs) {
+          toast('结束时间不能早于开始时间');
+          break;
+        }
+      }
+      S.f.from = nextFrom;
+      S.f.to = nextTo;
       refresh();
       break;
     }
     case 'clearTime':
-      S.f.from = '';
-      S.f.to = '';
+      syncTimeDefaults();
       refresh();
       break;
     case 'bucket': S.f.from = toInput(Number(d.a)); S.f.to = toInput(Number(d.b)); refresh(); break;
@@ -2170,18 +2275,6 @@ document.addEventListener('click', (ev) => {
       syncDetailNav(); scrollToSel(); break;
     case 'toTop': $('#listBox').scrollTop = 0; break;
     case 'toEnd': $('#listBox').scrollTop = $('#listBox').scrollHeight; break;
-    case 'context': {
-      const e = S.sel;
-      if (!e) break;
-      clearFilters();
-      S.f.from = toInput(e.t - 5000); S.f.to = toInput(e.t + 5000);
-      U.logMode = 'list'; saveUI();
-      S.tab = 'logs';
-      document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'view-logs'));
-      refresh();
-      selectEntry(e, true);
-      break;
-    }
     case 'copyJson': { const e = S.sel; if (e) copyText(JSON.stringify(e, (k, v) => (k.startsWith('_') || k === 'i' ? undefined : v), 2)); break; }
     case 'copyBlock': copyText(S._blocks[Number(d.i)].text); break;
     case 'blkFold': { const blk = t.closest('.blk'); if (blk) blk.classList.toggle('fold'); break; }
@@ -2283,6 +2376,7 @@ document.addEventListener('keydown', (ev) => {
 });
 $('#btnImport').onclick = () => $('#file').click();
 $('#file').onchange = async (ev) => { await importFiles(ev.target.files); ev.target.value = ''; };
+$('#btnCopyView').onclick = () => copyFilteredRows();
 $('#btnJsonl').onclick = () => exportRows('jsonl');
 $('#btnCsv').onclick = () => exportRows('csv');
 $('#btnClear').onclick = () => {

@@ -10,6 +10,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'relay/peer_client.dart';
@@ -314,6 +315,9 @@ class _RelayHomePageState extends State<RelayHomePage>
   /// 分析器页面当前保留的日志字节数；还没读到时用中转缓存的大小。
   int? _viewerBytes;
   Timer? _uiTimer;
+  Timer? _centerTipTimer;
+  String? _centerTip;
+  int _centerTipSeq = 0;
   String? _error;
   bool _panelExpanded = true;
   bool _showExpanded = true;
@@ -330,6 +334,9 @@ class _RelayHomePageState extends State<RelayHomePage>
   Future<void>? _serverReady;
   bool _isMaximized = false;
   late final PeerMirrorClient _mirrorClient;
+
+  /// 顶部状态栏展示用：`1.0.0+1`（version+build）。
+  String? _appVersionLabel;
 
   @override
   void initState() {
@@ -351,8 +358,24 @@ class _RelayHomePageState extends State<RelayHomePage>
         if (mounted) setState(() => _isMaximized = value);
       });
     }
+    _loadAppVersion();
     _refreshAddresses();
     _serverReady = _ensureServer();
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      final version = info.version.trim();
+      final build = info.buildNumber.trim();
+      if (version.isEmpty) return;
+      setState(() {
+        _appVersionLabel = build.isEmpty ? version : '$version+$build';
+      });
+    } catch (_) {
+      // 版本读取失败时静默忽略，不挡主流程。
+    }
   }
 
   @override
@@ -405,6 +428,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     _panelWidth.dispose();
     _panelCtrl.dispose();
     _uiTimer?.cancel();
+    _centerTipTimer?.cancel();
     _wheelTimer?.cancel();
     _serverSub?.cancel();
     _server?.dispose();
@@ -647,10 +671,66 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (mounted) setState(() {});
   }
 
+  /// 窗口居中提示：新消息直接替换旧消息，永远只显示最新一条。
   void _notify(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+    final text = msg.trim();
+    if (text.isEmpty) return;
+    _centerTipTimer?.cancel();
+    final seq = ++_centerTipSeq;
+    setState(() => _centerTip = text);
+    _centerTipTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted || seq != _centerTipSeq) return;
+      setState(() => _centerTip = null);
+    });
+  }
+
+  Widget _buildCenterTip() {
+    final tip = _centerTip;
+    if (tip == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return IgnorePointer(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Material(
+            color: Colors.transparent,
+            child: AnimatedOpacity(
+              opacity: 1,
+              duration: const Duration(milliseconds: 120),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.inverseSurface.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Text(
+                    tip,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: scheme.onInverseSurface,
+                      fontSize: 13.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -800,34 +880,37 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   void _copy(String text) {
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制'), duration: Duration(seconds: 1)),
-    );
+    _notify('已复制');
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(
+      body: Stack(
         children: [
-          _buildTitleBar(),
-          Expanded(
-            child: Row(
-              children: [
-                _buildPanelShell(),
-                _PanelResizeHandle(
-                  enabled: _panelExpanded,
-                  onDrag: _resizePanel,
-                  onReset: _resetPanelWidth,
+          Column(
+            children: [
+              _buildTitleBar(),
+              Expanded(
+                child: Row(
+                  children: [
+                    _buildPanelShell(),
+                    _PanelResizeHandle(
+                      enabled: _panelExpanded,
+                      onDrag: _resizePanel,
+                      onReset: _resetPanelWidth,
+                    ),
+                    Expanded(
+                      child: _viewerPort != null
+                          ? _buildViewer()
+                          : _buildPlaceholder(),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: _viewerPort != null
-                      ? _buildViewer()
-                      : _buildPlaceholder(),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
+          if (_centerTip != null) _buildCenterTip(),
         ],
       ),
     );
@@ -864,6 +947,20 @@ class _RelayHomePageState extends State<RelayHomePage>
               child: const DragToMoveArea(child: SizedBox.expand()),
             ),
           ),
+          if (_appVersionLabel != null)
+            Padding(
+              padding: EdgeInsets.only(right: showWinButtons ? 4 : 12),
+              child: Tooltip(
+                message: 'App 版本 ${_appVersionLabel!}',
+                child: Text(
+                  'v${_appVersionLabel!}',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
           if (showWinButtons) ...[
             WindowCaptionButton.minimize(
               brightness: brightness,
@@ -1125,9 +1222,15 @@ class _RelayHomePageState extends State<RelayHomePage>
                 icon: const Icon(Icons.file_open_outlined, size: 18),
                 label: const Text('导入日志文件'),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: canImport ? _showLocalApiHelp : null,
+                icon: const Icon(Icons.hub_outlined, size: 18),
+                label: const Text('本机 AI 接口'),
+              ),
               const SizedBox(height: 6),
               Text(
-                '每份导入单独打开，不和实时日志混在一起。',
+                '每份导入单独打开，不和实时日志混在一起。本机 AI 可通过 HTTP 读取实时缓存。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -1137,6 +1240,262 @@ class _RelayHomePageState extends State<RelayHomePage>
         ),
       ],
     );
+  }
+
+  Future<void> _showLocalApiHelp() async {
+    final server = _server;
+    final port = _viewerPort ?? server?.viewerPort;
+    if (server == null || port == null) {
+      _notify('分析器服务尚未就绪');
+      return;
+    }
+    final catalog = server.apiCatalog();
+    final text = _formatApiHelpText(catalog);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        final endpoints =
+            (catalog['endpoints'] as List?)?.cast<Map>() ?? const [];
+        return AlertDialog(
+          title: const Text('本机 AI 接口', style: TextStyle(fontSize: 15)),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    catalog['note']?.toString() ?? '',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurface.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SelectableText(
+                    'Base  ${catalog['base']}',
+                    style: const TextStyle(
+                      fontFamily: 'Menlo',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final ep in endpoints) ...[_apiEndpointCard(scheme, ep)],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                _copy(text);
+              },
+              child: const Text('一键复制全部'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _apiEndpointCard(ColorScheme scheme, Map ep) {
+    final query = ep['query'];
+    final responseFields = ep['responseFields'];
+    final responseExample = ep['responseExample'];
+    final exampleJson = responseExample == null
+        ? ''
+        : (responseExample is String
+              ? responseExample
+              : const JsonEncoder.withIndent('  ').convert(responseExample));
+    TextStyle metaStyle() => TextStyle(
+      fontSize: 11.5,
+      height: 1.35,
+      color: scheme.onSurface.withValues(alpha: 0.72),
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 8, 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outline.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${ep['method'] ?? 'GET'}  ${ep['path'] ?? ''}',
+                  style: const TextStyle(
+                    fontFamily: 'Menlo',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '复制此接口 URL',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _copy('${ep['example'] ?? ''}'),
+                icon: const Icon(Icons.copy_rounded, size: 16),
+              ),
+            ],
+          ),
+          Text(
+            '${ep['summary'] ?? ''}',
+            style: TextStyle(
+              fontSize: 12,
+              color: scheme.onSurface.withValues(alpha: 0.75),
+            ),
+          ),
+          const SizedBox(height: 4),
+          SelectableText(
+            '${ep['example'] ?? ''}',
+            style: TextStyle(
+              fontFamily: 'Menlo',
+              fontSize: 11.5,
+              color: scheme.primary,
+            ),
+          ),
+          if (query is Map && query.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '请求参数',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface.withValues(alpha: 0.85),
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (final e in query.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: SelectableText(
+                  '• ${e.key}：${e.value}',
+                  style: metaStyle(),
+                ),
+              ),
+          ],
+          if (responseFields is Map && responseFields.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '响应字段',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface.withValues(alpha: 0.85),
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (final e in responseFields.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: SelectableText(
+                  e.value is Map ? '• ${e.key}：' : '• ${e.key}：${e.value}',
+                  style: metaStyle(),
+                ),
+              ),
+            // entries[] 嵌套字段
+            for (final e in responseFields.entries)
+              if (e.value is Map)
+                for (final nested in (e.value as Map).entries)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, bottom: 2),
+                    child: SelectableText(
+                      '◦ ${nested.key}：${nested.value}',
+                      style: metaStyle(),
+                    ),
+                  ),
+          ],
+          if (exampleJson.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '响应示例',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface.withValues(alpha: 0.85),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SelectableText(
+              exampleJson.trimRight(),
+              style: TextStyle(
+                fontFamily: 'Menlo',
+                fontSize: 11,
+                height: 1.35,
+                color: scheme.onSurface.withValues(alpha: 0.8),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _formatApiHelpText(Map<String, dynamic> catalog) {
+    final buf = StringBuffer()
+      ..writeln('BiQuLogs 本机 AI HTTP API（仅 127.0.0.1）')
+      ..writeln(catalog['note'] ?? '')
+      ..writeln()
+      ..writeln('Base: ${catalog['base']}')
+      ..writeln();
+    final endpoints = (catalog['endpoints'] as List?) ?? const [];
+    for (final raw in endpoints) {
+      if (raw is! Map) continue;
+      buf
+        ..writeln('${raw['method'] ?? 'GET'} ${raw['path'] ?? ''}')
+        ..writeln('  ${raw['summary'] ?? ''}')
+        ..writeln('  URL: ${raw['example'] ?? ''}');
+      final query = raw['query'];
+      if (query is Map && query.isNotEmpty) {
+        buf.writeln('  请求参数:');
+        for (final e in query.entries) {
+          buf.writeln('    - ${e.key}: ${e.value}');
+        }
+      }
+      final fields = raw['responseFields'];
+      if (fields is Map && fields.isNotEmpty) {
+        buf.writeln('  响应字段:');
+        for (final e in fields.entries) {
+          if (e.value is Map) {
+            buf.writeln('    - ${e.key}:');
+            for (final nested in (e.value as Map).entries) {
+              buf.writeln('      - ${nested.key}: ${nested.value}');
+            }
+          } else {
+            buf.writeln('    - ${e.key}: ${e.value}');
+          }
+        }
+      }
+      final example = raw['responseExample'];
+      if (example != null) {
+        buf.writeln('  响应示例:');
+        final text = example is String
+            ? example.trimRight()
+            : const JsonEncoder.withIndent('    ').convert(example);
+        for (final line in text.split('\n')) {
+          buf.writeln('    $line');
+        }
+      }
+      buf.writeln();
+    }
+    buf
+      ..writeln('curl 示例：')
+      ..writeln('  curl "${catalog['base']}/api/status"')
+      ..writeln('  curl "${catalog['base']}/api/logs?level=error&limit=50"');
+    return buf.toString().trimRight();
   }
 
   Widget _buildCollapsed() {
@@ -1175,6 +1534,12 @@ class _RelayHomePageState extends State<RelayHomePage>
             tooltip: '导入日志文件',
             icon: Icons.file_open_outlined,
             onPressed: canImport ? _importFiles : null,
+          ),
+          const SizedBox(height: 8),
+          _iconBtn(
+            tooltip: '本机 AI 接口',
+            icon: Icons.hub_outlined,
+            onPressed: canImport ? _showLocalApiHelp : null,
           ),
           const SizedBox(height: 14),
         ],
@@ -1371,9 +1736,9 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   String _statusText(bool listening, bool started) {
-    if (listening) return '监听中';
+    if (listening) return '日志接收中';
     if (started) return '已暂停';
-    return '未监听';
+    return '接收关闭';
   }
 
   Widget _card({
@@ -1592,8 +1957,15 @@ class _RelayHomePageState extends State<RelayHomePage>
           Expanded(
             child: Text(
               !listening
-                  ? '已暂停，点击「开始」后手机会重新连接'
-                  : (phones > 0 ? '已连接设备：$phones 台' : '等待 App 连接…'),
+                  ? (server.disconnectedDevices.isEmpty
+                        ? '已暂停，点击「开始」后手机端需重连'
+                        : '已暂停 · 断联 ${server.disconnectedDevices.length} 台（日志仍可查看）')
+                  : (phones > 0
+                        ? '已连接设备：$phones 台'
+                              '${server.disconnectedDevices.isEmpty ? '' : ' · 断联 ${server.disconnectedDevices.length} 台'}'
+                        : (server.disconnectedDevices.isEmpty
+                              ? '等待 App 连接…'
+                              : '等待重连 · 断联 ${server.disconnectedDevices.length} 台')),
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -1601,20 +1973,11 @@ class _RelayHomePageState extends State<RelayHomePage>
           ),
         ],
       ),
-      if (listening)
-        OnlineDevicesSection(
-          server: server,
-          onOpenLog: _openLogText,
-          onNotify: (msg) {
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(msg),
-                duration: const Duration(seconds: 3),
-              ),
-            );
-          },
-        ),
+      OnlineDevicesSection(
+        server: server,
+        onOpenLog: _openLogText,
+        onNotify: _notify,
+      ),
     ];
   }
 

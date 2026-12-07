@@ -253,9 +253,35 @@ class SaveDirStore {
     map['screenshotDir'] = dir;
     _writeAll(map);
   }
+
+  static const Size defaultScreenshotPreviewSize = Size(560, 400);
+
+  static Size loadScreenshotPreviewSize() {
+    final map = _readAll();
+    final w =
+        double.tryParse(map['screenshotPreviewW'] ?? '') ??
+        defaultScreenshotPreviewSize.width;
+    final h =
+        double.tryParse(map['screenshotPreviewH'] ?? '') ??
+        defaultScreenshotPreviewSize.height;
+    return Size(w.clamp(360, 1600), h.clamp(220, 1000));
+  }
+
+  static void saveScreenshotPreviewSize(Size size) {
+    final map = _readAll();
+    map['screenshotPreviewW'] = size.width.round().toString();
+    map['screenshotPreviewH'] = size.height.round().toString();
+    _writeAll(map);
+  }
 }
 
-/// 侧栏在线设备列表：展示在线设备名、IP、连接时间，并提供「本地日志」「截屏」「断开」三个交互命令。
+/// 截屏预览区尺寸变化时通知外层对话框同步宽度。
+class _PreviewExtentNotification extends Notification {
+  _PreviewExtentNotification(this.width);
+  final double width;
+}
+
+/// 侧栏设备列表：在线设备可操作；断联设备仅保留信息，便于回看本轮已推送日志。
 class OnlineDevicesSection extends StatelessWidget {
   const OnlineDevicesSection({
     super.key,
@@ -270,19 +296,50 @@ class OnlineDevicesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final devices = server.devices;
-    if (devices.isEmpty) return const SizedBox.shrink();
+    final online = server.devices;
+    final offline = server.disconnectedDevices;
+    if (online.isEmpty && offline.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
-        for (final device in devices)
-          _DeviceCard(
-            device: device,
-            server: server,
-            onNotify: onNotify,
-            onOpenLog: onOpenLog,
+        if (online.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          for (final device in online)
+            _DeviceCard(
+              device: device,
+              server: server,
+              onNotify: onNotify,
+              onOpenLog: onOpenLog,
+            ),
+        ],
+        if (offline.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            '已断联（${offline.length}）',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface.withValues(alpha: 0.7),
+            ),
           ),
+          const SizedBox(height: 4),
+          Text(
+            '仍可在右侧查看其本轮已推送的日志；远程功能已隐藏。可点 × 从列表移除。',
+            style: TextStyle(
+              fontSize: 11,
+              color: scheme.onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final device in offline)
+            _DeviceCard(
+              device: device,
+              server: server,
+              onNotify: onNotify,
+              onOpenLog: onOpenLog,
+            ),
+        ],
       ],
     );
   }
@@ -332,15 +389,18 @@ class _DeviceCardState extends State<_DeviceCard> {
       );
       if (!mounted) return;
       final defaultName = _screenshotFileName(widget.device, shot.capturedAt);
+      final previewSize = SaveDirStore.loadScreenshotPreviewSize();
       final savedPath = await showDialog<String>(
         context: context,
         barrierColor: Colors.black26,
+        barrierDismissible: false,
         builder: (_) => _SavePreviewDialog(
           title: '截屏预览 · ${widget.device.displayName}',
           fileName: defaultName,
           initialDir: SaveDirStore.loadScreenshotDir(),
           bytes: shot.bytes,
           onDirSelected: SaveDirStore.saveScreenshotDir,
+          initialContentWidth: previewSize.width,
           preview: _ZoomableScreenshotPreview(bytes: shot.bytes),
         ),
       );
@@ -348,7 +408,7 @@ class _DeviceCardState extends State<_DeviceCard> {
         widget.onNotify('截图已保存：$savedPath');
       }
     } catch (error) {
-      if (mounted) widget.onNotify('截屏失败：$error');
+      if (mounted) widget.onNotify(_commandErrorText('截屏失败', error));
     } finally {
       if (mounted) setState(() => _capturing = false);
     }
@@ -358,16 +418,13 @@ class _DeviceCardState extends State<_DeviceCard> {
     if (_switchingTheme) return;
     setState(() => _switchingTheme = true);
     try {
-      final state = await widget.server.sendDebugCommand(
+      await widget.server.sendDebugCommand(
         widget.device.connectionId,
         'toggle_theme',
       );
-      if (mounted) {
-        final mode = state['themeMode'] == 'dark' ? '深色' : '浅色';
-        widget.onNotify('已切换为$mode模式');
-      }
+      // 成功后由 debugState 回写刷新按钮文案，不弹成功提示。
     } catch (error) {
-      if (mounted) widget.onNotify('切换主题失败：$error');
+      if (mounted) widget.onNotify(_commandErrorText('切换主题失败', error));
     } finally {
       if (mounted) setState(() => _switchingTheme = false);
     }
@@ -377,16 +434,13 @@ class _DeviceCardState extends State<_DeviceCard> {
     if (_switchingLocale) return;
     setState(() => _switchingLocale = true);
     try {
-      final state = await widget.server.sendDebugCommand(
+      await widget.server.sendDebugCommand(
         widget.device.connectionId,
         'toggle_locale',
       );
-      if (mounted) {
-        final lang = state['locale'] == 'en' ? '英文' : '中文';
-        widget.onNotify('已切换为$lang');
-      }
+      // 成功后由 debugState 回写刷新按钮文案，不弹成功提示。
     } catch (error) {
-      if (mounted) widget.onNotify('切换语言失败：$error');
+      if (mounted) widget.onNotify(_commandErrorText('切换语言失败', error));
     } finally {
       if (mounted) setState(() => _switchingLocale = false);
     }
@@ -411,44 +465,102 @@ class _DeviceCardState extends State<_DeviceCard> {
     }
   }
 
+  void _removeDisconnected() {
+    final key = widget.device.identityKey;
+    if (key.isEmpty) return;
+    final ok = widget.server.removeDisconnectedDevice(key);
+    if (ok && mounted) {
+      widget.onNotify('已从断联列表移除：${widget.device.displayName}');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final d = widget.device;
+    final online = d.online;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        color: scheme.surfaceContainerHighest.withValues(
+          alpha: online ? 0.45 : 0.28,
+        ),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: online ? 0.6 : 0.4),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.smartphone, size: 16),
+              Icon(
+                online ? Icons.smartphone : Icons.smartphone_outlined,
+                size: 16,
+                color: online ? null : scheme.onSurface.withValues(alpha: 0.55),
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   d.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
+                    color: online
+                        ? null
+                        : scheme.onSurface.withValues(alpha: 0.7),
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: '断开该设备',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                icon: Icon(Icons.link_off, size: 16, color: scheme.onSurface),
-                onPressed: _disconnect,
-              ),
+              if (!online) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.onSurface.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '已断联',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: scheme.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '从列表移除',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 26,
+                    minHeight: 26,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: scheme.onSurface.withValues(alpha: 0.7),
+                  ),
+                  onPressed: _removeDisconnected,
+                ),
+              ] else
+                IconButton(
+                  tooltip: '断开该设备',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 26,
+                    minHeight: 26,
+                  ),
+                  icon: Icon(Icons.link_off, size: 16, color: scheme.onSurface),
+                  onPressed: _disconnect,
+                ),
             ],
           ),
           const SizedBox(height: 2),
@@ -463,56 +575,63 @@ class _DeviceCardState extends State<_DeviceCard> {
           ),
           const SizedBox(height: 2),
           Text(
-            '连接时间：${_formatConnectedAt(d.connectedAt)}',
+            online
+                ? '连接时间：${_formatConnectedAt(d.connectedAt)}'
+                : '断联时间：${_formatConnectedAt(d.disconnectedAt ?? d.connectedAt)}',
             style: TextStyle(
               fontSize: 11.5,
               color: scheme.onSurface.withValues(alpha: 0.65),
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _actionButton(label: '本地日志', onPressed: _openLogs),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _actionButton(
-                  label: _capturing ? '截屏中…' : '截屏',
-                  onPressed: _capturing ? null : _capture,
+          if (online) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _actionButton(label: '本地日志', onPressed: _openLogs),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _actionButton(
-                  label: _themeLabel(d.debugState['themeMode']),
-                  onPressed: _switchingTheme ? null : _toggleTheme,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _actionButton(
+                    label: '截屏',
+                    loading: _capturing,
+                    onPressed: _capturing ? null : _capture,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _actionButton(
-                  label: _localeLabel(d.debugState['locale']),
-                  onPressed: _switchingLocale ? null : _toggleLocale,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Tooltip(
-            message: d.debugControlSupported
-                ? '打开远程 UI 调试控制面板'
-                : '仅 Debug 构建的设备支持远程 UI 调试',
-            child: _actionButton(
-              label: 'UI 调试控制',
-              onPressed: d.debugControlSupported ? _openDebugPanel : null,
+              ],
             ),
-          ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _actionButton(
+                    label: _themeLabel(d.debugState['themeMode']),
+                    loading: _switchingTheme,
+                    onPressed: _switchingTheme ? null : _toggleTheme,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _actionButton(
+                    label: _localeLabel(d.debugState['locale']),
+                    loading: _switchingLocale,
+                    onPressed: _switchingLocale ? null : _toggleLocale,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Tooltip(
+              message: d.debugControlSupported
+                  ? '打开远程 UI 调试控制面板'
+                  : '仅 Debug 构建的设备支持远程 UI 调试',
+              child: _actionButton(
+                label: 'UI 调试控制',
+                onPressed: d.debugControlSupported ? _openDebugPanel : null,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -533,6 +652,7 @@ class _DeviceCardState extends State<_DeviceCard> {
   Widget _actionButton({
     required String label,
     required VoidCallback? onPressed,
+    bool loading = false,
   }) {
     return SizedBox(
       width: double.infinity,
@@ -547,11 +667,29 @@ class _DeviceCardState extends State<_DeviceCard> {
             fontWeight: FontWeight.w500,
           ),
         ),
-        onPressed: onPressed,
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onPressed: loading ? null : onPressed,
+        child: loading
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     );
   }
+}
+
+String _commandErrorText(String prefix, Object error) {
+  final raw = '$error';
+  if (raw.contains('等待设备响应超时') || raw.contains('TimeoutException')) {
+    return '$prefix：超时（5 秒）';
+  }
+  final tidy = raw
+      .replaceFirst(RegExp(r'^Bad state:\s*'), '')
+      .replaceFirst(RegExp(r'^Exception:\s*'), '')
+      .replaceFirst(RegExp(r'^TimeoutException:\s*'), '');
+  return '$prefix：$tidy';
 }
 
 class _DeviceLogsDialog extends StatefulWidget {
@@ -694,6 +832,7 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
       final savedPath = await showDialog<String>(
         context: context,
         barrierColor: Colors.black26,
+        barrierDismissible: false,
         builder: (_) => _SavePreviewDialog(
           title: '下载本地日志（${file.name}）',
           fileName: file.name,
@@ -893,6 +1032,7 @@ class _SavePreviewDialog extends StatefulWidget {
     required this.bytes,
     required this.onDirSelected,
     required this.preview,
+    this.initialContentWidth = 520,
   });
 
   final String title;
@@ -901,6 +1041,7 @@ class _SavePreviewDialog extends StatefulWidget {
   final Uint8List bytes;
   final void Function(String dir) onDirSelected;
   final Widget preview;
+  final double initialContentWidth;
 
   @override
   State<_SavePreviewDialog> createState() => _SavePreviewDialogState();
@@ -908,6 +1049,7 @@ class _SavePreviewDialog extends StatefulWidget {
 
 class _SavePreviewDialogState extends State<_SavePreviewDialog> {
   late String _dir = widget.initialDir;
+  late double _contentWidth = widget.initialContentWidth;
   late final TextEditingController _nameController = TextEditingController(
     text: widget.fileName,
   );
@@ -997,66 +1139,89 @@ class _SavePreviewDialogState extends State<_SavePreviewDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final maxW = MediaQuery.sizeOf(context).width * 0.92;
+    final width = _contentWidth.clamp(360.0, maxW);
     return AlertDialog(
       title: Text(widget.title, style: const TextStyle(fontSize: 15)),
-      content: SizedBox(
-        width: 520,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(child: widget.preview),
-            const SizedBox(height: 12),
-            Text(
-              '文件大小：${_formatBytes(widget.bytes.length)}',
-              style: const TextStyle(fontSize: 12),
+      content: NotificationListener<_PreviewExtentNotification>(
+        onNotification: (n) {
+          final next = n.width.clamp(360.0, maxW);
+          if ((next - _contentWidth).abs() > 0.5) {
+            setState(() => _contentWidth = next);
+          }
+          return true;
+        },
+        child: SizedBox(
+          width: width,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              // 给标题和底部按钮留白，避免 Column 贴边溢出。
+              maxHeight: MediaQuery.sizeOf(context).height * 0.78,
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: '文件名',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-              style: const TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '保存位置：$_dir',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
+            // 不显示滚动条，避免挡住截图预览右下角缩放手柄。
+            child: ScrollConfiguration(
+              behavior: const _NoScrollbarBehavior(),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(child: widget.preview),
+                    const SizedBox(height: 12),
+                    Text(
+                      '文件大小：${_formatBytes(widget.bytes.length)}',
+                      style: const TextStyle(fontSize: 12),
                     ),
-                  ),
-                  onPressed: _saving ? null : _pickDir,
-                  child: const Text('选择位置'),
-                ),
-              ],
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.error,
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        labelText: '文件名',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '保存位置：$_dir',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: _saving ? null : _pickDir,
+                          child: const Text('选择位置'),
+                        ),
+                      ],
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
       actions: [
@@ -1119,6 +1284,9 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
 
   late Map<String, Object?> _state;
   bool _busy = false;
+  String? _busyAction;
+  String? _busyPage;
+  double? _busyDilation;
   String? _error;
 
   @override
@@ -1126,6 +1294,15 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
     super.initState();
     _state = Map<String, Object?>.of(widget.device.debugState);
     _refreshState();
+  }
+
+  bool _isBusyAction(String action, {String? page, double? dilation}) {
+    if (!_busy || _busyAction != action) return false;
+    if (page != null) return _busyPage == page;
+    if (dilation != null) {
+      return _busyDilation != null && (_busyDilation! - dilation).abs() < 0.01;
+    }
+    return true;
   }
 
   bool _flag(String key) => _state[key] == true;
@@ -1139,6 +1316,7 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
   Future<void> _refreshState() async {
     setState(() {
       _busy = true;
+      _busyAction = 'get_debug_state';
       _error = null;
     });
     try {
@@ -1149,25 +1327,39 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
       setState(() {
         _state = next;
         _busy = false;
+        _busyAction = null;
       });
     } catch (error) {
       if (!mounted) return;
+      final tip = _commandErrorText('同步状态失败', error);
       setState(() {
-        _error = '$error';
+        _error = tip;
         _busy = false;
+        _busyAction = null;
       });
+      widget.onNotify(tip);
     }
   }
 
   Future<void> _send(
     String action, {
     Map<String, Object?> args = const {},
-    String? successTip,
   }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
+      _busyAction = action;
+      if (action == 'open_debug_page') {
+        _busyPage = args['page']?.toString();
+      } else if (action == 'set_time_dilation') {
+        _busyDilation = args['value'] is num
+            ? (args['value'] as num).toDouble()
+            : null;
+      } else {
+        _busyPage = null;
+        _busyDilation = null;
+      }
     });
     try {
       final next = await widget.server.sendDebugCommand(
@@ -1179,14 +1371,21 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
       setState(() {
         _state = next;
         _busy = false;
+        _busyAction = null;
+        _busyPage = null;
+        _busyDilation = null;
       });
-      if (successTip != null) widget.onNotify(successTip);
     } catch (error) {
       if (!mounted) return;
+      final tip = _commandErrorText('命令执行失败', error);
       setState(() {
-        _error = '$error';
+        _error = tip;
         _busy = false;
+        _busyAction = null;
+        _busyPage = null;
+        _busyDilation = null;
       });
+      widget.onNotify(tip);
     }
   }
 
@@ -1243,12 +1442,14 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
                 title: '布局边界与尺寸',
                 subtitle: 'debugPaintSizeEnabled（边界框、间距、内边距）',
                 value: _flag('paintSize'),
+                loading: _isBusyAction('set_paint_size'),
                 onChanged: (v) => _send('set_paint_size', args: {'value': v}),
               ),
               _switchTile(
                 title: '文字基线',
                 subtitle: 'debugPaintBaselinesEnabled',
                 value: _flag('paintBaselines'),
+                loading: _isBusyAction('set_paint_baselines'),
                 onChanged: (v) =>
                     _send('set_paint_baselines', args: {'value': v}),
               ),
@@ -1256,6 +1457,7 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
                 title: '点击区域高亮',
                 subtitle: 'debugPaintPointersEnabled',
                 value: _flag('paintPointers'),
+                loading: _isBusyAction('set_paint_pointers'),
                 onChanged: (v) =>
                     _send('set_paint_pointers', args: {'value': v}),
               ),
@@ -1263,6 +1465,7 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
                 title: '图层边界',
                 subtitle: 'debugPaintLayerBordersEnabled',
                 value: _flag('paintLayerBorders'),
+                loading: _isBusyAction('set_paint_layer_borders'),
                 onChanged: (v) =>
                     _send('set_paint_layer_borders', args: {'value': v}),
               ),
@@ -1270,6 +1473,7 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
                 title: '重绘彩虹边框',
                 subtitle: 'debugRepaintRainbowEnabled',
                 value: _flag('repaintRainbow'),
+                loading: _isBusyAction('set_repaint_rainbow'),
                 onChanged: (v) =>
                     _send('set_repaint_rainbow', args: {'value': v}),
               ),
@@ -1282,6 +1486,13 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
                 children: [
                   for (final d in _dilations)
                     ChoiceChip(
+                      avatar: _isBusyAction('set_time_dilation', dilation: d)
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : null,
                       label: Text('${d.toStringAsFixed(0)}x'),
                       selected: (_timeDilation - d).abs() < 0.01,
                       onSelected: _busy
@@ -1310,10 +1521,14 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _busy
-              ? null
-              : () => _send('reset_all', successTip: '已恢复全部 UI 调试默认状态'),
-          child: const Text('恢复默认'),
+          onPressed: _busy ? null : () => _send('reset_all'),
+          child: _isBusyAction('reset_all')
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('恢复默认'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -1339,6 +1554,7 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
+    bool loading = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
@@ -1371,24 +1587,37 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
               ),
             ),
             const SizedBox(width: 8),
-            Transform.scale(
-              scale: 0.78,
-              alignment: Alignment.centerRight,
-              child: Switch(
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                value: value,
-                activeThumbColor: Colors.white,
-                activeTrackColor: scheme.primary,
-                inactiveThumbColor: scheme.surface,
-                inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.24),
-                trackOutlineColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.selected)
-                      ? Colors.transparent
-                      : scheme.outline.withValues(alpha: 0.65),
+            if (loading)
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: Center(
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
-                onChanged: _busy ? null : onChanged,
+              )
+            else
+              Transform.scale(
+                scale: 0.78,
+                alignment: Alignment.centerRight,
+                child: Switch(
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  value: value,
+                  activeThumbColor: Colors.white,
+                  activeTrackColor: scheme.primary,
+                  inactiveThumbColor: scheme.surface,
+                  inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.24),
+                  trackOutlineColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? Colors.transparent
+                        : scheme.outline.withValues(alpha: 0.65),
+                  ),
+                  onChanged: _busy ? null : onChanged,
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -1396,6 +1625,7 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
   }
 
   Widget _pageBtn(String label, String pageKey) {
+    final loading = _isBusyAction('open_debug_page', page: pageKey);
     return FilledButton.tonal(
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 32),
@@ -1403,17 +1633,19 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
       ),
       onPressed: _busy
           ? null
-          : () => _send(
-              'open_debug_page',
-              args: {'page': pageKey},
-              successTip: '已通知设备打开：$label',
-            ),
-      child: Text(label, style: const TextStyle(fontSize: 12.5)),
+          : () => _send('open_debug_page', args: {'page': pageKey}),
+      child: loading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(label, style: const TextStyle(fontSize: 12.5)),
     );
   }
 }
 
-/// 可缩放截屏预览：支持按钮放大/缩小/重置、拖拽平移，以及按住 Control + 鼠标滚轮缩放。
+/// 可缩放截屏预览：滚轮/按钮按焦点缩放，右下角拖动调整预览区大小并记住。
 class _ZoomableScreenshotPreview extends StatefulWidget {
   const _ZoomableScreenshotPreview({required this.bytes});
 
@@ -1426,16 +1658,61 @@ class _ZoomableScreenshotPreview extends StatefulWidget {
 
 class _ZoomableScreenshotPreviewState
     extends State<_ZoomableScreenshotPreview> {
-  static const _minScale = 0.5;
-  static const _maxScale = 6.0;
+  // ---- 缩放/尺寸边界 ----
+  static const double _minScale = 0.5;
+  static const double _maxScale = 6.0;
+  static const double _minW = 360.0;
+  static const double _minH = 220.0;
+  /// 对话框弹窗标题栏 + 底部按钮区 + 表单 大约占据的高度预算，避免预览区撑破对话框。
+  static const double _dialogReservedH = 340.0;
 
   final TransformationController _controller = TransformationController();
+  late double _width;
+  late double _height;
   double _scale = 1.0;
+  Offset? _lastPointer;
 
   @override
   void initState() {
     super.initState();
+    final saved = SaveDirStore.loadScreenshotPreviewSize();
+    _width = saved.width;
+    _height = saved.height;
     _controller.addListener(_syncScale);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _clampToViewport(notify: true);
+    });
+  }
+
+  /// 计算预览区可用的最大宽/高，基于屏幕尺寸。
+  ({double maxW, double maxH}) _limits() {
+    final screen = MediaQuery.sizeOf(context);
+    return (
+      maxW: screen.width * 0.9,
+      maxH: (screen.height - _dialogReservedH).clamp(_minH, 1000.0),
+    );
+  }
+
+  /// 将宽高夹在允许范围内，超出时更新状态；[notify] 为 true 时同步通知父层。
+  void _clampToViewport({bool notify = false}) {
+    final lim = _limits();
+    final nextW = _width.clamp(_minW, lim.maxW);
+    final nextH = _height.clamp(_minH, lim.maxH);
+    final changed =
+        (nextW - _width).abs() > 0.5 || (nextH - _height).abs() > 0.5;
+    if (changed) {
+      setState(() {
+        _width = nextW;
+        _height = nextH;
+      });
+    }
+    if (notify) _notifyExtent();
+  }
+
+  /// 向外层对话框广播当前预览宽度，以便对话框同步自身宽度。
+  void _notifyExtent() {
+    if (mounted) _PreviewExtentNotification(_width).dispatch(context);
   }
 
   @override
@@ -1452,27 +1729,47 @@ class _ZoomableScreenshotPreviewState
     }
   }
 
-  void _applyScale(double targetScale) {
+  /// 以视口坐标 [focal] 为锚点缩放到 [targetScale]。
+  void _zoomAt(double targetScale, Offset focal) {
     final clamped = targetScale.clamp(_minScale, _maxScale);
-    final current = _controller.value.getMaxScaleOnAxis();
+    final matrix = _controller.value.clone();
+    final current = matrix.getMaxScaleOnAxis();
     if (current <= 0) return;
     final factor = clamped / current;
-    final next = _controller.value.clone()..scaleByDouble(factor, factor, 1, 1);
-    _controller.value = next;
+    if ((factor - 1.0).abs() < 1e-6) return;
+    final sceneFocal = _controller.toScene(focal);
+    matrix
+      ..translateByDouble(sceneFocal.dx, sceneFocal.dy, 0, 1)
+      ..scaleByDouble(factor, factor, 1, 1)
+      ..translateByDouble(-sceneFocal.dx, -sceneFocal.dy, 0, 1);
+    _controller.value = matrix;
   }
 
-  void _reset() {
-    _controller.value = Matrix4.identity();
-  }
+  void _reset() => _controller.value = Matrix4.identity();
 
+  /// 认领滚轮事件，阻止外层对话框滚动；实际缩放交给 InteractiveViewer
+  ///（鼠标滚轮自带缩放；触控板需 trackpadScrollCausesScale: true）。
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
-    final kb = HardwareKeyboard.instance;
-    if (!kb.isControlPressed && !kb.isMetaPressed) return;
-    final dy = event.scrollDelta.dy;
-    if (dy == 0) return;
-    final factor = dy < 0 ? 1.15 : 1 / 1.15;
-    _applyScale(_scale * factor);
+    if (event.scrollDelta.dy == 0) return;
+    _lastPointer = event.localPosition;
+    // InteractiveViewer 同步处理缩放，但不走 resolver；这里认领后外层
+    // SingleChildScrollView 就不会再滚动整页。
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {});
+  }
+
+  void _persistSize() {
+    SaveDirStore.saveScreenshotPreviewSize(Size(_width, _height));
+    _notifyExtent();
+  }
+
+  void _onResizeDrag(DragUpdateDetails details) {
+    final lim = _limits();
+    setState(() {
+      _width = (_width + details.delta.dx).clamp(_minW, lim.maxW);
+      _height = (_height + details.delta.dy).clamp(_minH, lim.maxH);
+    });
+    _notifyExtent();
   }
 
   @override
@@ -1484,43 +1781,86 @@ class _ZoomableScreenshotPreviewState
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: Container(
-            width: double.infinity,
-            height: 380,
-            color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-            child: Listener(
-              onPointerSignal: _onPointerSignal,
-              child: InteractiveViewer(
-                transformationController: _controller,
-                minScale: _minScale,
-                maxScale: _maxScale,
-                scaleEnabled: true,
-                panEnabled: true,
-                boundaryMargin: const EdgeInsets.all(120),
-                child: Center(
-                  child: Image.memory(widget.bytes, fit: BoxFit.contain),
+          child: SizedBox(
+            width: _width,
+            height: _height,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: scheme.surfaceContainerHighest.withValues(
+                      alpha: 0.45,
+                    ),
+                    child: Listener(
+                      onPointerHover: (e) => _lastPointer = e.localPosition,
+                      onPointerMove: (e) => _lastPointer = e.localPosition,
+                      onPointerSignal: _onPointerSignal,
+                      child: InteractiveViewer(
+                        transformationController: _controller,
+                        minScale: _minScale,
+                        maxScale: _maxScale,
+                        scaleEnabled: true,
+                        panEnabled: true,
+                        // Magic Mouse / 触控板常被识别为 trackpad；开启后滚轮才会缩放而非平移。
+                        trackpadScrollCausesScale: true,
+                        scaleFactor: 200,
+                        boundaryMargin: const EdgeInsets.all(120),
+                        child: Center(
+                          child: Image.memory(
+                            widget.bytes,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.resizeDownRight,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanUpdate: _onResizeDrag,
+                      onPanEnd: (_) => _persistSize(),
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CustomPaint(
+                          painter: _ResizeCornerPainter(
+                            color: scheme.onSurface.withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            Text(
-              '拖拽可移动，按住 Ctrl + 滚轮缩放',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: scheme.onSurface.withValues(alpha: 0.6),
+            Flexible(
+              child: Text(
+                '拖拽移动 · 滚轮/触控板缩放 · 右下角拖动调整大小',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.onSurface.withValues(alpha: 0.6),
+                ),
               ),
             ),
-            const Spacer(),
             IconButton(
               tooltip: '缩小',
               visualDensity: VisualDensity.compact,
               onPressed: _scale <= _minScale
                   ? null
-                  : () => _applyScale(_scale / 1.25),
+                  : () => _zoomAt(
+                      _scale / 1.25,
+                      _lastPointer ?? Offset(_width / 2, _height / 2),
+                    ),
               icon: const Icon(Icons.zoom_out_rounded, size: 18),
             ),
             TextButton(
@@ -1542,7 +1882,10 @@ class _ZoomableScreenshotPreviewState
               visualDensity: VisualDensity.compact,
               onPressed: _scale >= _maxScale
                   ? null
-                  : () => _applyScale(_scale * 1.25),
+                  : () => _zoomAt(
+                      _scale * 1.25,
+                      _lastPointer ?? Offset(_width / 2, _height / 2),
+                    ),
               icon: const Icon(Icons.zoom_in_rounded, size: 18),
             ),
           ],
@@ -1550,6 +1893,48 @@ class _ZoomableScreenshotPreviewState
       ],
     );
   }
+}
+
+/// 对话框内容可滚动但不绘制滚动条（macOS 覆盖滚动条会挡住缩放手柄）。
+class _NoScrollbarBehavior extends MaterialScrollBehavior {
+  const _NoScrollbarBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
+}
+
+class _ResizeCornerPainter extends CustomPainter {
+  _ResizeCornerPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    const gap = 4.0;
+    for (var i = 0; i < 3; i++) {
+      final o = gap * (i + 1);
+      canvas.drawLine(
+        Offset(size.width - 3, size.height - o),
+        Offset(size.width - o, size.height - 3),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ResizeCornerPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 String _formatBytes(int bytes) {
