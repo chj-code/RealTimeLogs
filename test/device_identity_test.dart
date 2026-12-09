@@ -1,4 +1,4 @@
-import 'package:biqu_logs/relay/relay_server.dart';
+import 'package:flutter_app_console/relay/relay_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ConnectedDevice _dev({

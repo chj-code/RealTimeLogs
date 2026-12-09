@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BIQU 日志分析器</title>
+<title>FlutterAppConsole · 日志工作台</title>
 <script>
 // 在首次绘制前铺上背景。深色是默认；只有明确保存过浅色才用浅色。
 (function () {
   var light = false;
-  try { light = JSON.parse(localStorage.getItem('biqu-log-analyzer-ui-v2') || '{}').theme === 'light'; } catch (e) {}
+  try { light = JSON.parse(localStorage.getItem('flutter-app-console-ui') || '{}').theme === 'light'; } catch (e) {}
   var bg = light ? '#f5f6f8' : '#14161a';
   var scheme = light ? 'light' : 'dark';
   var root = document.documentElement;
@@ -142,7 +142,7 @@ main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0}
 #side.single .fitem .ck{border-radius:50%}
 .fitem.on .ck{background:var(--send);border-color:var(--send)}
 .fitem.on .ck::after{content:"";position:absolute;left:3.5px;top:2px;width:6px;height:3px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg)}
-#side.single .fitem.on .ck::after{left:3px;top:3px;width:6px;height:6px;border:0;border-radius:50%;background:#fff;transform:none}
+#side.single .fitem.on .ck::after{left:50%;top:50%;width:6px;height:6px;border:0;border-radius:50%;background:#fff;transform:translate(-50%,-50%)}
 .fitem .dot{flex:none;width:8px;height:8px;border-radius:50%}
 .fitem .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fitem .c{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
@@ -343,24 +343,29 @@ pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:6
 svg text{fill:var(--muted);font-size:10px}
 .legend{display:flex;gap:12px;color:var(--muted);margin-top:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+ .analytics-doc-row{margin:6px 0;padding:7px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px}.analytics-doc-row summary{cursor:pointer;overflow-wrap:anywhere;line-height:1.5}.analytics-doc-row dl{margin:6px 0}.analytics-doc-field{margin-top:6px}.analytics-doc-row dt,.analytics-doc-label{color:var(--muted)}.analytics-doc-row dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.analytics-doc-meta,.analytics-doc-dates{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;line-height:1.5}.analytics-doc-pair{display:inline-flex;gap:5px;min-width:0;overflow-wrap:anywhere}.analytics-doc-dates{color:var(--muted);font-size:11px}.analytics-doc-dates .analytics-doc-label{margin-right:5px}.analytics-doc-source{margin-top:6px;color:var(--muted);font-size:10px}.analytics-document .muted{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.analytics-document h4{font-size:12px;margin:10px 0 4px}.analytics-document p{margin:4px 0}
+
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <h1>BIQU 日志分析器</h1>
+    <h1>FlutterAppConsole · 日志工作台</h1>
     <span class="live" id="liveBox" hidden></span>
     <div class="srcbar" id="srcBar" hidden></div>
     <div class="spacer"></div>
     <button id="btnTheme" data-act="theme" title="切换深色 / 浅色"></button>
     <button id="btnLayout" data-act="resetLayout" title="恢复左 : 中 : 右 = 1 : 4 : 1.5，并展开两侧">重置布局</button>
+    <button id="btnAnalyticsDoc">导入埋点表</button>
+    <button id="btnClearAnalyticsDoc" hidden>清除埋点表</button>
     <button id="btnImport" class="primary">导入日志</button>
     <button id="btnCopyView" disabled title="复制当前筛选结果为 JSONL 文本到剪贴板">复制筛选结果</button>
     <button id="btnJsonl" disabled>导出筛选结果 (JSONL)</button>
-    <button id="btnCsv" disabled>导出筛选结果 (CSV)</button>
+    <button id="btnIssue">导出问题报告</button><button id="btnCsv" disabled>导出筛选结果 (CSV)</button>
     <button id="btnClear" disabled>清空</button>
     <input id="file" type="file" multiple accept=".jsonl,.json,.log,.txt" hidden>
   </header>
+  <div id="analyticsDocStatus" hidden style="padding:5px 12px;color:var(--muted);font-size:11px;overflow-wrap:anywhere"></div>
   <div class="body" id="body">
     <aside id="side" class="pane">
       <div class="ph"><span>筛选</span><div class="spacer"></div>
@@ -513,13 +518,14 @@ const _ch = new MessageChannel();
 const tick = () => new Promise((r) => { _ch.port1.onmessage = () => r(); _ch.port2.postMessage(0); });
 
 /* ===================== 界面设置（记住上次的布局与选项） ===================== */
-const UI_KEY = 'biqu-log-analyzer-ui-v2';
+const UI_KEY = 'flutter-app-console-ui';
 const U = {
   single: false,                 // 筛选：false 多选 / true 单选
   wrap: 3,                       // 列表行显示：1 单行 / 3 最多 3 行 / 0 完整
   logMode: 'list',               // 日志视图：list 列表 / chat Socket 对话
   chatNotes: true,               // 对话里是否插入其它 Socket 日志
   typeExclude: false,            // 类型：false=筛选选中项 / true=排除选中项
+  eventExclude: false,           // 埋点事件：false=筛选选中项 / true=排除选中项
   side: { w: null, c: false },   // 左栏宽度（null=按 1:4:1.5 自动）与是否折叠
   detail: { w: null, c: false },
   colTm: null,                   // 列表时间列宽度，null 为默认
@@ -534,6 +540,7 @@ try {
     U[k] = U[k] && typeof U[k] === 'object' ? Object.assign(U[k], saved[k]) : saved[k];
   }
   U.typeExclude = !!U.typeExclude;
+  U.eventExclude = !!U.eventExclude;
 } catch (_) {}
 const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(U)); } catch (_) {} };
 const DETAIL_TABS = ['logs', 'http'];   // 只有这两个页签会展示右侧详情
@@ -542,26 +549,50 @@ const THEME_LABEL = { dark: '🌙 深色', light: '☀️ 浅色' };
 function notifyHostTheme() {
   const host = window.flutter_inappwebview;
   if (!host || typeof host.callHandler !== 'function') return;
-  host.callHandler('biquTheme', U.theme).catch(() => {});
+  host.callHandler('facTheme', U.theme).catch(() => {});
 }
-function applyTheme() {
+function applyTheme(notify = true) {
   if (U.theme !== 'light') U.theme = 'dark';   // 旧版保存的 auto 等值统一回落到深色
   var root = document.documentElement;
   root.dataset.theme = U.theme;
   root.style.colorScheme = '';   // 交给样式表，避免启动时写上的内联值把切换卡住
   document.getElementById('boot-bg')?.remove();
-  $('#btnTheme').textContent = THEME_LABEL[U.theme];
-  notifyHostTheme();
+  const btn = $('#btnTheme');
+  if (btn) btn.textContent = THEME_LABEL[U.theme];
+  if (notify) notifyHostTheme();
 }
 function cycleTheme() {
   U.theme = U.theme === 'dark' ? 'light' : 'dark';
   saveUI();
   applyTheme();
 }
+/** 桌面端状态栏切换主题时调用，避免再回调宿主造成循环。 */
+window.__facSetTheme = function (theme) {
+  const next = theme === 'light' ? 'light' : 'dark';
+  if (U.theme === next) {
+    applyTheme(false);
+    return;
+  }
+  U.theme = next;
+  saveUI();
+  applyTheme(false);
+};
 applyTheme();
 
 /* ===================== 数据与解析 ===================== */
-const STANDALONE = !window.__biquHost;   // 非桌面端内嵌页：独立离线看板，不连接实时中转
+const STANDALONE = !window.__facHost;   // 非桌面端内嵌页：独立离线看板，不连接实时中转
+// 桌面端主题改由顶部状态栏切换，隐藏网页内按钮。
+if (!STANDALONE) {
+  const themeBtn = document.getElementById('btnTheme');
+  if (themeBtn) themeBtn.hidden = true;
+}
+const FACETS = [
+  { k: 'levels',  title: '级别', get: (e) => e.level },
+  { k: 'types',   title: '类型', get: (e) => e.type },
+];
+const LEVELS = ['error', 'warning', 'info'];
+const LEVEL_TEXT = { error: '错误', warning: '警告', info: '信息' };
+const TYPE_TEXT = { app: '应用', http: 'HTTP', socket: 'Socket', analytics: '埋点', route: '路由', nfc: 'NFC', discover: '设备发现' };
 const S = {
   runs: [],            // 实时会话
   all: [],             // 实时日志（按时间排序）
@@ -575,22 +606,21 @@ const S = {
   sel: null,           // 当前在右侧查看详情的记录
   f: { types: new Set(), levels: new Set(),
        q: '', regex: false, from: '', to: '', extras: [] },
+  qInput: '',          // 关键词输入框草稿；点「搜索」后才写入 f.q
   chatFilter: { tab: 'type', type: new Set(), topic: new Set(), device: new Set() },
+  eventFilter: new Set(), // 埋点事件名；空=不限（仅「单选埋点」时生效）
+  eventFacets: new Map(), // 事件名 → 条数
+  knownEvents: new Set(), // 会话内出现过的埋点事件名；清空后计数归零仍保留
   facetQ: {},          // 筛选分组里的“在列表中查找”
   facetCounts: {},
+  // 会话内出现过的级别/类型；清空数据后仍保留选项，计数归零。
+  knownFacets: { levels: new Set(LEVELS), types: new Set(Object.keys(TYPE_TEXT)) },
   httpSort: { k: 'count', dir: -1 },
   follow: true,          // 实时模式：列表是否自动跟随最新一条
   showFollow: false,     // 当前来源是否显示「跟随最新」
   // 时间筛选的日期锁定信息：界面只改时分秒，日期取当前日志范围。
   timeBound: { fromDay: '', toDay: '', live: false, ready: false },
 };
-const FACETS = [
-  { k: 'levels',  title: '级别', get: (e) => e.level },
-  { k: 'types',   title: '类型', get: (e) => e.type },
-];
-const LEVELS = ['error', 'warning', 'info'];
-const LEVEL_TEXT = { error: '错误', warning: '警告', info: '信息' };
-const TYPE_TEXT = { app: '应用', http: 'HTTP', socket: 'Socket', analytics: '埋点', route: '路由', nfc: 'NFC', discover: '设备发现' };
 
 function parseTime(s) {
   // Dart 的 toIso8601String 带微秒，Safari 不认；截到毫秒再解析。
@@ -692,9 +722,10 @@ function closeImport(id) {
   for (const e of bag.entries) forgetEntry(e, bag.map);
   if (bag.map) bag.map.clear();
   S.imports.splice(idx, 1);
+  if (bag.isMirror && bag.mirrorId) closedMirrorTabs.add(bag.mirrorId);
   if (bag.isMirror && bag.mirrorId && window.flutter_inappwebview) {
     try {
-      window.flutter_inappwebview.callHandler('biquCloseMirror', bag.mirrorId);
+      window.flutter_inappwebview.callHandler('facCloseMirror', bag.mirrorId);
     } catch (_) {}
   }
   if (S.source === id) {
@@ -723,13 +754,25 @@ function renderSources() {
     + S.imports.map((b) => chip(b.id, b.label, b.entries.length, true)).join('');
 }
 async function importFiles(fileList) {
-  const files = [];
-  for (const f of fileList) files.push({ name: f.name, text: await f.text() });
-  if (files.length) await importTexts(files);
+  const failures = [];
+  for (const f of fileList) {
+    try {
+      if (f.size > 64 * 1024 * 1024) throw Error('文件超过 64 MB');
+      const text = await f.text();
+      // Handle one file at a time instead of retaining all input text in memory.
+      await importTexts([{ name: f.name, text }]);
+    } catch (error) {
+      failures.push(`${f.name}：${error.message || error}`);
+    }
+  }
+  if (failures.length) toast('部分文件未导入：\n' + failures.join('\n'), 6000);
 }
+
 window.__loadText = (name, text) => importTexts([{ name, text }]);   // 供调试/自动化测试
 
+const closedMirrorTabs = new Set();
 window.__openMirrorTab = (id, label) => {
+  closedMirrorTabs.delete(id);
   const tabId = 'mir-' + id;
   let bag = S.imports.find((b) => b.id === tabId);
   if (!bag) {
@@ -753,12 +796,18 @@ window.__openMirrorTab = (id, label) => {
   refresh();
 };
 
+window.__ensureMirrorTab = (id, label) => {
+  if (closedMirrorTabs.has(id)) return false;
+  if (!S.imports.some(b => b.id === 'mir-' + id)) window.__openMirrorTab(id, label);
+  return true;
+};
+
 window.__appendMirrorEntries = (id, session, entries) => {
-  if (!Array.isArray(entries) || !entries.length) return;
+  if (!Array.isArray(entries)) return false;
   const tabId = 'mir-' + id;
   const bag = S.imports.find((b) => b.id === tabId);
   // 若镜像 Tab 已被用户关闭，直接忽略后续残余条目，不再自动重建。
-  if (!bag) return;
+  if (!bag) return false;
   if (!bag.map) bag.map = new Map();
   if (!bag.runs) bag.runs = new Map();
   let run = bag.runs.get(session);
@@ -802,6 +851,7 @@ window.__appendMirrorEntries = (id, session, entries) => {
   } else {
     renderSources();
   }
+  return true;
 };
 
 /* ===================== 搜索与筛选 ===================== */
@@ -863,21 +913,51 @@ function applyFilters() {
     e._b = e.t >= from && e.t <= to && (!m || m(e)) && f.extras.every((x) => x.fn(e));
   }
   S.view = all.filter((e) => e._b && passFacet(e, null));
+  // 「类型=埋点」时按事件名二次过滤；离开该焦点时保留勾选，切回后仍可用。
+  if (analyticsTypeFocus()) {
+    const counts = new Map();
+    for (const e of S.view) {
+      if (e.type !== 'analytics') continue;
+      const name = analyticsInfo(e).name;
+      S.knownEvents.add(name);
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    for (const v of S.knownEvents) if (!counts.has(v)) counts.set(v, 0);
+    for (const v of S.eventFilter) if (!counts.has(v)) counts.set(v, 0);
+    S.eventFacets = counts;
+    if (S.eventFilter.size) {
+      S.view = S.view.filter((e) => {
+        const hit = S.eventFilter.has(analyticsInfo(e).name);
+        return U.eventExclude ? !hit : hit;
+      });
+    }
+  } else {
+    const counts = new Map();
+    for (const v of S.knownEvents) counts.set(v, 0);
+    for (const v of S.eventFilter) if (!counts.has(v)) counts.set(v, 0);
+    S.eventFacets = counts;
+  }
   if (S.sort === 'desc') S.view = S.view.slice().reverse();
   S.pos = new Map();
   S.view.forEach((e, i) => S.pos.set(e.i, i));
   S.facetCounts = {};
   for (const x of FACETS) {
+    const known = S.knownFacets[x.k];
     const c = new Map();
     for (const e of all) {
-      if (e._b && passFacet(e, x.k)) {
-        const v = x.get(e); c.set(v, (c.get(v) || 0) + 1);
-      }
+      const v = x.get(e);
+      if (v != null && v !== '') known.add(v);
+      if (e._b && passFacet(e, x.k)) c.set(v, (c.get(v) || 0) + 1);
     }
-    // 已选中但当前为 0 的项也要显示，方便取消。
+    // 已知项与已选项即使计数为 0 也保留，清空数据后不必重选。
+    for (const v of known) if (!c.has(v)) c.set(v, 0);
     for (const v of f[x.k]) if (!c.has(v)) c.set(v, 0);
     S.facetCounts[x.k] = c;
   }
+}
+/** 左侧类型恰好只选埋点（包含模式）时，列表顶栏提供事件过滤。 */
+function analyticsTypeFocus() {
+  return !U.typeExclude && S.f.types.size === 1 && S.f.types.has('analytics');
 }
 
 /* ===================== HTTP 与错误的派生信息 ===================== */
@@ -981,14 +1061,17 @@ function renderSide() {
           <i class="ck"></i>${x.k === 'levels' ? `<i class="dot" style="background:var(--${v})"></i>` : ''}<span class="t" title="${esc(label(v))}">${esc(label(v))}</span><span class="c">${fmtNum(c)}</span>
         </div>`).join('') : '<div class="fitem muted">无数据</div>'}</div></div>`;
   }).join('');
-  const hasFilter = FACETS.some((x) => f[x.k].size) || f.q || f.extras.length;
+  const timeCustom = !!(f.from || f.to);
+  const hasFilter = FACETS.some((x) => f[x.k].size) || f.q || f.extras.length || S.eventFilter.size || timeCustom;
+  const qPending = S.qInput !== f.q;
   box.innerHTML = `
     <div class="modebar"><span class="seg"><button data-act="mode" data-v="multi" class="${U.single ? '' : 'on'}">多选</button><button data-act="mode" data-v="single" class="${U.single ? 'on' : ''}">单选</button></span>
       <span class="hint">${U.single ? '点一项只看它，再点取消' : '可同时勾选多项'}</span>
       ${hasFilter ? '<span class="link" data-act="resetAll">清除全部</span>' : ''}</div>
-    <div class="fh">自定义关键词</div>
-    <input type="text" id="q" placeholder="关键词，空格=且，-词=排除" value="${esc(f.q)}">
+    <div class="fh">自定义关键词<span style="display:inline-flex;gap:6px;align-items:center"><span class="link" data-act="clearQuery">清空</span><button class="btn" style="padding:2px 8px;font-size:11px;line-height:1.4" data-act="applyQuery">搜索</button></span></div>
+    <input type="text" id="q" placeholder="关键词，空格=且，-词=排除；回车搜索" value="${esc(S.qInput)}" aria-label="自定义关键词">
     <label class="chk"><input type="checkbox" id="rx" ${f.regex ? 'checked' : ''}>正则表达式（按行匹配）</label>
+    ${qPending ? '<div class="muted" style="font-size:11px;margin-top:4px">已修改，点击搜索后生效</div>' : ''}
     ${S.qBad ? '<div style="color:var(--error);margin-top:4px">正则表达式写法有误</div>' : ''}
     <div class="fh">时间范围<span style="display:inline-flex;gap:6px;align-items:center"><span class="link" data-act="clearTime">重置</span><button class="btn" style="padding:2px 8px;font-size:11px;line-height:1.4" data-act="applyTime">确认</button></span></div>
     <div class="time-row"><span>起</span><input type="time" step="1" id="tf" value="${esc(fromClock)}"></div>
@@ -1508,7 +1591,7 @@ function drawChat(i, top, h) {
     ${tree ? `<div class="bd tree" data-jt="e:${e.i}">${jTreeHtml(tree, 'e:' + e.i)}</div>` : `<div class="bd">${hl(chatBody(e))}</div>`}</div></div>`;
 }
 
-/* ===================== 渲染：日志上方筛选栏（仅 Socket 对话 Tab 筛选） ===================== */
+/* ===================== 渲染：日志上方筛选栏（Socket 对话 / 埋点事件） ===================== */
 const CHAT_FILTER_TABS = [
   { k: 'type', label: 'type' },
   { k: 'topic', label: 'topic' },
@@ -1517,39 +1600,65 @@ const CHAT_FILTER_TABS = [
 function renderLogFilterBar() {
   const bar = $('#logFilterBar');
   if (!bar) return;
-  // 列表模式的类型筛选已并入左侧「类型」；顶部栏只保留 Socket 对话筛选。
-  if (U.logMode !== 'chat') {
+  if (U.logMode === 'chat') {
+    const cf = S.chatFilter;
+    const facets = (S.chat && S.chat.facets) || { type: new Map(), topic: new Map(), device: new Map() };
+    const folded = !!U.fold.chatFilter;
+    const activeCount = cf.type.size + cf.topic.size + cf.device.size + (U.chatNotes ? 0 : 1);
+    const sumParts = [];
+    if (cf.type.size) sumParts.push(`type ${cf.type.size}`);
+    if (cf.topic.size) sumParts.push(`topic ${cf.topic.size}`);
+    if (cf.device.size) sumParts.push(`device_sn ${cf.device.size}`);
+    if (!U.chatNotes) sumParts.push('已排除其它消息');
+    const curMap = facets[cf.tab] || new Map();
+    const curItems = [...curMap.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    bar.hidden = false;
+    bar.className = 'fbar' + (folded ? ' fold' : '');
+    bar.innerHTML = `<div class="fbar-h" data-act="logFilterFold" data-k="chatFilter"><span class="car">▾</span>
+        <span class="title">Socket 筛选</span><span class="sum">${esc(sumParts.length ? sumParts.join(' · ') : '按 type / topic / device_sn 过滤')}</span>
+        ${activeCount ? '<span class="link" data-act="chatFilterClear">清除</span>' : ''}</div>
+      <div class="fbar-b">
+        <div class="ftabs">${CHAT_FILTER_TABS.map((t) => {
+          const picked = cf[t.k].size, total = (facets[t.k] || new Map()).size;
+          return `<button class="ftab${cf.tab === t.k ? ' on' : ''}" data-act="chatFilterTab" data-v="${t.k}">${t.label}<span class="n">${picked ? `${picked}/` : ''}${total}</span></button>`;
+        }).join('')}
+          <label class="chk"><input type="checkbox" id="exNotesChk" ${U.chatNotes ? '' : 'checked'}>排除其它消息（非收发）</label>
+        </div>
+        <div class="fchips">${curItems.length ? curItems.map(([v, c]) =>
+          `<button class="fchip${cf[cf.tab].has(v) ? ' on' : ''}" data-act="chatFilterPick" data-k="${cf.tab}" data-v="${enc(v)}" title="${esc(v)}">
+            <span class="t">${esc(v)}</span><span class="c">${fmtNum(c)}</span></button>`).join('')
+          : '<span class="muted small">当前没有可筛选的 ' + esc(CHAT_FILTER_TABS.find((t) => t.k === cf.tab)?.label || '') + '</span>'}</div>
+      </div>`;
+    return;
+  }
+  // 列表模式：仅「类型=埋点」时显示事件过滤。
+  if (!analyticsTypeFocus()) {
     bar.hidden = true;
     bar.innerHTML = '';
     return;
   }
-  const cf = S.chatFilter;
-  const facets = (S.chat && S.chat.facets) || { type: new Map(), topic: new Map(), device: new Map() };
-  const folded = !!U.fold.chatFilter;
-  const activeCount = cf.type.size + cf.topic.size + cf.device.size + (U.chatNotes ? 0 : 1);
-  const sumParts = [];
-  if (cf.type.size) sumParts.push(`type ${cf.type.size}`);
-  if (cf.topic.size) sumParts.push(`topic ${cf.topic.size}`);
-  if (cf.device.size) sumParts.push(`device_sn ${cf.device.size}`);
-  if (!U.chatNotes) sumParts.push('已排除其它消息');
-  const curMap = facets[cf.tab] || new Map();
-  const curItems = [...curMap.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const picked = S.eventFilter;
+  const items = [...(S.eventFacets || new Map()).entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const folded = !!U.fold.eventFilter;
+  const sum = picked.size
+    ? `${U.eventExclude ? '排除' : '筛选'} ${picked.size} / 共 ${items.length} 个事件`
+    : (items.length ? `共 ${items.length} 个事件，点选${U.eventExclude ? '排除' : '筛选'}` : '当前没有埋点事件');
   bar.hidden = false;
-  bar.className = 'fbar' + (folded ? ' fold' : '');
-  bar.innerHTML = `<div class="fbar-h" data-act="logFilterFold" data-k="chatFilter"><span class="car">▾</span>
-      <span class="title">Socket 筛选</span><span class="sum">${esc(sumParts.length ? sumParts.join(' · ') : '按 type / topic / device_sn 过滤')}</span>
-      ${activeCount ? '<span class="link" data-act="chatFilterClear">清除</span>' : ''}</div>
+  bar.className = 'fbar' + (folded ? ' fold' : '') + (U.eventExclude ? ' ex-mode' : '');
+  bar.innerHTML = `<div class="fbar-h" data-act="logFilterFold" data-k="eventFilter"><span class="car">▾</span>
+      <span class="title">事件过滤</span>
+      <span class="seg type-mode">
+        <button type="button" data-act="eventMode" data-v="include" class="${U.eventExclude ? '' : 'on'}">筛选</button>
+        <button type="button" data-act="eventMode" data-v="exclude" class="${U.eventExclude ? 'on' : ''}">排除</button>
+      </span>
+      <span class="sum">${esc(sum)}</span>
+      ${picked.size ? '<span class="link" data-act="eventFilterClear">清除</span>' : ''}</div>
     <div class="fbar-b">
-      <div class="ftabs">${CHAT_FILTER_TABS.map((t) => {
-        const picked = cf[t.k].size, total = (facets[t.k] || new Map()).size;
-        return `<button class="ftab${cf.tab === t.k ? ' on' : ''}" data-act="chatFilterTab" data-v="${t.k}">${t.label}<span class="n">${picked ? `${picked}/` : ''}${total}</span></button>`;
-      }).join('')}
-        <label class="chk"><input type="checkbox" id="exNotesChk" ${U.chatNotes ? '' : 'checked'}>排除其它消息（非收发）</label>
-      </div>
-      <div class="fchips">${curItems.length ? curItems.map(([v, c]) =>
-        `<button class="fchip${cf[cf.tab].has(v) ? ' on' : ''}" data-act="chatFilterPick" data-k="${cf.tab}" data-v="${enc(v)}" title="${esc(v)}">
+      <div class="fchips">${items.length ? items.map(([v, c]) =>
+        `<button class="fchip${picked.has(v) ? (U.eventExclude ? ' on ex' : ' on') : ''}" data-act="eventFilterPick" data-v="${enc(v)}" title="${esc(v)}">
           <span class="t">${esc(v)}</span><span class="c">${fmtNum(c)}</span></button>`).join('')
-        : '<span class="muted small">当前没有可筛选的 ' + esc(CHAT_FILTER_TABS.find((t) => t.k === cf.tab)?.label || '') + '</span>'}</div>
+        : '<span class="muted small">当前没有可筛选的埋点事件</span>'}</div>
     </div>`;
 }
 
@@ -1696,6 +1805,7 @@ function syncDetailTime(e) {
   t.textContent = fmtFull(e.t);
   t.title = fmtFull(e.t);
 }
+/* ANALYTICS_DOCUMENT */
 function renderDetail() {
   const el = $('#detailBody'), e = S.sel;
   syncDetailTime(e);
@@ -1739,10 +1849,11 @@ function renderDetail() {
       ${tags ? `<div class="dmeta"><b>标签</b><span style="white-space:pre-wrap">${esc(tags)}</span></div>` : ''}
       ${e.truncated ? '<div class="dmeta"><b>提示</b>内容在写入前已被截断</div>' : ''}
       ${analytic ? analyticsDetailHtml(e) : ''}
+      ${analytic && !analytic.parsed ? analyticsDocumentationHtml(e) : ''}
       ${blocks.map((b, i) => `<div class="blk${b.open ? '' : ' fold'}"><div class="bh" data-act="blkFold"><span class="car">▾</span><span class="bt">${esc(b.title)}</span>
         <span class="tools">${b.json ? `<button class="jsonly" data-act="jall" data-i="${i}" data-v="fold">折叠 JSON</button><button class="jsonly" data-act="jall" data-i="${i}" data-v="open">展开 JSON</button>` : ''}<button data-act="copyBlock" data-i="${i}">复制</button></span></div>
         <div class="bbody">${b.json ? `<div class="jtree" data-jt="b:${i}">${jTreeHtml(b.lines, 'b:' + i)}</div>`
-          : `<pre>${esc(b.text.length > 300000 ? b.text.slice(0, 300000) + '\n…（太长，已省略，复制按钮仍复制完整内容）' : b.text)}</pre>`}</div></div>`).join('')}
+          : `<pre>${esc(b.text.length > 300000 ? b.text.slice(0, 300000) + '\n…（太长，已省略，复制按钮仍复制完整内容）' : b.text)}</pre>`}</div></div>${analytic && b.title === '原始参数' ? analyticsDocumentationHtml(e) : ''}`).join('')}
     </div>`;
   S._blocks = blocks;
   el.scrollTop = 0;
@@ -1771,6 +1882,7 @@ function syncDetailNav() {
 function selectEntry(e, scroll) {
   if (!e) return;
   S.sel = e;
+  selectAnalyticsDocumentation(e);
   renderDetail();
   if (S.tab === 'logs') { vlRender(); if (scroll) scrollToSel(); }
 }
@@ -2046,15 +2158,22 @@ function liveFrame(frame) {
   liveStatus(`实时：已连接 · ${fmtNum(LIVE.received)} 条`, 'on');
 }
 function liveFlush() {
+  const epoch = LIVE.epoch || 0;
   LIVE.timer = 0;
-  const hadPending = LIVE.pending.length > 0;
+  const batch = LIVE.pending;
+  LIVE.pending = [];
+  // 清空中途触发的 flush：丢弃本批，避免旧日志写回已清空的 S.all。
+  if (epoch !== (LIVE.epoch || 0)) return;
+  const hadPending = batch.length > 0;
   if (hadPending) {
-    for (const e of LIVE.pending) S.all.push(e);
-    LIVE.pending = [];
-    S.all.sort((a, b) => a.t - b.t || a.id - b.id);   // 已有序时 TimSort 接近线性
+    const merged = S.all.concat(batch);
+    merged.sort((a, b) => a.t - b.t || a.id - b.id);   // 已有序时 TimSort 接近线性
+    if (epoch !== (LIVE.epoch || 0)) return;
+    S.all = merged;
   }
   const before = S.all.length;
   trimLogs();
+  if (epoch !== (LIVE.epoch || 0)) return;
   if (hadPending || S.all.length !== before) S.all.forEach((e, i) => { e.i = i; });
   // 实时首批日志到达后，把起始时间默认到最早一条；结束时间保持「--」。
   if (!S.timeBound.ready && isLiveSource() && S.all.length) syncTimeDefaults();
@@ -2078,6 +2197,8 @@ function followTarget() {
   return S.sort === 'desc' && U.logMode === 'list' ? { top: true } : { bottom: true };
 }
 function liveReset() {
+  if (LIVE.timer) { clearTimeout(LIVE.timer); LIVE.timer = 0; }
+  LIVE.epoch = (LIVE.epoch || 0) + 1;
   LIVE.map.clear();
   LIVE.pending = [];
   LIVE.received = 0;
@@ -2087,17 +2208,17 @@ function liveReset() {
   // 通知中转同步清掉回放缓存，否则暂停后继续监听时旧日志会被回放回来。
   // 桌面端直接让 App 清掉中转缓存（没连接时也能清）；普通浏览器仍走 WebSocket。
   const host = window.flutter_inappwebview;
-  if (host && typeof host.callHandler === 'function') host.callHandler('biquClear').catch(() => {});
+  if (host && typeof host.callHandler === 'function') host.callHandler('facClear').catch(() => {});
   else if (LIVE.ws && LIVE.ws.readyState === WebSocket.OPEN) LIVE.ws.send('clear');
   if (LIVE.ws) liveStatus('实时：已连接 · 0 条', 'on');
-  else if (!LIVE.want && window.__biquHost) liveIdleStatus();
+  else if (!LIVE.want && window.__facHost) liveIdleStatus();
 }
 
 /* ===================== 刷新与交互 ===================== */
 function renderAll(o = {}) {
   renderSources();
   const has = currentLogs().length > 0;
-  $('#btnCopyView').disabled = $('#btnJsonl').disabled = $('#btnCsv').disabled = $('#btnClear').disabled = !has;
+  $('#btnIssue').disabled = $('#btnCopyView').disabled = $('#btnJsonl').disabled = $('#btnCsv').disabled = $('#btnClear').disabled = !has;
   if (!o.noSide) renderSide();
   applyLayout();
   S.tab = 'logs';
@@ -2134,9 +2255,27 @@ function addExtra(label, fn) {
 function clearFilters() {
   for (const x of FACETS) S.f[x.k].clear();
   S.chatFilter.type.clear(); S.chatFilter.topic.clear(); S.chatFilter.device.clear();
+  S.eventFilter.clear();
+  S.eventFacets = new Map();
   S.facetQ = {};
+  S.qInput = '';
+  S.qBad = false;
   Object.assign(S.f, { q: '', regex: false, from: '', to: '', extras: [] });
   syncTimeDefaults();
+}
+/** 将输入框草稿应用到关键词过滤；清空则同时去掉已生效条件。 */
+function applyQueryFromInput() {
+  const el = $('#q');
+  const val = el ? el.value : S.qInput;
+  S.qInput = val;
+  S.f.q = val;
+  refresh();
+}
+function clearQuery() {
+  S.qInput = '';
+  S.f.q = '';
+  S.qBad = false;
+  refresh();
 }
 function resetAll() { clearFilters(); refresh(); }
 /** 当前筛选结果按时间正序序列化；与 App 磁盘 jsonl 同格式，可再导入。 */
@@ -2156,6 +2295,17 @@ function filteredRowsText(kind) {
     [fmtFull(e.t), e.runLabel, e.level, e.type, e.module, e.message, e.source].map(q).join(',')).join('\n');
   return { rows, text };
 }
+function issueReportText(){
+ const rows = S.tab === 'logs' && U.logMode === 'chat' ? S.chat.entries : S.view;
+ if(!rows.length)throw Error('当前筛选没有日志');
+ if(rows.length>10000)throw Error('报告最多 10000 条，请缩小筛选范围或导出 JSONL');
+ const ordered=rows.slice().sort((a,b)=>a.t-b.t||a.id-b.id);
+ const lines=[];let bytes=0;
+ for(const e of ordered){const line=JSON.stringify({id:e.id,time:e.time,session:e.run,type:e.type,level:e.level,module:e.module,message:e.message,data:e.data,source:e.source,sections:e.sections,http:e.http,tags:e.tags,truncated:e.truncated});bytes+=utf8Len(line);if(bytes>16*1024*1024)throw Error('报告超过 16 MB，请缩小筛选范围');lines.push(line)}
+ const filters={source:S.source,query:S.f.q,regex:S.f.regex,types:[...S.f.types],levels:[...S.f.levels],from:S.f.from,to:S.f.to,extra:S.f.extras.map(e=>e.label),events:[...S.eventFilter],eventExclude:!!U.eventExclude,socket:Object.fromEntries(['type','topic','device'].map(k=>[k,[...S.chatFilter[k]]]))};
+ return '# FlutterAppConsole 问题报告\n\n导出时间：'+new Date().toISOString()+'\n\n请补充：复现步骤 / 预期结果 / 实际结果。\n\n日志条数：'+rows.length+'\n\n时间范围：'+ordered[0].time+' — '+ordered.at(-1).time+'\n\n筛选条件：\n\n```json\n'+JSON.stringify(filters,null,2)+'\n```\n\n完整日志（JSONL）：\n\n```jsonl\n'+lines.join('\n')+'\n```\n';
+}
+async function exportIssueReport(){try{const report=issueReportText();const saved=await saveExport('问题报告_'+new Date().toISOString().replace(/[:.]/g,'-')+'.md',report,'text/markdown');if(saved==='fail')throw Error('保存失败，请重试');if(saved!=='cancel')toast('问题报告已导出')}catch(error){toast(error.message)}}
 async function copyFilteredRows() {
   const { rows, text } = filteredRowsText('jsonl');
   if (!rows.length) return toast('当前没有可复制的日志');
@@ -2176,7 +2326,7 @@ async function saveExport(name, text, mime) {
   const host = window.flutter_inappwebview;
   if (host && typeof host.callHandler === 'function') {
     try {
-      const r = await host.callHandler('biquSave', name, text, mime);
+      const r = await host.callHandler('facSave', name, text, mime);
       if (r && r.canceled) return 'cancel';
       if (r && r.ok) return r.path || 'ok';
       return 'fail';
@@ -2218,6 +2368,25 @@ document.addEventListener('click', (ev) => {
       S.chatFilter.type.clear(); S.chatFilter.topic.clear(); S.chatFilter.device.clear();
       U.chatNotes = true; saveUI();
       buildChat(); renderLogs({ bottom: true }); syncDetailNav(); break;
+    case 'eventMode': {
+      ev.stopPropagation();
+      const next = d.v === 'exclude';
+      if (U.eventExclude === next) break;
+      U.eventExclude = next;
+      saveUI();
+      refresh();
+      break;
+    }
+    case 'eventFilterPick': {
+      const v = dec(d.v);
+      S.eventFilter.has(v) ? S.eventFilter.delete(v) : S.eventFilter.add(v);
+      refresh();
+      break;
+    }
+    case 'eventFilterClear':
+      S.eventFilter.clear();
+      refresh();
+      break;
     case 'mode':
       U.single = d.v === 'single';
       if (U.single) for (const x of FACETS) { const s = S.f[x.k]; if (s.size > 1) { const first = [...s][0]; s.clear(); s.add(first); } }
@@ -2250,6 +2419,12 @@ document.addEventListener('click', (ev) => {
     case 'clearTime':
       syncTimeDefaults();
       refresh();
+      break;
+    case 'applyQuery':
+      applyQueryFromInput();
+      break;
+    case 'clearQuery':
+      clearQuery();
       break;
     case 'bucket': S.f.from = toInput(Number(d.a)); S.f.to = toInput(Number(d.b)); refresh(); break;
     case 'open': selectEntry(currentLogs()[Number(d.i)], false); break;
@@ -2320,14 +2495,20 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('change', (ev) => {
   const t = ev.target;
-  if (t.id === 'rx') { S.f.regex = t.checked; refresh(); }
+  if (t.id === 'rx') {
+    // 只切换模式；草稿仍须点「搜索」才写入 f.q。
+    S.f.regex = t.checked;
+    const q = $('#q');
+    if (q) S.qInput = q.value;
+    if (S.f.q) refresh();
+    else renderSide();
+  }
   else if (t.id === 'incWarn') { S.includeWarn = t.checked; renderErrors(); }
   else if (t.id === 'sortSel') { S.sort = t.value; refresh(); }
   else if (t.id === 'wrapSel') { U.wrap = Number(t.value); saveUI(); renderLogs({ anchor: true }); }
   else if (t.id === 'followChk') { S.follow = t.checked; if (t.checked) liveRefresh(); }
   else if (t.id === 'exNotesChk') { U.chatNotes = !t.checked; saveUI(); buildChat(); renderLogs({ bottom: true }); syncDetailNav(); }
 });
-let qTimer;
 document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.dataset && el.dataset.fq) {
@@ -2340,21 +2521,17 @@ document.addEventListener('input', (ev) => {
     });
     return;
   }
-  if (el.id !== 'q') return;
-  clearTimeout(qTimer);
-  const val = el.value;
-  qTimer = setTimeout(() => {
-    S.f.q = val;
-    applyFilters();
-    if (U.logMode === 'chat') buildChat();
-    // 重绘侧栏会让搜索框失焦，这里手动恢复光标。
-    const keep = $('#q');
-    const pos = keep ? keep.selectionStart : 0;
-    renderAll({ top: S.tab === 'logs' && U.logMode === 'list', bottom: S.tab === 'logs' && U.logMode === 'chat' });
-    const q2 = $('#q');
-    if (q2) { q2.focus(); q2.setSelectionRange(pos, pos); }
-  }, 180);
+  // 关键词只更新草稿，点「搜索」/回车后才写入 f.q，避免删词后仍沿用旧条件。
+  if (el.id === 'q') {
+    S.qInput = el.value;
+    if (S.qBad) S.qBad = false;
+  }
 });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' || !(ev.target instanceof Element) || ev.target.id !== 'q') return;
+  ev.preventDefault();
+  applyQueryFromInput();
+}, true);
 $('#listBox').addEventListener('scroll', () => {
   vlRender();
   if (S.source !== 'live') return;
@@ -2378,6 +2555,7 @@ $('#btnImport').onclick = () => $('#file').click();
 $('#file').onchange = async (ev) => { await importFiles(ev.target.files); ev.target.value = ''; };
 $('#btnCopyView').onclick = () => copyFilteredRows();
 $('#btnJsonl').onclick = () => exportRows('jsonl');
+$('#btnIssue').onclick=exportIssueReport;
 $('#btnCsv').onclick = () => exportRows('csv');
 $('#btnClear').onclick = () => {
   if (S.source !== 'live') {
@@ -2388,7 +2566,8 @@ $('#btnClear').onclick = () => {
     return;
   }
   if (!confirm('清空实时日志？已导入的日志会保留。')) return;
-  S.runs = []; S.all = []; S.sel = null; liveReset(); renderDetail(); clearFilters(); refresh();
+  // 只清数据与详情；保留级别/类型勾选与已知筛选项（计数在 refresh 后归零）。
+  S.runs = []; S.all = []; S.sel = null; liveReset(); renderDetail(); refresh();
 };
 // 拖拽导入
 let dragDepth = 0;
@@ -2400,7 +2579,7 @@ window.addEventListener('drop', async (e) => {
   if (e.dataTransfer.files.length) await importFiles(e.dataTransfer.files);
 });
 
-// Windows 桌面端兜底滚轮：App 把滚轮事件转发到 __biquWheel。
+// Windows 桌面端兜底滚轮：App 把滚轮事件转发到 __facWheel。
 // 原生滚轮若已生效（会先触发 wheel 事件），这里跳过，避免双倍滚动。
 let NATIVE_WHEEL_AT = 0;
 document.addEventListener('wheel', () => { NATIVE_WHEEL_AT = Date.now(); }, { passive: true, capture: true });
@@ -2417,7 +2596,7 @@ function wheelScrollChain(start, dx, dy) {
   }
   return false;
 }
-window.__biquWheel = function (x, y, dx, dy) {
+window.__facWheel = function (x, y, dx, dy) {
   const target = document.elementFromPoint(x, y) || document.body;
   setTimeout(() => {
     if (Date.now() - NATIVE_WHEEL_AT < 150) return; // 原生滚轮已处理
@@ -2426,7 +2605,7 @@ window.__biquWheel = function (x, y, dx, dy) {
 };
 
 // Windows 桌面端兜底编辑快捷键：App 拦截 Ctrl+C/V/X/A 后通过此函数与页面交互。
-window.__biquEdit = function (cmd, text) {
+window.__facEdit = function (cmd, text) {
   const el = document.activeElement;
   const isField = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !el.disabled;
   if (cmd === 'copy') {

@@ -1,0 +1,78 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'home/relay_home_page.dart';
+import 'ui/shell_theme.dart';
+
+class ClampScrollBehavior extends MaterialScrollBehavior {
+  const ClampScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const ClampingScrollPhysics();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
+}
+
+class FlutterAppConsoleApp extends StatefulWidget {
+  const FlutterAppConsoleApp({super.key, required this.light});
+
+  final bool light;
+
+  @override
+  State<FlutterAppConsoleApp> createState() => _FlutterAppConsoleAppState();
+}
+
+class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
+  static const _windowChannel = MethodChannel('flutter_app_console/window');
+
+  late ThemeMode _mode = widget.light ? ThemeMode.light : ThemeMode.dark;
+  late bool _savedLight = widget.light;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncWindowChrome(_mode == ThemeMode.light);
+    });
+  }
+
+  void _setLight(bool light) {
+    final next = light ? ThemeMode.light : ThemeMode.dark;
+    if (next != _mode) setState(() => _mode = next);
+    if (light != _savedLight) {
+      _savedLight = light;
+      ThemeStore.saveLight(light);
+    }
+    _syncWindowChrome(light);
+  }
+
+  /// 让 macOS 窗口标题栏跟着当前深浅色走。
+  void _syncWindowChrome(bool light) {
+    _windowChannel
+        .invokeMethod<void>('setBrightness', light ? 'light' : 'dark')
+        .catchError((_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'FlutterAppConsole',
+      debugShowCheckedModeBanner: false,
+      theme: ShellTheme.light(),
+      darkTheme: ShellTheme.dark(),
+      themeMode: _mode,
+      themeAnimationDuration: const Duration(milliseconds: 180),
+      scrollBehavior: const ClampScrollBehavior(),
+      home: RelayHomePage(
+        light: _mode == ThemeMode.light,
+        onThemeChanged: _setLight,
+      ),
+    );
+  }
+}

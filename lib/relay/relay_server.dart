@@ -64,7 +64,9 @@ class ConnectedDevice {
   bool isSamePhysicalDevice(ConnectedDevice other) {
     final a = ip.trim();
     final b = other.ip.trim();
-    if (a.isEmpty || b.isEmpty || a == 'unknown' || b == 'unknown') return false;
+    if (a.isEmpty || b.isEmpty || a == 'unknown' || b == 'unknown') {
+      return false;
+    }
     if (a != b) return false;
     final an = name.trim();
     final bn = other.name.trim();
@@ -333,6 +335,8 @@ class RelayServer {
   final Map<String, ConnectedDevice> _disconnectedDevices = {};
   final Set<WebSocket> _peers = {};
   final Map<String, _InboundMirrorSession> _inboundMirrors = {};
+  final _mirrorSequences = <String, int>{};
+  void Function(String message)? onMirrorGap;
   final Set<String> _acceptedMirrorIds = {};
   final Map<String, _PendingRequest<dynamic>> _pendingRequests = {};
   int _nextConnId = 0;
@@ -362,6 +366,25 @@ class RelayServer {
   Stream<({String session, List<dynamic> entries})> get phoneLogFrames =>
       _phoneLogFrames.stream;
 
+  Iterable<({String session, List<dynamic> entries})> mirrorHistory() sync* {
+    var bytes = 0;
+    final recent = <String>[];
+    for (final frame in _frames.toList().reversed) {
+      bytes += _utf8Length(frame.raw);
+      if (bytes > 16 * 1024 * 1024 || recent.length >= 4000) break;
+      recent.add(frame.raw);
+    }
+    for (final raw in recent.reversed) {
+      final data = jsonDecode(raw);
+      if (data is Map && data['session'] is String && data['entries'] is List) {
+        yield (
+          session: data['session'] as String,
+          entries: data['entries'] as List,
+        );
+      }
+    }
+  }
+
   /// 当前活跃的入站实时镜像会话列表。
   List<ActiveInboundMirror> get inboundMirrors => [
     for (final m in _inboundMirrors.values) m.toSnapshot(),
@@ -370,17 +393,25 @@ class RelayServer {
   /// 收到他人共享本地日志请求时的确认回调（返回 true 接受，false 拒绝）。
   Future<bool> Function(IncomingShareOffer offer)? onShareOffer;
 
+  /// 独立翻译协作端点，由翻译模块处理邀请和权限。
+  Future<void> Function(HttpRequest request)? onTranslationRequest;
+
   /// 本地日志共享传输完成回调。
-  void Function(IncomingShareOffer offer, Uint8List bytes)? onShareFileReceived;
+  FutureOr<void> Function(IncomingShareOffer offer, Uint8List bytes)?
+  onShareFileReceived;
 
   /// 收到他人实时镜像请求时的确认回调（返回 true 接受，false 拒绝）。
   Future<bool> Function(IncomingMirrorOffer offer)? onMirrorOffer;
 
   /// 实时镜像建立回调（用于打开独立 Tab）。
-  void Function(ActiveInboundMirror mirror)? onMirrorStarted;
+  FutureOr<void> Function(ActiveInboundMirror mirror)? onMirrorStarted;
 
-  /// 收到实时镜像日志条目回调。
-  void Function(String mirrorId, String session, List<dynamic> entries)?
+  /// 收到实时镜像日志条目回调。只有成功返回才确认；失败抛出，由接收层重试。
+  FutureOr<void> Function(
+    String mirrorId,
+    String session,
+    List<dynamic> entries,
+  )?
   onMirrorEntries;
 
   /// 实时镜像断开回调。
@@ -484,6 +515,7 @@ class RelayServer {
     }
     _inboundMirrors.clear();
     _acceptedMirrorIds.clear();
+    _mirrorSequences.clear();
     await server.close(force: true);
     _notify();
   }
@@ -492,6 +524,7 @@ class RelayServer {
   Future<void> stopInboundMirror(String mirrorId) async {
     final session = _inboundMirrors.remove(mirrorId);
     _acceptedMirrorIds.remove(mirrorId);
+    _mirrorSequences.remove(mirrorId);
     if (session == null) return;
     _peers.remove(session.socket);
     try {
@@ -679,6 +712,13 @@ class RelayServer {
       switch (request.uri.path) {
         case '/ingest':
           await _acceptPhone(request);
+        case '/translations':
+          final handler = onTranslationRequest;
+          if (handler == null) {
+            await _reply(request, HttpStatus.notFound, 'not available');
+          } else {
+            await handler(request);
+          }
         case '/peer':
           await _acceptPeer(request);
         case '/view':
@@ -753,6 +793,17 @@ class RelayServer {
     final shareBuffer = BytesBuilder(copy: false);
     String? activeMirrorId;
 
+    String safeShareName(String raw) {
+      final base = raw
+          .replaceAll('\\', '/')
+          .split('/')
+          .last
+          .replaceAll(RegExp(r'[\x00-\x1f<>:"|?*]'), '_')
+          .trim();
+      if (base.isEmpty || base == '.' || base == '..') return 'shared.jsonl';
+      return base;
+    }
+
     void cleanup({bool notifyDisconnect = true}) {
       _peers.remove(ws);
       final mid = activeMirrorId;
@@ -765,176 +816,256 @@ class RelayServer {
       }
     }
 
-    ws.listen(
-      (data) async {
-        if (data is! String) return;
-        final Object? decoded;
-        try {
-          decoded = jsonDecode(data);
-        } catch (_) {
-          return;
-        }
-        if (decoded is! Map) return;
-        final type = decoded['type'];
-        if (type is! String) return;
+    ws
+        .asyncMap((data) async {
+          if (data is! String) return;
+          final Object? decoded;
+          try {
+            decoded = jsonDecode(data);
+          } catch (_) {
+            return;
+          }
+          if (decoded is! Map) return;
+          final type = decoded['type'];
+          if (type is! String) return;
 
-        switch (type) {
-          case 'share_file_offer':
-            final declaredBytes = int.tryParse('${decoded['bytes']}') ?? 0;
-            if (declaredBytes < 0 || declaredBytes > maxShareBytes) {
-              try {
-                ws.add(jsonEncode({'v': 1, 'type': 'share_reject'}));
-              } catch (_) {}
-              unawaited(ws.close().catchError((_) {}));
-              return;
-            }
-            final offer = IncomingShareOffer(
-              id: 'sh${++_nextReqId}',
-              fromIp: ip,
-              fromName: decoded['from']?.toString() ?? ip,
-              deviceName: decoded['device']?.toString() ?? '',
-              fileName: decoded['fileName']?.toString() ?? 'shared.jsonl',
-              bytes: declaredBytes,
-            );
-            var accepted = false;
-            try {
-              accepted =
-                  await (onShareOffer?.call(offer) ?? Future.value(false));
-            } catch (_) {
-              accepted = false;
-            }
-            if (!_peers.contains(ws)) return;
-            if (!accepted) {
-              try {
-                ws.add(jsonEncode({'v': 1, 'type': 'share_reject'}));
-              } catch (_) {}
-              unawaited(ws.close().catchError((_) {}));
-              return;
-            }
-            activeShare = offer;
-            try {
-              ws.add(jsonEncode({'v': 1, 'type': 'share_accept'}));
-            } catch (_) {}
-          case 'file_chunk':
-            if (activeShare == null) return;
-            final rawChunk = decoded['data'];
-            if (rawChunk is! String) return;
-            try {
-              final chunk = base64Decode(rawChunk);
-              if (shareBuffer.length + chunk.length > maxShareBytes) {
-                activeShare = null;
-                shareBuffer.clear();
+          switch (type) {
+            case 'share_file_offer':
+              final declaredBytes = int.tryParse('${decoded['bytes']}') ?? -1;
+              if (declaredBytes <= 0 || declaredBytes > maxShareBytes) {
+                try {
+                  ws.add(jsonEncode({'v': 1, 'type': 'share_reject'}));
+                } catch (_) {}
                 unawaited(ws.close().catchError((_) {}));
                 return;
               }
-              shareBuffer.add(chunk);
-            } catch (_) {}
-          case 'file_done':
-            final offer = activeShare;
-            if (offer == null) return;
-            activeShare = null;
-            final bytes = shareBuffer.takeBytes();
-            if (offer.bytes > 0 && bytes.length != offer.bytes) {
+              final offer = IncomingShareOffer(
+                id: 'sh${++_nextReqId}',
+                fromIp: ip,
+                fromName: decoded['from']?.toString() ?? ip,
+                deviceName: decoded['device']?.toString() ?? '',
+                fileName: safeShareName(
+                  decoded['fileName']?.toString() ?? 'shared.jsonl',
+                ),
+                bytes: declaredBytes,
+              );
+              var accepted = false;
               try {
+                accepted =
+                    await (onShareOffer?.call(offer) ?? Future.value(false));
+              } catch (_) {
+                accepted = false;
+              }
+              if (!_peers.contains(ws)) return;
+              if (!accepted) {
+                try {
+                  ws.add(jsonEncode({'v': 1, 'type': 'share_reject'}));
+                } catch (_) {}
+                unawaited(ws.close().catchError((_) {}));
+                return;
+              }
+              // 新 offer 覆盖旧传输：清空缓冲，避免新旧分片混杂。
+              activeShare = offer;
+              shareBuffer.clear();
+              try {
+                ws.add(jsonEncode({'v': 1, 'type': 'share_accept'}));
+              } catch (_) {}
+            case 'file_chunk':
+              if (activeShare == null) return;
+              final rawChunk = decoded['data'];
+              if (rawChunk is! String) return;
+              try {
+                final chunk = base64Decode(rawChunk);
+                if (shareBuffer.length + chunk.length > maxShareBytes) {
+                  activeShare = null;
+                  shareBuffer.clear();
+                  unawaited(ws.close().catchError((_) {}));
+                  return;
+                }
+                shareBuffer.add(chunk);
+              } catch (_) {}
+            case 'file_done':
+              final offer = activeShare;
+              if (offer == null) return;
+              activeShare = null;
+              final bytes = shareBuffer.takeBytes();
+              if (bytes.length != offer.bytes) {
+                try {
+                  ws.add(
+                    jsonEncode({
+                      'v': 1,
+                      'type': 'share_ack',
+                      'ok': false,
+                      'error': 'size_mismatch',
+                    }),
+                  );
+                } catch (_) {}
+                unawaited(ws.close().catchError((_) {}));
+                return;
+              }
+              try {
+                final receive = onShareFileReceived;
+                if (receive == null) throw StateError('接收端没有文件处理器');
+                await receive(offer, bytes);
+                ws.add(jsonEncode({'v': 1, 'type': 'share_ack', 'ok': true}));
+              } catch (error) {
                 ws.add(
                   jsonEncode({
                     'v': 1,
                     'type': 'share_ack',
                     'ok': false,
-                    'error': 'size_mismatch',
+                    'error': '$error',
                   }),
                 );
-              } catch (_) {}
-              unawaited(ws.close().catchError((_) {}));
-              return;
-            }
-            onShareFileReceived?.call(offer, bytes);
-            try {
-              ws.add(jsonEncode({'v': 1, 'type': 'share_ack', 'ok': true}));
-            } catch (_) {}
-            unawaited(ws.close().catchError((_) {}));
-          case 'mirror_offer':
-            final mirrorId =
-                decoded['mirrorId']?.toString() ?? 'm${++_nextReqId}';
-            final reconnect = decoded['reconnect'] == true;
-            final offer = IncomingMirrorOffer(
-              id: 'mo${++_nextReqId}',
-              mirrorId: mirrorId,
-              fromIp: ip,
-              fromName: decoded['from']?.toString() ?? ip,
-              deviceName: decoded['device']?.toString() ?? '',
-              reconnect: reconnect,
-            );
-            var accepted = false;
-            if (reconnect && _acceptedMirrorIds.contains(mirrorId)) {
-              accepted = true;
-            } else {
-              try {
-                accepted =
-                    await (onMirrorOffer?.call(offer) ?? Future.value(false));
-              } catch (_) {
-                accepted = false;
               }
-            }
-            if (!_peers.contains(ws)) return;
-            if (!accepted) {
+              unawaited(ws.close().catchError((_) {}));
+            case 'mirror_offer':
+              final mirrorId =
+                  decoded['mirrorId']?.toString() ?? 'm${++_nextReqId}';
+              final reconnect = decoded['reconnect'] == true;
+              final offer = IncomingMirrorOffer(
+                id: 'mo${++_nextReqId}',
+                mirrorId: mirrorId,
+                fromIp: ip,
+                fromName: decoded['from']?.toString() ?? ip,
+                deviceName: decoded['device']?.toString() ?? '',
+                reconnect: reconnect,
+              );
+              var accepted = false;
+              if (reconnect && _acceptedMirrorIds.contains(mirrorId)) {
+                accepted = true;
+              } else {
+                try {
+                  accepted =
+                      await (onMirrorOffer?.call(offer) ?? Future.value(false));
+                } catch (_) {
+                  accepted = false;
+                }
+              }
+              if (!_peers.contains(ws)) return;
+              if (!accepted) {
+                try {
+                  ws.add(
+                    jsonEncode({
+                      'v': 1,
+                      'type': 'mirror_reject',
+                      'mirrorId': mirrorId,
+                    }),
+                  );
+                } catch (_) {}
+                unawaited(ws.close().catchError((_) {}));
+                return;
+              }
+              _acceptedMirrorIds.add(mirrorId);
+              activeMirrorId = mirrorId;
+              final session = _InboundMirrorSession(
+                mirrorId: mirrorId,
+                socket: ws,
+                fromIp: ip,
+                fromName: offer.fromName,
+                deviceName: offer.deviceName,
+                connectedAt: DateTime.now(),
+              );
+              _inboundMirrors[mirrorId] = session;
               try {
                 ws.add(
                   jsonEncode({
                     'v': 1,
-                    'type': 'mirror_reject',
+                    'type': 'mirror_accept',
+                    'seq': _mirrorSequences[mirrorId] ?? 0,
                     'mirrorId': mirrorId,
                   }),
                 );
               } catch (_) {}
-              unawaited(ws.close().catchError((_) {}));
-              return;
-            }
-            _acceptedMirrorIds.add(mirrorId);
-            activeMirrorId = mirrorId;
-            final session = _InboundMirrorSession(
-              mirrorId: mirrorId,
-              socket: ws,
-              fromIp: ip,
-              fromName: offer.fromName,
-              deviceName: offer.deviceName,
-              connectedAt: DateTime.now(),
-            );
-            _inboundMirrors[mirrorId] = session;
-            try {
-              ws.add(
-                jsonEncode({
-                  'v': 1,
-                  'type': 'mirror_accept',
-                  'mirrorId': mirrorId,
-                }),
-              );
-            } catch (_) {}
-            onMirrorStarted?.call(session.toSnapshot());
-            _notify();
-          case 'mirror_entries':
-            final mid = activeMirrorId;
-            if (mid == null) return;
-            final sessionName = decoded['session']?.toString() ?? '';
-            final entries = decoded['entries'];
-            if (sessionName.isEmpty || entries is! List) return;
-            onMirrorEntries?.call(mid, sessionName, entries);
-          case 'mirror_stop':
-            final mid = activeMirrorId;
-            if (mid != null && identical(_inboundMirrors[mid]?.socket, ws)) {
-              _acceptedMirrorIds.remove(mid);
-              _inboundMirrors.remove(mid);
-              activeMirrorId = null;
-              onMirrorClosed?.call(mid, 'peer_closed');
+              await onMirrorStarted?.call(session.toSnapshot());
               _notify();
-            }
+            case 'mirror_gap':
+              if (activeMirrorId != null) {
+                onMirrorGap?.call(
+                  '镜像日志缺失：帧 ${decoded['from']}–${decoded['to']}（发送端缓存已淘汰）',
+                );
+              }
+            case 'mirror_entries':
+              final mid = activeMirrorId;
+              if (mid == null) return;
+              final sessionName = decoded['session']?.toString() ?? '';
+              final entries = decoded['entries'];
+              if (sessionName.isEmpty || entries is! List) return;
+              final seq = decoded['seq'];
+              if (seq is! int || seq > (_mirrorSequences[mid] ?? 0)) {
+                final delivered = await _deliverMirrorEntries(
+                  ws,
+                  mid,
+                  sessionName,
+                  entries,
+                );
+                if (!delivered) return;
+                if (seq is int) _mirrorSequences[mid] = seq;
+              }
+              if (seq is int) {
+                ws.add(
+                  jsonEncode({
+                    'v': 1,
+                    'type': 'mirror_ack',
+                    'seq': _mirrorSequences[mid] ?? 0,
+                  }),
+                );
+              }
+            case 'mirror_stop':
+              final mid = activeMirrorId;
+              if (mid != null && identical(_inboundMirrors[mid]?.socket, ws)) {
+                _acceptedMirrorIds.remove(mid);
+                _mirrorSequences.remove(mid);
+                _inboundMirrors.remove(mid);
+                activeMirrorId = null;
+                onMirrorClosed?.call(mid, 'peer_closed');
+                _notify();
+              }
+              unawaited(ws.close().catchError((_) {}));
+          }
+        })
+        .listen(
+          (_) {},
+          onDone: () => cleanup(),
+          onError: (_) {
+            cleanup();
             unawaited(ws.close().catchError((_) {}));
-        }
-      },
-      onDone: () => cleanup(),
-      onError: (_) => cleanup(),
-      cancelOnError: true,
-    );
+          },
+          cancelOnError: true,
+        );
+  }
+
+  Future<bool> _deliverMirrorEntries(
+    WebSocket socket,
+    String mirrorId,
+    String session,
+    List<dynamic> entries,
+  ) async {
+    bool active() =>
+        _peers.contains(socket) &&
+        socket.readyState == WebSocket.open &&
+        identical(_inboundMirrors[mirrorId]?.socket, socket);
+    // asyncMap retains this one frame until delivery succeeds. The sender's
+    // acknowledgement window limits outstanding frames and retains replay data.
+    for (var attempt = 0; attempt < 8 && active(); attempt++) {
+      try {
+        final receive = onMirrorEntries;
+        if (receive == null) throw StateError('镜像分析器未就绪');
+        await Future<void>.sync(
+          () => receive(mirrorId, session, entries),
+        ).timeout(const Duration(seconds: 3));
+        return active();
+      } catch (_) {
+        if (!active()) return false;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+    if (active()) {
+      onMirrorGap?.call('镜像显示持续失败，未确认的数据保留在发送端，正在尝试重新连接');
+      // Do not advance the cursor. Reconnect resumes from the last successful ACK.
+      unawaited(socket.close(1011, 'viewer_unavailable').catchError((_) {}));
+    }
+    return false;
   }
 
   Future<void> _acceptPhone(HttpRequest request) async {
@@ -1113,8 +1244,24 @@ class RelayServer {
         final pending = _pendingRequests[req];
         final data = msg['data'];
         if (pending == null || data is! String) return;
+        // 下载日志 / 截屏与共享同级上限，避免异常分片把桌面内存打满。
+        const maxPhoneTransferBytes = 64 * 1024 * 1024;
         try {
-          pending.chunks.add(base64Decode(data));
+          final chunk = base64Decode(data);
+          if (pending.chunks.length + chunk.length > maxPhoneTransferBytes) {
+            _pendingRequests.remove(req);
+            pending.timer.cancel();
+            pending.chunks.clear();
+            if (!pending.completer.isCompleted) {
+              pending.completer.completeError(
+                StateError(
+                  '设备传输超过 ${maxPhoneTransferBytes ~/ (1024 * 1024)} MB 上限',
+                ),
+              );
+            }
+            return;
+          }
+          pending.chunks.add(chunk);
         } catch (error) {
           _pendingRequests.remove(req);
           pending.timer.cancel();

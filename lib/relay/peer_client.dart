@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+
+import '../app_support_paths.dart';
 
 /// 桌面端共享/镜像目标地址（支持仅填 IP，默认端口 8787）。
 class PeerTarget {
@@ -45,16 +48,7 @@ class PeerTarget {
 
 /// 记住上次输入过的共享/镜像目标地址。
 class PeerTargetStore {
-  static File get _file {
-    final home =
-        Platform.environment['HOME'] ??
-        Platform.environment['USERPROFILE'] ??
-        '';
-    if (Platform.isMacOS) {
-      return File('$home/Library/Application Support/biqu_logs/peer_target');
-    }
-    return File('$home/.biqu_logs_peer_target');
-  }
+  static File get _file => AppSupportPaths.file('peer_target');
 
   static String load() {
     try {
@@ -115,7 +109,7 @@ class PeerShareClient {
             if (!ackCompleter.isCompleted) {
               if (decoded['ok'] == false) {
                 final err = StateError(
-                  '对方接收校验失败：${decoded['error'] ?? 'unknown'}',
+                  '对方接收或保存失败：${decoded['error'] ?? 'unknown'}',
                 );
                 if (awaitingAck) {
                   ackCompleter.completeError(err);
@@ -218,12 +212,83 @@ class PeerMirrorClient {
   final void Function(String message)? onNotify;
   final void Function()? onChanged;
 
+  final _replay = ListQueue<({int seq, String raw, int bytes})>();
+  int _sequence = 0, _acknowledged = 0, _replayBytes = 0, _sentSequence = 0;
+  static const replayLimit = 16 * 1024 * 1024;
+  bool _receipts = false;
+
+  void _record(({String session, List<dynamic> entries}) frame) {
+    final seq = ++_sequence;
+    final raw = jsonEncode({
+      'v': 1,
+      'type': 'mirror_entries',
+      'mirrorId': _mirrorId,
+      'seq': seq,
+      'session': frame.session,
+      'entries': frame.entries,
+    });
+    final bytes = utf8.encode(raw).length;
+    _replay.addLast((seq: seq, raw: raw, bytes: bytes));
+    _replayBytes += bytes;
+    while (_replayBytes > replayLimit || _replay.length > 4000) {
+      _replayBytes -= _replay.removeFirst().bytes;
+    }
+    _drain();
+  }
+
+  void _drain() {
+    final socket = _socket;
+    if (_status != OutboundMirrorStatus.active ||
+        socket?.readyState != WebSocket.open) {
+      return;
+    }
+    final first = _replay.isEmpty ? _sequence + 1 : _replay.first.seq;
+    try {
+      if (first > _acknowledged + 1) {
+        socket!.add(
+          jsonEncode({
+            'v': 1,
+            'type': 'mirror_gap',
+            'from': _acknowledged + 1,
+            'to': first - 1,
+          }),
+        );
+        onNotify?.call('镜像缓存已淘汰部分日志，已通知对端存在缺失');
+        _acknowledged = first - 1;
+        if (_sentSequence < _acknowledged) _sentSequence = _acknowledged;
+      }
+      for (final frame in _replay) {
+        if (frame.seq <= _sentSequence) continue;
+        if (_receipts && frame.seq > _acknowledged + 32) break;
+        socket!.add(frame.raw);
+        _sentSequence = frame.seq;
+      }
+    } catch (_) {
+      // Keep frames until acknowledged; closing sockets trigger the reconnect path.
+    }
+  }
+
+  void _ack(int sequence) {
+    if (sequence < _acknowledged || sequence > _sequence) return;
+    _acknowledged = sequence;
+    while (_replay.isNotEmpty && _replay.first.seq <= sequence) {
+      _replayBytes -= _replay.removeFirst().bytes;
+    }
+    _drain();
+  }
+
+  void _endReplay() {
+    unawaited(_logSub?.cancel());
+    _logSub = null;
+    _replay.clear();
+    _replayBytes = 0;
+  }
+
   OutboundMirrorStatus _status = OutboundMirrorStatus.idle;
   PeerTarget? _target;
   String? _mirrorId;
   String _fromName = '';
   String _deviceLabel = '';
-  Stream<({String session, List<dynamic> entries})>? _source;
 
   WebSocket? _socket;
   StreamSubscription<dynamic>? _wsSub;
@@ -245,6 +310,7 @@ class PeerMirrorClient {
     required String fromName,
     required String deviceLabel,
     required Stream<({String session, List<dynamic> entries})> source,
+    Iterable<({String session, List<dynamic> entries})> history = const [],
   }) async {
     if (isActive) {
       await stop(notifyPeer: true, silent: true);
@@ -254,18 +320,26 @@ class PeerMirrorClient {
     _target = target;
     _fromName = fromName;
     _deviceLabel = deviceLabel;
-    _source = source;
+    _sequence = 0;
+    _acknowledged = 0;
+    _sentSequence = 0;
+    _receipts = false;
     _mirrorId =
         'm_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(0xFFFF).toRadixString(16)}';
 
     final gen = ++_generation;
     _setStatus(OutboundMirrorStatus.waitingConfirm);
+    for (final frame in history) {
+      _record(frame);
+    }
+    _logSub = source.listen(_record);
     await _connectAndRun(gen, reconnect: false);
   }
 
   /// 主动停止镜像：先下发 `mirror_stop` 命令给对端再断开，不重连。
   Future<void> stop({bool notifyPeer = true, bool silent = false}) async {
     _stoppedByCommand = true;
+    _endReplay();
     _generation++;
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -334,7 +408,11 @@ class PeerMirrorClient {
         }
         if (decoded is! Map) return;
         switch (decoded['type']) {
+          case 'mirror_ack':
+            if (decoded['seq'] is int) _ack(decoded['seq'] as int);
           case 'mirror_accept':
+            _receipts = decoded['seq'] is int;
+            if (_receipts) _ack(decoded['seq'] as int);
             if (!acceptCompleter.isCompleted) acceptCompleter.complete(true);
           case 'mirror_reject':
             if (!acceptCompleter.isCompleted) acceptCompleter.complete(false);
@@ -404,32 +482,22 @@ class PeerMirrorClient {
       return;
     }
 
+    _sentSequence = _acknowledged;
     _setStatus(OutboundMirrorStatus.active);
     onNotify?.call(
       reconnect ? '实时镜像重连成功（${target.display}）' : '实时镜像已开始（${target.display}）',
     );
 
-    _logSub?.cancel();
-    _logSub = _source?.listen((frame) {
-      final current = _socket;
-      if (gen != _generation || current == null) return;
-      try {
-        current.add(
-          jsonEncode({
-            'v': 1,
-            'type': 'mirror_entries',
-            'mirrorId': mirrorId,
-            'session': frame.session,
-            'entries': frame.entries,
-          }),
-        );
-      } catch (_) {}
-    });
+    if (!_receipts) {
+      onNotify?.call('对端为旧版本，镜像可继续，但无法确认断线补发完整性');
+    }
+    _drain();
   }
 
   void _handleStoppedByPeer(int gen) {
     if (gen != _generation) return;
     _stoppedByCommand = true;
+    _endReplay();
     _generation++;
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -458,6 +526,7 @@ class PeerMirrorClient {
     }
 
     _generation++;
+    _endReplay();
     final prev = _target;
     _target = null;
     _mirrorId = null;
@@ -468,9 +537,6 @@ class PeerMirrorClient {
   }
 
   Future<void> _cleanupSocket() async {
-    final logSub = _logSub;
-    _logSub = null;
-    await logSub?.cancel();
     final wsSub = _wsSub;
     _wsSub = null;
     await wsSub?.cancel();

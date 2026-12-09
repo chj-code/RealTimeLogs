@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.biqu" "\0"
-            VALUE "FileDescription", "biqu_logs" "\0"
+            VALUE "FileDescription", "FlutterAppConsole" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "biqu_logs" "\0"
+            VALUE "InternalName", "FlutterAppConsole" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.biqu. All rights reserved." "\0"
-            VALUE "OriginalFilename", "biqu_logs.exe" "\0"
-            VALUE "ProductName", "biqu_logs" "\0"
+            VALUE "OriginalFilename", "FlutterAppConsole.exe" "\0"
+            VALUE "ProductName", "FlutterAppConsole" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

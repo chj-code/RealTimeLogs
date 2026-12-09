@@ -43,3 +43,35 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Translation editor regression coverage
+!/test/
+/test/*
+!/test/translation_test.dart
+
+!/test/translation_refresh_merge_test.dart
+
+!/test/translation_feedback_test.dart
+
+!/test/translation_unused_test.dart
+
+!/test/translation_collaborator_test.dart
+
+!test/translation_reliability_test.dart
+
+# Translation workflow reliability notes
+!/docs/
+!/docs/translation_workflow_review.md
+
+# Workflow reliability regression coverage
+!/test/peer_share_test.dart
+
+!test/translation_command_test.dart
+
+!test/translation_groups_test.dart
+
+# Log delivery and documentation persistence regressions
+!/test/mirror_delivery_test.dart
+!/test/analytics/
+!/test/analytics/analytics_document_test.dart
+!/test/console_log_store_test.dart

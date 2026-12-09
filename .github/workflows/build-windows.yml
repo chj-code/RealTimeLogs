@@ -33,28 +33,28 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build/windows/dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/BiQuLogs-windows-x64-portable.zip -Force
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/FlutterAppConsole-windows-x64-portable.zip -Force
 
       - name: Package single-file Setup EXE (Inno Setup)
         shell: pwsh
         run: |
           iscc windows/packaging/inno.iss
-          Copy-Item build/windows/installer/BiQuLogs-windows-x64-setup.exe build/windows/dist/
+          Copy-Item build/windows/installer/FlutterAppConsole-windows-x64-setup.exe build/windows/dist/
 
       - name: Upload Windows Installer (Single EXE)
         id: upload_exe
         uses: actions/upload-artifact@v4
         with:
-          name: BiQuLogs-windows-x64-setup
-          path: build/windows/dist/BiQuLogs-windows-x64-setup.exe
+          name: FlutterAppConsole-windows-x64-setup
+          path: build/windows/dist/FlutterAppConsole-windows-x64-setup.exe
           retention-days: 30
 
       - name: Upload Windows Portable ZIP
         id: upload_zip
         uses: actions/upload-artifact@v4
         with:
-          name: BiQuLogs-windows-x64-portable
-          path: build/windows/dist/BiQuLogs-windows-x64-portable.zip
+          name: FlutterAppConsole-windows-x64-portable
+          path: build/windows/dist/FlutterAppConsole-windows-x64-portable.zip
           retention-days: 30
 
       - name: Write download links to Summary
@@ -64,8 +64,8 @@ jobs:
           @(
             "## Windows 打包完成",
             "",
-            "- **单文件安装程序（双击安装并运行）**：[BiQuLogs-windows-x64-setup.exe](${{ steps.upload_exe.outputs.artifact-url }})",
-            "- **免安装便携版（解压双击 biqu_logs.exe）**：[BiQuLogs-windows-x64-portable.zip](${{ steps.upload_zip.outputs.artifact-url }})",
+            "- **单文件安装程序（双击安装并运行）**：[FlutterAppConsole-windows-x64-setup.exe](${{ steps.upload_exe.outputs.artifact-url }})",
+            "- **免安装便携版（解压双击 FlutterAppConsole.exe）**：[FlutterAppConsole-windows-x64-portable.zip](${{ steps.upload_zip.outputs.artifact-url }})",
             "",
             "也可在本次运行页面底部的 **Artifacts** 区域下载：[查看本次运行]($runUrl)"
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

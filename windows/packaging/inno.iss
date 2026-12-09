@@ -1,16 +1,23 @@
-#define MyAppName "BiQuLogs"
-#define MyAppVersion "1.0.0"
-#define MyAppExeName "biqu_logs.exe"
+#define MyAppName "FlutterAppConsole"
+#define MyAppExeName "FlutterAppConsole.exe"
+; Flutter writes pubspec.yaml version into the EXE. Always package that version.
+#define MyAppExePath AddBackslash(SourcePath) + "..\..\build\windows\x64\runner\Release\" + MyAppExeName
+#if !FileExists(MyAppExePath)
+  #error "Build Windows Release before creating the installer."
+#endif
+#define MyAppVersion GetStringFileInfo(MyAppExePath, "ProductVersion")
+#define MyAppFileVersion GetVersionNumbersString(MyAppExePath)
 
 [Setup]
-AppId={{8D6B9E3A-6F41-4F3B-9C4E-3F2A7D5B9E10}
+AppId=com.biqu.flutterAppConsole
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppFileVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 OutputDir=..\..\build\windows\installer
-OutputBaseFilename=BiQuLogs-windows-x64-setup
+OutputBaseFilename=FlutterAppConsole-windows-x64-setup
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2

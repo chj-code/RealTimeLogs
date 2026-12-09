@@ -1,5 +1,5 @@
-name: biqu_logs
-description: "A new Flutter project."
+name: flutter_app_console
+description: "Desktop console for Flutter app logs, device connections and translation collaboration."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,6 +16,8 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
+# macOS / Windows 版本统一在此维护，修改后须重新构建。
+# Windows 安装器跟随构建后的 EXE 版本；构建时间另见 lib/build_metadata.dart。
 version: 1.0.0+1
 
 environment:
@@ -63,6 +65,8 @@ flutter:
 
   assets:
     - assets/viewer/index.html
+    - assets/viewer/analytics_document.js
+    - assets/translation/index.html
 
   # To add assets to your application, add an assets section, like this:
   # assets:

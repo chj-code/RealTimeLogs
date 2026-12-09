@@ -105,16 +105,142 @@ class MainFlutterWindow: NSWindow {
     return nil
   }
 
+  private var translationDirectoryScopes: [String: URL] = [:]
+  private let translationBookmarksKey = "biqu.translation.projectBookmarks"
+
+  private func activateTranslationDirectory(_ bookmark: Data, key: String) throws -> String {
+    var stale = false
+    let url = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope],
+                      relativeTo: nil, bookmarkDataIsStale: &stale)
+    if translationDirectoryScopes[url.path] == nil {
+      guard url.startAccessingSecurityScopedResource() else {
+        throw NSError(domain: "TranslationDirectory", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "目录授权失效，请重新选择项目"])
+      }
+      translationDirectoryScopes[url.path] = url
+    }
+    if stale || key != url.path {
+      var bookmarks = UserDefaults.standard.dictionary(forKey: translationBookmarksKey) ?? [:]
+      let refreshed = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+      bookmarks[key] = refreshed
+      bookmarks[url.path] = refreshed
+      UserDefaults.standard.set(bookmarks, forKey: translationBookmarksKey)
+    }
+    return url.path
+  }
+
+  private let pythonBookmarkKey = "console.translation.pythonDirectoryBookmark"
+
+  private func activatePythonDirectory(_ bookmark: Data) throws -> String {
+    var stale = false
+    let url = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope],
+                      relativeTo: nil, bookmarkDataIsStale: &stale)
+    if translationDirectoryScopes[url.path] == nil {
+      guard url.startAccessingSecurityScopedResource() else {
+        throw NSError(domain: "PythonDirectory", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Python 目录授权失效，请重新授权"])
+      }
+      translationDirectoryScopes[url.path] = url
+    }
+    if stale {
+      let refreshed = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                                           includingResourceValuesForKeys: nil, relativeTo: nil)
+      UserDefaults.standard.set(refreshed, forKey: pythonBookmarkKey)
+    }
+    return url.path
+  }
+
+  private func installTranslationDirectoryChannel(_ controller: FlutterViewController) {
+    let channel = FlutterMethodChannel(name: "flutter_app_console/translation_directory",
+                                      binaryMessenger: controller.engine.binaryMessenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { return }
+      if call.method == "restorePython" {
+        guard let bookmark = UserDefaults.standard.data(forKey: self.pythonBookmarkKey) else {
+          result(nil)
+          return
+        }
+        do { result(try self.activatePythonDirectory(bookmark)) }
+        catch { result(FlutterError(code: "python_access", message: error.localizedDescription, details: nil)) }
+      } else if call.method == "authorizePython" {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        #if arch(arm64)
+        panel.directoryURL = URL(fileURLWithPath: "/opt/homebrew", isDirectory: true)
+        #else
+        panel.directoryURL = URL(fileURLWithPath: "/usr/local", isDirectory: true)
+        #endif
+        panel.message = "选择 Python 安装目录，授予读取和运行权限。Homebrew 请选安装根目录，以包含解释器、标准库及依赖库。不会修改当前翻译项目。"
+        panel.prompt = "授权 Python 目录"
+        panel.beginSheetModal(for: self) { response in
+          guard response == .OK, let url = panel.url else { result(nil); return }
+          let path = url.path
+          if let bookmark = try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                                                  includingResourceValuesForKeys: nil, relativeTo: nil) {
+            _ = try? self.activatePythonDirectory(bookmark)
+            UserDefaults.standard.set(bookmark, forKey: self.pythonBookmarkKey)
+          }
+          result(path)
+        }
+      } else if call.method == "restore" {
+        guard let args = call.arguments as? [String: Any], let path = args["path"] as? String else {
+          result(FlutterError(code: "authorization_required", message: "缺少项目路径", details: nil))
+          return
+        }
+        // 非沙箱可直接用记住的路径；若仍有旧 bookmark 则尽量激活，失败不阻断。
+        if let bookmarks = UserDefaults.standard.dictionary(forKey: self.translationBookmarksKey),
+           let bookmark = bookmarks[path] as? Data,
+           let restored = try? self.activateTranslationDirectory(bookmark, key: path) {
+          result(restored)
+        } else {
+          result(path)
+        }
+      } else if call.method == "pick" {
+        let panel = NSOpenPanel()
+        if let args = call.arguments as? [String: Any], let path = args["initialPath"] as? String {
+          panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "选择包含 localization 的项目根目录"
+        panel.prompt = "选择项目"
+        panel.beginSheetModal(for: self) { response in
+          guard response == .OK, let url = panel.url else { result(nil); return }
+          let path = url.path
+          // Best-effort bookmark（兼容旧沙箱构建）；失败仍返回路径。
+          if let bookmark = try? url.bookmarkData(options: [.withSecurityScope],
+                                                  includingResourceValuesForKeys: nil, relativeTo: nil) {
+            _ = try? self.activateTranslationDirectory(bookmark, key: path)
+            var bookmarks = UserDefaults.standard.dictionary(forKey: self.translationBookmarksKey) ?? [:]
+            bookmarks[path] = bookmark
+            UserDefaults.standard.set(bookmarks, forKey: self.translationBookmarksKey)
+          }
+          result(path)
+        }
+      } else { result(FlutterMethodNotImplemented) }
+    }
+  }
+
+  deinit {
+    for url in translationDirectoryScopes.values { url.stopAccessingSecurityScopedResource() }
+  }
+
   override func awakeFromNib() {
-    let flutterViewController = FlutterViewController()
+    let project = FlutterDartProject()
+    project.dartEntrypointArguments = Array(CommandLine.arguments.dropFirst())
+    let flutterViewController = FlutterViewController(project: project)
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    installTranslationDirectoryChannel(flutterViewController)
 
     let channel = FlutterMethodChannel(
-      name: "biqu_logs/window",
+      name: "flutter_app_console/window",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     channel.setMethodCallHandler { [weak self] call, result in
@@ -143,7 +269,7 @@ class MainFlutterWindow: NSWindow {
     ).first else {
       return false
     }
-    let url = base.appendingPathComponent("biqu_logs/theme")
+    let url = base.appendingPathComponent("FlutterAppConsole/theme")
     guard let text = try? String(contentsOf: url, encoding: .utf8) else {
       return false
     }

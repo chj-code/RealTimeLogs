@@ -5,10 +5,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app_support_paths.dart';
 import '../relay/peer_client.dart';
 import '../relay/relay_server.dart';
 
-/// 弹出输入对方 BiQuLogs 地址的弹窗（支持仅填 IP，默认端口 8787）。
+/// 弹出输入对方 FlutterAppConsole 地址的弹窗（支持仅填 IP，默认端口 8787）。
 Future<PeerTarget?> showPeerTargetDialog(
   BuildContext context, {
   required String title,
@@ -177,13 +178,7 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
 
 /// 分别记住「本地日志下载」与「截屏」上次选择的保存目录。
 class SaveDirStore {
-  static File get _file {
-    final home = _homeDir;
-    if (Platform.isMacOS) {
-      return File('$home/Library/Application Support/biqu_logs/save_dirs.json');
-    }
-    return File('$home/.biqu_logs_save_dirs.json');
-  }
+  static File get _file => AppSupportPaths.file('save_dirs.json');
 
   static String get _homeDir =>
       Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
@@ -834,8 +829,8 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         barrierColor: Colors.black26,
         barrierDismissible: false,
         builder: (_) => _SavePreviewDialog(
-          title: '下载本地日志（${file.name}）',
-          fileName: file.name,
+          title: '下载本地日志（${_sanitizeFileName(file.name, fallback: 'device.log')}）',
+          fileName: _sanitizeFileName(file.name, fallback: 'device.log'),
           initialDir: SaveDirStore.loadLogDir(),
           bytes: bytes,
           onDirSelected: SaveDirStore.saveLogDir,
@@ -1081,9 +1076,13 @@ class _SavePreviewDialogState extends State<_SavePreviewDialog> {
   }
 
   Future<void> _save() async {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
+    if (_nameController.text.trim().isEmpty) {
       setState(() => _error = '文件名不能为空');
+      return;
+    }
+    final name = _sanitizeFileName(_nameController.text.trim(), fallback: '');
+    if (name.isEmpty) {
+      setState(() => _error = '文件名无效');
       return;
     }
     setState(() {
@@ -1248,6 +1247,14 @@ String _buildLogPreview(Uint8List bytes) {
   return bytes.length > limit
       ? '$text\n…（共 ${_formatBytes(bytes.length)}，仅预览前 4KB）'
       : text;
+}
+
+/// 去掉路径分隔与非法字符，避免设备返回的文件名写出所选目录之外。
+String _sanitizeFileName(String name, {String fallback = 'file'}) {
+  var base = name.replaceAll('\\', '/').split('/').last;
+  base = base.replaceAll(RegExp(r'[\x00-\x1f<>:"|?*]'), '_').trim();
+  if (base.isEmpty || base == '.' || base == '..') return fallback;
+  return base;
 }
 
 String _screenshotFileName(ConnectedDevice device, DateTime? time) {
