@@ -473,6 +473,24 @@ class _RelayHomePageState extends State<RelayHomePage>
         source: "window.liveSet && window.liveSet($_listening)",
       );
     } catch (_) {}
+    await _pushLiveDevices();
+  }
+
+  /// 把当前在线设备推给分析页，供「设备」筛选展示。
+  Future<void> _pushLiveDevices() async {
+    final web = _webController;
+    if (web == null) return;
+    final devices = _server?.devices ?? const <ConnectedDevice>[];
+    final payload = jsonEncode([
+      for (final d in devices)
+        if (d.session.isNotEmpty)
+          {'session': d.session, 'name': d.displayName, 'ip': d.ip},
+    ]);
+    try {
+      await web.evaluateJavascript(
+        source: 'window.liveDevices && window.liveDevices($payload)',
+      );
+    } catch (_) {}
   }
 
   /// 暂停监听：断开手机，已收到的日志仍留在页面里。
@@ -493,6 +511,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     _uiTimer = Timer(const Duration(milliseconds: 200), () async {
       _uiTimer = null;
       await _pullLogBytes();
+      await _pushLiveDevices();
       if (mounted) setState(() {});
     });
   }
@@ -2152,41 +2171,16 @@ class _RelayHomePageState extends State<RelayHomePage>
   /// 连接状态与在线设备列表。
   List<Widget> _buildConnectInfo(RelayServer server) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final listening = server.isRunning;
     final phones = server.phoneCount;
     return [
-      Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: listening && phones > 0
-                  ? ShellTheme.listening
-                  : scheme.outline,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              !listening
-                  ? (server.disconnectedDevices.isEmpty
-                        ? '已暂停，点击「开始」后手机端需重连'
-                        : '已暂停 · 断联 ${server.disconnectedDevices.length} 台（日志仍可查看）')
-                  : (phones > 0
-                        ? '已连接设备：$phones 台'
-                              '${server.disconnectedDevices.isEmpty ? '' : ' · 断联 ${server.disconnectedDevices.length} 台'}'
-                        : (server.disconnectedDevices.isEmpty
-                              ? '等待 App 连接…'
-                              : '等待重连 · 断联 ${server.disconnectedDevices.length} 台')),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+      Text(
+        !listening
+            ? '已暂停，点击「开始」后手机端需重连'
+            : (phones > 0 ? '已连接设备：$phones 台' : '等待 App 连接…'),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
       ),
       OnlineDevicesSection(
         server: server,

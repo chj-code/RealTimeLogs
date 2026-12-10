@@ -432,8 +432,12 @@ class RelayServer {
   ];
 
   /// 本轮已断联但仍保留的设备（可回看其已推送日志，不可再发远程命令）。
+  /// 已有同物理设备在线时不返回，避免重连窗口出现双卡片。
   List<ConnectedDevice> get disconnectedDevices {
-    final list = _disconnectedDevices.values.toList(growable: false);
+    final online = devices;
+    final list = _disconnectedDevices.values
+        .where((d) => !online.any((o) => o.isSamePhysicalDevice(d)))
+        .toList(growable: false);
     list.sort((a, b) {
       final at = a.disconnectedAt ?? a.connectedAt;
       final bt = b.disconnectedAt ?? b.connectedAt;
@@ -1083,6 +1087,9 @@ class RelayServer {
     );
     _phones.add(ws);
     _phoneSessions[ws] = session;
+    // 同物理设备重连：立刻顶替旧会话、清掉断联条，不必等 hello。
+    _retireSamePhysicalSessions(session);
+    _clearDisconnectedMatch(session);
     _notify();
     ws.listen(
       (data) {
@@ -1094,11 +1101,26 @@ class RelayServer {
     );
   }
 
-  void _dropPhone(WebSocket ws) {
+  /// 顶替同 IP（及可匹配设备名）的旧在线会话，避免重叠重连出现双在线卡片。
+  void _retireSamePhysicalSessions(_PhoneSession incoming) {
+    final snap = incoming.toSnapshot();
+    final stale = <WebSocket>[
+      for (final e in _phoneSessions.entries)
+        if (!identical(e.value, incoming) &&
+            e.value.toSnapshot().isSamePhysicalDevice(snap))
+          e.key,
+    ];
+    for (final old in stale) {
+      _dropPhone(old, remember: false);
+      unawaited(old.close(1000, 'replaced').catchError((_) {}));
+    }
+  }
+
+  void _dropPhone(WebSocket ws, {bool remember = true}) {
     final removed = _phones.remove(ws);
     final session = _phoneSessions.remove(ws);
     if (session != null) {
-      _rememberDisconnected(session);
+      if (remember) _rememberDisconnected(session);
       final toFail = _pendingRequests.entries
           .where((e) => e.value.connectionId == session.connectionId)
           .map((e) => e.key)
@@ -1121,6 +1143,11 @@ class RelayServer {
     );
     final key = snap.identityKey;
     if (key.isEmpty) return;
+    // 已有同物理设备在线（重叠重连旧连接晚关）时不要写回断联列表。
+    final hasOnline = _phoneSessions.values.any(
+      (s) => s.toSnapshot().isSamePhysicalDevice(snap),
+    );
+    if (hasOnline) return;
     // 同一 IP(+名) 只保留一条断联记录，避免多次重连刷出多台「历史设备」。
     _disconnectedDevices.removeWhere((_, d) => d.isSamePhysicalDevice(snap));
     _disconnectedDevices[key] = snap;

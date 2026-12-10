@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../app_support_paths.dart';
 import '../relay/peer_client.dart';
 import '../relay/relay_server.dart';
+import 'shell_theme.dart';
 
 /// 弹出输入对方 FlutterAppConsole 地址的弹窗（支持仅填 IP，默认端口 8787）。
 Future<PeerTarget?> showPeerTargetDialog(
@@ -453,6 +454,18 @@ class _DeviceCardState extends State<_DeviceCard> {
     );
   }
 
+  Future<void> _openShortcutPanel() async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black26,
+      builder: (_) => _DeviceShortcutDialog(
+        server: widget.server,
+        device: widget.device,
+        onNotify: widget.onNotify,
+      ),
+    );
+  }
+
   Future<void> _disconnect() async {
     await widget.server.disconnectDevice(widget.device.connectionId);
     if (mounted) {
@@ -491,12 +504,24 @@ class _DeviceCardState extends State<_DeviceCard> {
         children: [
           Row(
             children: [
-              Icon(
-                online ? Icons.smartphone : Icons.smartphone_outlined,
-                size: 16,
-                color: online ? null : scheme.onSurface.withValues(alpha: 0.55),
-              ),
-              const SizedBox(width: 6),
+              if (online) ...[
+                Container(
+                  width: 8,
+                  height: 8,
+                  margin: const EdgeInsets.only(right: 8),
+                  decoration: const BoxDecoration(
+                    color: ShellTheme.listening,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ] else ...[
+                Icon(
+                  Icons.smartphone_outlined,
+                  size: 16,
+                  color: scheme.onSurface.withValues(alpha: 0.55),
+                ),
+                const SizedBox(width: 6),
+              ],
               Expanded(
                 child: Text(
                   d.displayName,
@@ -617,14 +642,36 @@ class _DeviceCardState extends State<_DeviceCard> {
               ],
             ),
             const SizedBox(height: 8),
-            Tooltip(
-              message: d.debugControlSupported
-                  ? '打开远程 UI 调试控制面板'
-                  : '仅 Debug 构建的设备支持远程 UI 调试',
-              child: _actionButton(
-                label: 'UI 调试控制',
-                onPressed: d.debugControlSupported ? _openDebugPanel : null,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Tooltip(
+                    message: d.debugControlSupported
+                        ? '打开远程 UI 调试控制面板'
+                        : '仅 Debug 构建的设备支持远程 UI 调试',
+                    child: _actionButton(
+                      label: 'UI 调试控制',
+                      onPressed: d.debugControlSupported
+                          ? _openDebugPanel
+                          : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Tooltip(
+                    message: d.debugControlSupported
+                        ? '打开 App 内快捷调试页'
+                        : '仅 Debug 构建的设备支持快捷页跳转',
+                    child: _actionButton(
+                      label: 'App 快捷页',
+                      onPressed: d.debugControlSupported
+                          ? _openShortcutPanel
+                          : null,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ],
@@ -1292,7 +1339,6 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
   late Map<String, Object?> _state;
   bool _busy = false;
   String? _busyAction;
-  String? _busyPage;
   double? _busyDilation;
   String? _error;
 
@@ -1303,9 +1349,8 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
     _refreshState();
   }
 
-  bool _isBusyAction(String action, {String? page, double? dilation}) {
+  bool _isBusyAction(String action, {double? dilation}) {
     if (!_busy || _busyAction != action) return false;
-    if (page != null) return _busyPage == page;
     if (dilation != null) {
       return _busyDilation != null && (_busyDilation! - dilation).abs() < 0.01;
     }
@@ -1357,14 +1402,11 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
       _busy = true;
       _error = null;
       _busyAction = action;
-      if (action == 'open_debug_page') {
-        _busyPage = args['page']?.toString();
-      } else if (action == 'set_time_dilation') {
+      if (action == 'set_time_dilation') {
         _busyDilation = args['value'] is num
             ? (args['value'] as num).toDouble()
             : null;
       } else {
-        _busyPage = null;
         _busyDilation = null;
       }
     });
@@ -1379,7 +1421,6 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
         _state = next;
         _busy = false;
         _busyAction = null;
-        _busyPage = null;
         _busyDilation = null;
       });
     } catch (error) {
@@ -1389,7 +1430,6 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
         _error = tip;
         _busy = false;
         _busyAction = null;
-        _busyPage = null;
         _busyDilation = null;
       });
       widget.onNotify(tip);
@@ -1509,19 +1549,6 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
                     ),
                 ],
               ),
-              const SizedBox(height: 14),
-              _sectionTitle('打开 App 调试页'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _pageBtn('调试配置', 'config'),
-                  _pageBtn('日志助手', 'log'),
-                  _pageBtn('本地存储', 'preferences'),
-                  _pageBtn('BaseWidget', 'base_widget'),
-                ],
-              ),
             ],
           ),
         ),
@@ -1630,24 +1657,159 @@ class _DeviceDebugDialogState extends State<_DeviceDebugDialog> {
       ),
     );
   }
+}
 
-  Widget _pageBtn(String label, String pageKey) {
-    final loading = _isBusyAction('open_debug_page', page: pageKey);
-    return FilledButton.tonal(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 32),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+/// App 内快捷调试页入口：单独弹窗承载页面跳转。
+class _DeviceShortcutDialog extends StatefulWidget {
+  const _DeviceShortcutDialog({
+    required this.server,
+    required this.device,
+    required this.onNotify,
+  });
+
+  final RelayServer server;
+  final ConnectedDevice device;
+  final void Function(String message) onNotify;
+
+  @override
+  State<_DeviceShortcutDialog> createState() => _DeviceShortcutDialogState();
+}
+
+class _DeviceShortcutDialogState extends State<_DeviceShortcutDialog> {
+  static const _pages = <({String label, String key, String hint})>[
+    (label: '调试配置', key: 'config', hint: '打开调试配置页'),
+    (label: '日志助手', key: 'log', hint: '打开日志助手页'),
+    (label: '本地存储', key: 'preferences', hint: '打开本地存储页'),
+    (label: 'BaseWidget', key: 'base_widget', hint: '打开 BaseWidget 示例页'),
+  ];
+
+  bool _busy = false;
+  String? _busyPage;
+  String? _error;
+
+  Future<void> _openPage(String pageKey) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _busyPage = pageKey;
+      _error = null;
+    });
+    try {
+      await widget.server.sendDebugCommand(
+        widget.device.connectionId,
+        'open_debug_page',
+        args: {'page': pageKey},
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _busyPage = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final tip = _commandErrorText('打开页面失败', error);
+      setState(() {
+        _error = tip;
+        _busy = false;
+        _busyPage = null;
+      });
+      widget.onNotify(tip);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text(
+        'App 快捷页 · ${widget.device.displayName}',
+        style: const TextStyle(fontSize: 15),
       ),
-      onPressed: _busy
-          ? null
-          : () => _send('open_debug_page', args: {'page': pageKey}),
-      child: loading
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Text(label, style: const TextStyle(fontSize: 12.5)),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '点击后在手机端打开对应调试页面。仅 Debug 构建可用。',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            if (_error != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.error.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _error!,
+                  style: TextStyle(fontSize: 12, color: scheme.error),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            for (final page in _pages) ...[
+              FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 40),
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                onPressed: _busy ? null : () => _openPage(page.key),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            page.label,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            page.hint,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: scheme.onSurface.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_busyPage == page.key)
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Icon(
+                        Icons.open_in_new_rounded,
+                        size: 16,
+                        color: scheme.onSurface.withValues(alpha: 0.55),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }
