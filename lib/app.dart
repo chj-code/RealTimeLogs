@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'home/relay_home_page.dart';
 import 'ui/shell_theme.dart';
+import 'webview/app_web_view_environment.dart';
+import 'webview/web_view_runtime_gate.dart';
 
 class ClampScrollBehavior extends MaterialScrollBehavior {
   const ClampScrollBehavior();
@@ -69,9 +71,16 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
       themeMode: _mode,
       themeAnimationDuration: const Duration(milliseconds: 180),
       scrollBehavior: const ClampScrollBehavior(),
-      home: RelayHomePage(
-        light: _mode == ThemeMode.light,
-        onThemeChanged: _setLight,
+      home: WebViewRuntimeGate(
+        initialError: AppWebViewEnvironment.initializationError,
+        retry: () async {
+          await AppWebViewEnvironment.ensureInitialized();
+          return AppWebViewEnvironment.initializationError;
+        },
+        builder: (_) => RelayHomePage(
+          light: _mode == ThemeMode.light,
+          onThemeChanged: _setLight,
+        ),
       ),
     );
   }

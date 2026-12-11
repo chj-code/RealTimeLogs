@@ -40,3 +40,41 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  WebView2Key = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WebView2Url = 'https://developer.microsoft.com/microsoft-edge/webview2/#download-section';
+
+function HasWebView2Version(RootKey: Integer): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(RootKey, WebView2Key, 'pv', Version);
+  if Result then
+    Result := (Trim(Version) <> '') and (Version <> '0.0.0.0');
+end;
+
+function HasWebView2: Boolean;
+begin
+  { Microsoft documents HKLM's 32-bit view and the per-user key. }
+  Result := HasWebView2Version(HKLM32) or HasWebView2Version(HKCU);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ErrorCode: Integer;
+begin
+  Result := '';
+  if HasWebView2 then Exit;
+  Result := 'Microsoft Edge WebView2 Runtime is required. Install the Evergreen Runtime, then click Retry. For offline computers, use the Evergreen Standalone Installer.';
+  { Silent installations must report the missing prerequisite, never open a browser. }
+  if WizardSilent then Exit;
+  if MsgBox(Result + #13#10 + #13#10 + 'Open the official Microsoft download page?',
+      mbConfirmation, MB_YESNO) = IDYES then
+  begin
+    if not ShellExec('open', WebView2Url, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
+      MsgBox('Could not open the browser. Download WebView2 from:' + #13#10 + WebView2Url,
+          mbError, MB_OK);
+  end;
+end;

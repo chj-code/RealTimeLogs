@@ -73,9 +73,20 @@ class TranslationProject {
     return Map<String, dynamic>.from(jsonDecode(text) as Map);
   }
 
+  Future<void> _requireJsonSource() async {
+    final marker = file('localization/dart_source.json');
+    if (await marker.exists()) {
+      final data = jsonDecode(await marker.readAsString()) as Map;
+      if (data['mode'] == 'dart') {
+        throw StateError('此项目已改为 Dart 翻译源，请切换顶部「翻译维护」。旧 JSON 仅为历史快照，已禁止编辑和同步。');
+      }
+    }
+  }
+
   Future<TranslationSnapshot> load() => TranslationTransaction.run(root, _load);
 
   Future<TranslationSnapshot> _load() async {
+    await _requireJsonSource();
     final dir = Directory('$root/localization');
     if (!await dir.exists()) throw StateError('所选目录没有 localization');
     _baseline = {};
@@ -271,6 +282,7 @@ class TranslationProject {
       TranslationTransaction.run(root, () => _save(snapshot));
 
   Future<void> _save(TranslationSnapshot snapshot) async {
+    await _requireJsonSource();
     validate(snapshot);
     // 外部修改不静默覆盖；用户刷新后再进行明确合并。
     for (final entry in _baseline.entries) {
@@ -344,35 +356,30 @@ class TranslationProject {
         if (await entity.length() > 2 * 1024 * 1024) continue;
         final source = await entity.readAsString();
         final lines = const LineSplitter().convert(source);
-        final accessorLines = <int>{};
+        final lineStarts = _lineStartOffsets(source, lines);
+        // line -> first match offset on that line
+        final hits = <int, int>{};
         var offset = 0, line = 0;
         for (final match in accessor.allMatches(source)) {
           while (offset < match.start) {
             if (source.codeUnitAt(offset) == 10) line++;
             offset++;
           }
-          accessorLines.add(line);
+          hits.putIfAbsent(line, () => match.start);
         }
         for (var i = 0; i < lines.length; i++) {
-          if (accessorLines.contains(i) ||
-              lines[i].contains("'$key'") ||
-              lines[i].contains('"$key"') ||
-              (legacy != null &&
-                  legacy.isNotEmpty &&
-                  (lines[i].contains("'$legacy'") ||
-                      lines[i].contains('"$legacy"')))) {
-            result.add({
-              'file': entity.path.substring(root.length + 1),
-              'line': i + 1,
-              'code': lines
-                  .sublist(
-                    i > 1 ? i - 2 : 0,
-                    i + 3 < lines.length ? i + 3 : lines.length,
-                  )
-                  .join('\n'),
-            });
-            if (result.length >= 200) return result;
-          }
+          if (hits.containsKey(i)) continue;
+          final index = _quotedKeyIndex(lines[i], key, legacy);
+          if (index != null) hits[i] = lineStarts[i] + index;
+        }
+        final ordered = hits.keys.toList()..sort();
+        for (final i in ordered) {
+          result.add({
+            'file': entity.path.substring(root.length + 1),
+            'line': i + 1,
+            'code': _referenceSnippet(source, lines, i, hits[i]!),
+          });
+          if (result.length >= 200) return result;
         }
       }
     }
@@ -505,6 +512,7 @@ class TranslationProject {
         command.first,
         arguments,
         workingDirectory: root,
+        environment: TranslationPython.environment,
       );
     } on ProcessException catch (e) {
       throw StateError('$context\n无法启动 Python：$e');
@@ -536,4 +544,246 @@ class TranslationProject {
     if (code != 0) throw StateError('$context\n退出码：$code\n$output');
     return output;
   }
+}
+
+const _snippetMaxChars = 8000;
+const _snippetMaxLines = 120;
+const _snippetFallbackRadius = 12;
+
+List<int> _lineStartOffsets(String source, List<String> lines) {
+  final starts = List<int>.filled(lines.length, 0);
+  var offset = 0;
+  for (var i = 0; i < lines.length; i++) {
+    starts[i] = offset;
+    offset += lines[i].length;
+    if (offset < source.length && source.codeUnitAt(offset) == 10) offset++;
+  }
+  return starts;
+}
+
+int? _quotedKeyIndex(String line, String key, String? legacy) {
+  for (final needle in [
+    "'$key'",
+    '"$key"',
+    if (legacy != null && legacy.isNotEmpty) ...["'$legacy'", '"$legacy"'],
+  ]) {
+    final index = line.indexOf(needle);
+    if (index >= 0) return index;
+  }
+  return null;
+}
+
+String _referenceSnippet(
+  String source,
+  List<String> lines,
+  int lineIndex,
+  int matchStart,
+) {
+  final code = _codeMask(source);
+  final call = _enclosingConstructorCall(source, code, matchStart);
+  if (call != null && call.trim().isNotEmpty) return _clipSnippet(call);
+  final block = _enclosingBraceBlock(source, code, matchStart);
+  if (block != null && block.trim().isNotEmpty) return _clipSnippet(block);
+  final start = lineIndex > _snippetFallbackRadius
+      ? lineIndex - _snippetFallbackRadius
+      : 0;
+  final end = lineIndex + _snippetFallbackRadius + 1 < lines.length
+      ? lineIndex + _snippetFallbackRadius + 1
+      : lines.length;
+  return lines.sublist(start, end).join('\n');
+}
+
+String _clipSnippet(String text) {
+  var out = text;
+  final parts = const LineSplitter().convert(out);
+  if (parts.length > _snippetMaxLines) {
+    out = '${parts.take(_snippetMaxLines).join('\n')}\n…';
+  }
+  if (out.length > _snippetMaxChars) {
+    out = '${out.substring(0, _snippetMaxChars)}\n…';
+  }
+  return out;
+}
+
+String? _enclosingConstructorCall(
+  String source,
+  List<bool> code,
+  int matchStart,
+) {
+  for (var i = matchStart; i >= 0; i--) {
+    if (!code[i] || source.codeUnitAt(i) != 0x28) continue; // (
+    final close = _matchingDelimiter(source, code, i, 0x28, 0x29);
+    if (close == null || close < matchStart) continue;
+    final start = _widgetCallStart(source, code, i);
+    if (start == null) continue;
+    return source.substring(start, close + 1);
+  }
+  return null;
+}
+
+String? _enclosingBraceBlock(String source, List<bool> code, int matchStart) {
+  for (var i = matchStart; i >= 0; i--) {
+    if (!code[i] || source.codeUnitAt(i) != 0x7B) continue; // {
+    final close = _matchingDelimiter(source, code, i, 0x7B, 0x7D);
+    if (close == null || close < matchStart) continue;
+    return source.substring(i, close + 1);
+  }
+  return null;
+}
+
+int? _matchingDelimiter(
+  String source,
+  List<bool> code,
+  int open,
+  int openUnit,
+  int closeUnit,
+) {
+  var depth = 0;
+  for (var i = open; i < source.length; i++) {
+    if (!code[i]) continue;
+    final unit = source.codeUnitAt(i);
+    if (unit == openUnit) {
+      depth++;
+    } else if (unit == closeUnit) {
+      depth--;
+      if (depth == 0) return i;
+    }
+  }
+  return null;
+}
+
+int? _widgetCallStart(String source, List<bool> code, int openParen) {
+  var i = openParen - 1;
+  while (i >= 0 && _isSpaceUnit(source.codeUnitAt(i))) i--;
+  if (i >= 0 && source.codeUnitAt(i) == 0x3E) {
+    // >
+    final afterGenerics = _skipTypeArgsBackward(source, code, i);
+    if (afterGenerics == null) return null;
+    i = afterGenerics;
+    while (i >= 0 && _isSpaceUnit(source.codeUnitAt(i))) i--;
+  }
+  if (i < 0 || !_isIdentUnit(source.codeUnitAt(i))) return null;
+  final nameEnd = i;
+  while (i >= 0 && _isIdentUnit(source.codeUnitAt(i))) i--;
+  final name = source.substring(i + 1, nameEnd + 1);
+  if (!RegExp(r'^[A-Z][A-Za-z0-9_]*$').hasMatch(name)) return null;
+  var start = i + 1;
+  var j = i;
+  while (j >= 0 && _isSpaceUnit(source.codeUnitAt(j))) j--;
+  for (final keyword in ['const', 'new']) {
+    final from = j - keyword.length + 1;
+    if (from < 0) continue;
+    if (source.substring(from, j + 1) != keyword) continue;
+    if (from > 0 && _isIdentUnit(source.codeUnitAt(from - 1))) continue;
+    start = from;
+    break;
+  }
+  return start;
+}
+
+int? _skipTypeArgsBackward(String source, List<bool> code, int closeAngle) {
+  var depth = 0;
+  for (var i = closeAngle; i >= 0; i--) {
+    if (!code[i]) continue;
+    final unit = source.codeUnitAt(i);
+    if (unit == 0x3E) {
+      depth++;
+    } else if (unit == 0x3C) {
+      depth--;
+      if (depth == 0) return i - 1;
+    }
+  }
+  return null;
+}
+
+bool _isSpaceUnit(int unit) =>
+    unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D;
+
+bool _isIdentUnit(int unit) =>
+    (unit >= 0x41 && unit <= 0x5A) ||
+    (unit >= 0x61 && unit <= 0x7A) ||
+    (unit >= 0x30 && unit <= 0x39) ||
+    unit == 0x5F;
+
+/// Marks positions that are real code (not comments/strings).
+List<bool> _codeMask(String source) {
+  final mask = List<bool>.filled(source.length, true);
+  var i = 0;
+  while (i < source.length) {
+    final unit = source.codeUnitAt(i);
+    if (unit == 0x2F && i + 1 < source.length) {
+      final next = source.codeUnitAt(i + 1);
+      if (next == 0x2F) {
+        while (i < source.length && source.codeUnitAt(i) != 0x0A) {
+          mask[i++] = false;
+        }
+        continue;
+      }
+      if (next == 0x2A) {
+        mask[i] = false;
+        mask[i + 1] = false;
+        i += 2;
+        while (i < source.length) {
+          mask[i] = false;
+          if (source.codeUnitAt(i) == 0x2A &&
+              i + 1 < source.length &&
+              source.codeUnitAt(i + 1) == 0x2F) {
+            mask[i + 1] = false;
+            i += 2;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+    }
+    final raw = unit == 0x72 &&
+        i + 1 < source.length &&
+        (source.codeUnitAt(i + 1) == 0x27 || source.codeUnitAt(i + 1) == 0x22);
+    final quoteStart = raw ? i + 1 : i;
+    if ((!raw && (unit == 0x27 || unit == 0x22)) || raw) {
+      final quote = source.codeUnitAt(quoteStart);
+      final triple = quoteStart + 2 < source.length &&
+          source.codeUnitAt(quoteStart + 1) == quote &&
+          source.codeUnitAt(quoteStart + 2) == quote;
+      if (raw) mask[i] = false;
+      final endQuote = triple ? quoteStart + 3 : quoteStart + 1;
+      for (var k = i; k < endQuote && k < source.length; k++) {
+        mask[k] = false;
+      }
+      i = endQuote;
+      if (triple) {
+        while (i < source.length) {
+          mask[i] = false;
+          if (i + 2 < source.length &&
+              source.codeUnitAt(i) == quote &&
+              source.codeUnitAt(i + 1) == quote &&
+              source.codeUnitAt(i + 2) == quote) {
+            mask[i + 1] = false;
+            mask[i + 2] = false;
+            i += 3;
+            break;
+          }
+          i++;
+        }
+      } else {
+        while (i < source.length) {
+          mask[i] = false;
+          if (!raw && source.codeUnitAt(i) == 0x5C) {
+            if (i + 1 < source.length) mask[i + 1] = false;
+            i += 2;
+            continue;
+          }
+          if (source.codeUnitAt(i) == quote) {
+            i++;
+            break;
+          }
+          i++;
+        }
+      }
+      continue;
+    }
+    i++;
+  }
+  return mask;
 }

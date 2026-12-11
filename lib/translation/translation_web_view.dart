@@ -6,13 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../webview/app_web_view_environment.dart';
+
 /// 与日志分析器使用同一 WebView 插件及结构化桥接；不向网页开放任意文件或命令。
 class TranslationWebView extends StatefulWidget {
   const TranslationWebView({
     super.key,
     required this.state,
     required this.onAction,
+    this.assetPath = 'assets/translation/index.html',
   });
+  final String assetPath;
   final Map<String, dynamic> state;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) onAction;
   @override
@@ -23,15 +27,26 @@ class _TranslationWebViewState extends State<TranslationWebView> {
   InAppWebViewController? web;
   String? html, error;
   bool ready = false;
+  Object? _publishedRevision;
+  Offset? _wheelPos;
+  Offset _wheelDelta = Offset.zero;
+  Timer? _wheelTimer;
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  @override
+  void dispose() {
+    _wheelTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
-      final text = await rootBundle.loadString('assets/translation/index.html');
+      final text = await rootBundle.loadString(widget.assetPath);
       if (mounted) setState(() => html = text);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -41,11 +56,17 @@ class _TranslationWebViewState extends State<TranslationWebView> {
   @override
   void didUpdateWidget(covariant TranslationWebView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    unawaited(_publish());
+    // 仅 revision 变化时推送，避免父级无关 rebuild 把整份状态再塞进 WebView。
+    if (widget.state['revision'] != oldWidget.state['revision']) {
+      unawaited(_publish());
+    }
   }
 
   Future<void> _publish() async {
     if (!ready || web == null) return;
+    final revision = widget.state['revision'];
+    if (revision != null && revision == _publishedRevision) return;
+    _publishedRevision = revision;
     try {
       await web!.evaluateJavascript(
         source:
@@ -54,6 +75,30 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     } catch (e) {
       if (mounted) setState(() => error = '更新翻译页面失败：$e');
     }
+  }
+
+  void _queueWheel(Offset pos, Offset delta) {
+    _wheelPos = pos;
+    _wheelDelta += delta;
+    _wheelTimer ??= Timer(const Duration(milliseconds: 16), _flushWheel);
+  }
+
+  void _flushWheel() {
+    _wheelTimer = null;
+    final controller = web;
+    final pos = _wheelPos;
+    final delta = _wheelDelta;
+    _wheelDelta = Offset.zero;
+    if (!ready || controller == null || pos == null) return;
+    if (delta.dx == 0 && delta.dy == 0) return;
+    unawaited(
+      controller
+          .evaluateJavascript(
+            source:
+                'window.__facWheel&&window.__facWheel(${pos.dx},${pos.dy},${delta.dx},${delta.dy})',
+          )
+          .catchError((Object _) => null),
+    );
   }
 
   Future<void> edit(String action) async {
@@ -78,6 +123,7 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     if (error != null) return Center(child: Text(error!));
     if (html == null) return const Center(child: CircularProgressIndicator());
     Widget view = InAppWebView(
+      webViewEnvironment: AppWebViewEnvironment.instance,
       initialData: InAppWebViewInitialData(data: html!),
       initialSettings: InAppWebViewSettings(
         isInspectable: kDebugMode,
@@ -85,6 +131,7 @@ class _TranslationWebViewState extends State<TranslationWebView> {
         disallowOverScroll: true,
         alwaysBounceVertical: false,
         alwaysBounceHorizontal: false,
+        cacheEnabled: false,
         useShouldOverrideUrlLoading: true,
       ),
       shouldOverrideUrlLoading: (_, action) async =>
@@ -111,6 +158,7 @@ class _TranslationWebViewState extends State<TranslationWebView> {
       },
       onLoadStop: (_, _) async {
         ready = true;
+        _publishedRevision = null;
         await _publish();
       },
       onReceivedError: (_, request, failure) {
@@ -142,14 +190,7 @@ class _TranslationWebViewState extends State<TranslationWebView> {
         child: Listener(
           onPointerSignal: (event) {
             if (event is PointerScrollEvent && ready) {
-              unawaited(
-                web
-                    ?.evaluateJavascript(
-                      source:
-                          'window.__facWheel(${event.localPosition.dx},${event.localPosition.dy},${event.scrollDelta.dx},${event.scrollDelta.dy})',
-                    )
-                    .catchError((Object _) => null),
-              );
+              _queueWheel(event.localPosition, event.scrollDelta);
             }
           },
           child: view,

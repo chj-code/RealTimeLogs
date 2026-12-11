@@ -23,8 +23,11 @@ import '../relay/relay_server.dart';
 import '../translation/translation_collaboration.dart';
 import '../translation/translation_collaborator_window.dart';
 import '../translation/translation_page.dart';
+import '../translation_maintenance/translation_maintenance_page.dart';
+import '../packaging/packaging_page.dart';
 import '../ui/device_panel.dart';
 import '../ui/shell_theme.dart';
+import '../webview/app_web_view_environment.dart';
 
 class RelayHomePage extends StatefulWidget {
   const RelayHomePage({
@@ -124,7 +127,11 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   Future<void>? _serverReady;
   final _translation = TranslationCollaboration();
+  /// 暂时隐藏顶部「翻译协作」入口；改回 true 即可恢复。
+  static const _translationNavVisible = false;
   bool _showTranslation = false;
+  bool _showMaintenance = false;
+  bool _showPackaging = false;
   bool _showCollaboratorTest = false;
   int _translationTitleTaps = 0;
   DateTime? _lastTranslationTitleTap;
@@ -133,6 +140,8 @@ class _RelayHomePageState extends State<RelayHomePage>
     final now = DateTime.now();
     setState(() {
       _showTranslation = true;
+      _showMaintenance = false;
+      _showPackaging = false;
       if (_showCollaboratorTest || TranslationCollaboratorWindow.enabled) {
         return;
       }
@@ -149,6 +158,8 @@ class _RelayHomePageState extends State<RelayHomePage>
   void _openLogs() {
     setState(() {
       _showTranslation = false;
+      _showMaintenance = false;
+      _showPackaging = false;
       _translationTitleTaps = 0;
       _lastTranslationTitleTap = null;
     });
@@ -227,7 +238,13 @@ class _RelayHomePageState extends State<RelayHomePage>
             ),
           ) ??
           false;
-      if (accepted && mounted) setState(() => _showTranslation = true);
+      if (accepted && mounted) {
+        setState(() {
+          _showPackaging = false;
+          _showMaintenance = false;
+          _showTranslation = true;
+        });
+      }
       return accepted;
     };
     if (!TranslationCollaboratorWindow.enabled) _refreshAddresses();
@@ -388,6 +405,8 @@ class _RelayHomePageState extends State<RelayHomePage>
       disallowOverScroll: true,
       alwaysBounceVertical: false,
       alwaysBounceHorizontal: false,
+      // 本地分析器页面，关掉 HTTP 磁盘缓存，减轻低磁盘机器写盘。
+      cacheEnabled: false,
       // 页面还没提交时，WebView 底下露出 Flutter 的同色底，而不是系统白底。
       transparentBackground: true,
       underPageBackgroundColor: widget.light
@@ -986,7 +1005,13 @@ class _RelayHomePageState extends State<RelayHomePage>
                 child: TranslationCollaboratorWindow.enabled
                     ? TranslationPage(collaboration: _translation)
                     : IndexedStack(
-                        index: _showTranslation ? 1 : 0,
+                        index: _showPackaging
+                            ? 3
+                            : _showMaintenance
+                            ? 2
+                            : _showTranslation
+                            ? 1
+                            : 0,
                         children: [
                           Row(
                             children: [
@@ -1004,6 +1029,8 @@ class _RelayHomePageState extends State<RelayHomePage>
                             ],
                           ),
                           TranslationPage(collaboration: _translation),
+                          const TranslationMaintenancePage(),
+                          const PackagingPage(),
                         ],
                       ),
               ),
@@ -1067,23 +1094,45 @@ class _RelayHomePageState extends State<RelayHomePage>
           if (!TranslationCollaboratorWindow.enabled)
             _titleNavTab(
               label: '日志工作台',
-              selected: !_showTranslation,
+              selected:
+                  !_showTranslation && !_showMaintenance && !_showPackaging,
               onPressed: _openLogs,
             ),
-          if (!TranslationCollaboratorWindow.enabled && !_showTranslation)
-            TextButton(onPressed: _receivedLogs, child: const Text('已接收日志')),
-          ListenableBuilder(
-            listenable: _translation,
-            builder: (context, child) => Badge(
-              isLabelVisible: _translation.unreadSubmissions > 0,
-              child: _titleNavTab(
-                label: '翻译协作',
-                selected: _showTranslation,
-                onPressed: _openTranslation,
+          if (!TranslationCollaboratorWindow.enabled)
+            _titleNavTab(
+              label: '翻译维护',
+              selected: _showMaintenance,
+              onPressed: () => setState(() {
+                _showMaintenance = true;
+                _showPackaging = false;
+                _showTranslation = false;
+              }),
+            ),
+          if (!TranslationCollaboratorWindow.enabled)
+            _titleNavTab(
+              label: '打包上传',
+              selected: _showPackaging,
+              onPressed: () => setState(() {
+                _showPackaging = true;
+                _showMaintenance = false;
+                _showTranslation = false;
+              }),
+            ),
+          if (_translationNavVisible)
+            ListenableBuilder(
+              listenable: _translation,
+              builder: (context, child) => Badge(
+                isLabelVisible: _translation.unreadSubmissions > 0,
+                child: _titleNavTab(
+                  label: '翻译协作',
+                  selected: _showTranslation,
+                  onPressed: _openTranslation,
+                ),
               ),
             ),
-          ),
-          if (_showTranslation && !TranslationCollaboratorWindow.enabled)
+          if (_translationNavVisible &&
+              _showTranslation &&
+              !TranslationCollaboratorWindow.enabled)
             Tooltip(
               message: '翻译协作与日志共用监听端口；点击配置。关闭监听后无法接收新邀请。',
               child: TextButton.icon(
@@ -1243,7 +1292,6 @@ class _RelayHomePageState extends State<RelayHomePage>
     final listening = _listening;
     final started = _started;
     final canImport = _viewerPort != null;
-    final typed = _port;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1337,7 +1385,6 @@ class _RelayHomePageState extends State<RelayHomePage>
                               FilteringTextInputFormatter.digitsOnly,
                               LengthLimitingTextInputFormatter(5),
                             ],
-                            onChanged: (_) => setState(() {}),
                             onSubmitted: (_) {
                               if (!listening) _start();
                             },
@@ -1375,13 +1422,22 @@ class _RelayHomePageState extends State<RelayHomePage>
                       ),
                     ],
                   ),
-                  if (typed == null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '端口需在 1024–65535 之间',
-                      style: TextStyle(color: scheme.error, fontSize: 11.5),
-                    ),
-                  ],
+                  ListenableBuilder(
+                    listenable: _portController,
+                    builder: (context, _) {
+                      if (_port != null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          '端口需在 1024–65535 之间',
+                          style: TextStyle(
+                            color: scheme.error,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
                     Container(
@@ -1442,6 +1498,12 @@ class _RelayHomePageState extends State<RelayHomePage>
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
+                onPressed: canImport ? _receivedLogs : null,
+                icon: const Icon(Icons.inbox_outlined, size: 18),
+                label: const Text('已接收日志'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
                 onPressed: canImport ? _showLocalApiHelp : null,
                 icon: const Icon(Icons.hub_outlined, size: 18),
                 label: const Text('本机 AI 接口'),
@@ -1454,7 +1516,7 @@ class _RelayHomePageState extends State<RelayHomePage>
               ),
               const SizedBox(height: 6),
               Text(
-                '每份导入单独打开，不和实时日志混在一起。本机 AI 可通过 HTTP 读取实时缓存。设置中可查看本应用控制台日志。',
+                '导入与共享接收的日志各自单独打开，不和实时日志混在一起。本机 AI 可通过 HTTP 读取实时缓存。设置中可查看本应用控制台日志。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -1758,6 +1820,12 @@ class _RelayHomePageState extends State<RelayHomePage>
             tooltip: '导入日志文件',
             icon: Icons.file_open_outlined,
             onPressed: canImport ? _importFiles : null,
+          ),
+          const SizedBox(height: 8),
+          _iconBtn(
+            tooltip: '已接收日志',
+            icon: Icons.inbox_outlined,
+            onPressed: canImport ? _receivedLogs : null,
           ),
           const SizedBox(height: 8),
           _iconBtn(
@@ -2319,6 +2387,7 @@ class _RelayHomePageState extends State<RelayHomePage>
         child: _wrapWindowsWheel(
           InAppWebView(
             key: ValueKey(port),
+            webViewEnvironment: AppWebViewEnvironment.instance,
             initialUrlRequest: URLRequest(
               url: WebUri('http://127.0.0.1:$port/'),
             ),

@@ -1,0 +1,557 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import '../app_support_paths.dart';
+import '../translation/translation_directory_access.dart';
+import '../translation/translation_web_view.dart';
+import 'packaging_mcp_client.dart';
+
+class PackagingPage extends StatefulWidget {
+  const PackagingPage({super.key});
+  @override
+  State<PackagingPage> createState() => _PackagingPageState();
+}
+
+class _PackagingPageState extends State<PackagingPage> {
+  final _access = TranslationDirectoryAccess();
+  final _settings = AppSupportPaths.file('packaging.json');
+  PackagingMcpClient? _client;
+  String? _root, _error;
+  String _python = 'python3', _sdk = '', _log = '';
+  Map<String, dynamic> _status = {}, _job = {}, _draft = {};
+  Map<String, dynamic>? _confirmation, _pendingBuild;
+  Map<String, dynamic> _buildJob = {};
+  Map<String, dynamic> _savedUploads = {};
+  /// 预览结果仅内存缓存，按「包类型|环境|平台」区分；不写盘、重启即丢。
+  final Map<String, String> _previewLogs = {};
+  String _previewLog = '';
+  String? _diskJobId;
+  int _cursor = 0, _revision = 0;
+  bool _busy = true, _polling = false, _ready = false;
+  bool _persistJob = true;
+  /// 正在看真实构建日志；切换配置后改回对应环境的预览（无则空）。
+  bool _showBuildLog = false;
+  Timer? _timer;
+  Future<void> _saveQueue = Future.value();
+  bool get _running =>
+      ['running', 'cancelling'].contains(_job['state']) &&
+      _job['managed_here'] != false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restore());
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
+  }
+
+  Future<void> _restore() async {
+    try {
+      if (!await _settings.exists()) return;
+      final saved = jsonDecode(await _settings.readAsString()) as Map;
+      _python = saved['python'] as String? ?? 'python3';
+      _sdk = saved['sdk'] as String? ?? '';
+      _draft = Map<String, dynamic>.from(saved['draft'] as Map? ?? {});
+      _savedUploads = Map<String, dynamic>.from(
+        saved['savedUploads'] as Map? ?? {},
+      );
+      final root = saved['root'] as String?;
+      if (root != null) {
+        await _connect(await _access.restore(root));
+        final jobId = saved['jobId'] as String?;
+        _buildJob = Map<String, dynamic>.from(
+          saved['buildContext'] as Map? ?? {},
+        );
+        _diskJobId = jobId;
+        // 预览不落盘，启动时不恢复预览内容。
+        _applyPreviewForDraft();
+        if (jobId != null) await _watch(jobId, preserveBuild: true);
+      }
+    } catch (error) {
+      _error = '恢复项目失败：$error';
+    } finally {
+      _busy = false;
+      _ready = true;
+      _publish();
+    }
+  }
+
+  Future<void> _save() {
+    final snapshot = jsonEncode({
+      'root': _root,
+      'python': _python,
+      'sdk': _sdk,
+      'draft': _draft,
+      // 只持久化真实构建任务，永不写入预览 dry_run。
+      'jobId': _diskJobId,
+      'buildContext': _buildJob,
+      'savedUploads': _savedUploads,
+    });
+    _saveQueue = _saveQueue.catchError((Object _) {}).then((_) async {
+      await _settings.parent.create(recursive: true);
+      final temporary = File('${_settings.path}.tmp');
+      await temporary.writeAsString(snapshot, flush: true);
+      // Local settings only; Windows cannot replace an existing destination by rename.
+      if (Platform.isWindows && await _settings.exists()) {
+        await _settings.delete();
+      }
+      await temporary.rename(_settings.path);
+    });
+    return _saveQueue;
+  }
+
+  void _publish() {
+    if (mounted) setState(() => _revision++);
+  }
+
+  String _pollSignature() => [
+    _job['job_id'],
+    _job['state'],
+    _job['has_more'],
+    _job['progress'],
+    _cursor,
+    _log.length,
+    _error,
+    _busy,
+    _receipts.length,
+    _previewLog.length,
+    _showBuildLog,
+  ].join('|');
+
+  Map<String, dynamic> _state() => {
+    'revision': _revision,
+    'ready': _ready,
+    'root': _root,
+    'status': _status,
+    'job': _job,
+    'buildJob': _buildJob,
+    'receipts': _receipts,
+    'log': _displayLog,
+    'previewLog': _previewLog,
+    'showBuildLog': _showBuildLog,
+    'busy': _busy,
+    'running': _running,
+    'error': _error,
+    'confirmation': _confirmation,
+    'draft': _draft,
+    'python': _python,
+    'sdk': _sdk,
+    'windows': Platform.isWindows,
+    'mac': Platform.isMacOS,
+    'dark': Theme.of(context).brightness == Brightness.dark,
+  };
+
+  String get _displayLog {
+    if (_running ||
+        _job['state'] == 'querying' ||
+        _job['state'] == 'cancelling') {
+      return _log;
+    }
+    if (_showBuildLog) return _log;
+    return _previewLog;
+  }
+
+  String _previewCacheKey(Map<String, dynamic> args) {
+    final channel = args['debug'] == true
+        ? 'debug'
+        : args['beta'] == true
+        ? 'beta'
+        : args['internal'] == true
+        ? 'env'
+        : 'release';
+    final environment = (args['environment'] as String?)?.trim();
+    return [
+      channel,
+      (environment == null || environment.isEmpty) ? 'prod' : environment,
+      args['artifact'] ?? 'all',
+    ].join('|');
+  }
+
+  String _previewCacheKeyFromDraft(Map<String, dynamic> draft) {
+    return [
+      draft['channel'] ?? 'env',
+      draft['environment'] ?? 'prod',
+      draft['artifact'] ?? 'all',
+    ].join('|');
+  }
+
+  void _applyPreviewForDraft([Map<String, dynamic>? draft]) {
+    final source = draft ?? _draft;
+    final key = _previewCacheKeyFromDraft(source);
+    _previewLog = _previewLogs[key] ?? '';
+    _showBuildLog = false;
+  }
+
+  Future<void> _runPreview(Map<String, dynamic> args) async {
+    final client = _client;
+    if (client == null) throw StateError('请先选择并连接项目');
+    final key = _previewCacheKey(args);
+    final result = await client.call('iot_build_start', args);
+    if (result['state'] == 'awaiting_confirmation') {
+      _confirmation = result;
+      _pendingBuild = args;
+      return;
+    }
+    _confirmation = null;
+    _pendingBuild = null;
+    _showBuildLog = false;
+    _previewLog = '正在生成预览…';
+    _publish();
+    var cursor = 0;
+    var log = '';
+    var state = result['state'] as String? ?? 'running';
+    final id = result['job_id'] as String;
+    var hasMore = true;
+    while (hasMore ||
+        state == 'running' ||
+        state == 'cancelling' ||
+        state == 'querying') {
+      final next = await client.call('iot_job_status', {
+        'job_id': id,
+        'cursor': cursor,
+      });
+      cursor = next['cursor'] as int? ?? cursor;
+      log += next['log'] as String? ?? '';
+      state = next['state'] as String? ?? state;
+      hasMore = next['has_more'] == true;
+      _previewLogs[key] = log;
+      _previewLog = log;
+      _publish();
+      if (!hasMore &&
+          state != 'running' &&
+          state != 'cancelling' &&
+          state != 'querying') {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    _previewLogs[key] = log;
+    _previewLog = log;
+  }
+
+  List<Map<String, dynamic>> get _receipts {
+    final byPath = <String, Map<String, dynamic>>{};
+    for (final source in [
+      _buildJob,
+      {'uploads': _savedUploads['$_root:${_buildJob['job_id']}'] ?? []},
+      if (_job['operation'] == 'upload' || _buildJob.isEmpty) _job,
+    ]) {
+      for (final receipt in source['uploads'] as List? ?? []) {
+        final row = Map<String, dynamic>.from(receipt as Map);
+        byPath[row['path'] as String? ?? '${byPath.length}'] = row;
+      }
+    }
+    return byPath.values.toList();
+  }
+
+  Future<void> _connect(String root) async {
+    await _client?.close();
+    _client = null;
+    final client = PackagingMcpClient();
+    try {
+      await client.connect(root, python: _python, sdk: _sdk);
+      final status = await client.call('iot_status');
+      if (!mounted) throw StateError('页面已关闭');
+      _client = client;
+      _root = root;
+      _status = status;
+      _job = {};
+      _buildJob = {};
+      _log = '';
+      _cursor = 0;
+      _diskJobId = null;
+      _previewLogs.clear();
+      _previewLog = '';
+      _showBuildLog = false;
+      _confirmation = null;
+      _pendingBuild = null;
+      await _save();
+    } catch (_) {
+      await client.close();
+      rethrow;
+    }
+  }
+
+  Future<void> _watch(
+    String id, {
+    bool preserveBuild = false,
+    bool persist = true,
+  }) async {
+    _persistJob = persist;
+    if (persist) {
+      _diskJobId = id;
+      _showBuildLog = true;
+    }
+    if (!preserveBuild) _buildJob = {};
+    _cursor = 0;
+    _log = '';
+    _job = {'job_id': id, 'state': 'querying'};
+    if (persist) {
+      _status['recent_jobs'] = <String>{
+        id,
+        ...List<String>.from(_status['recent_jobs'] as List? ?? []),
+      }.take(20).toList();
+    }
+    await _poll(force: true);
+    if (persist) await _save();
+  }
+
+  Future<void> _poll({bool force = false}) async {
+    if (_polling ||
+        _client == null ||
+        _job['job_id'] == null ||
+        (!force &&
+            !_running &&
+            _job['state'] != 'querying' &&
+            _job['has_more'] != true)) {
+      return;
+    }
+    _polling = true;
+    final id = _job['job_id'];
+    final before = _pollSignature();
+    try {
+      final next = await _client!.call('iot_job_status', {
+        'job_id': id,
+        'cursor': _cursor,
+      });
+      if (_job['job_id'] != id) return;
+      _cursor = next['cursor'] as int? ?? _cursor;
+      _log += next['log'] as String? ?? '';
+      if (_log.length > 240000) {
+        _log =
+            '[界面仅保留最近日志，完整日志见项目 build/iot-mcp]\n${_log.substring(_log.length - 220000)}';
+      }
+      final previousState = _job['state'];
+      _job = next;
+      if (next['operation'] == 'build' && _persistJob) {
+        _buildJob = Map<String, dynamic>.from(next)..remove('log');
+      } else if (next['operation'] == 'upload' && _buildJob.isNotEmpty) {
+        _buildJob['uploads'] = _receipts;
+        _savedUploads['$_root:${_buildJob['job_id']}'] = _receipts;
+      }
+      if (_persistJob) {
+        final recent = List<Map<String, dynamic>>.from(
+          (_status['recent_tasks'] as List? ?? []).map(
+            (row) => Map<String, dynamic>.from(row as Map),
+          ),
+        );
+        final old = recent.indexWhere((row) => row['job_id'] == id);
+        final row = {
+          if (old >= 0) ...recent[old],
+          for (final key in [
+            'job_id',
+            'operation',
+            'environment',
+            'debug',
+            'started_at',
+            'state',
+          ])
+            key: next[key],
+          if (next['platform_results'] is List)
+            'platforms': (next['platform_results'] as List)
+                .map((p) => p['platform'])
+                .toList(),
+        };
+        if (old >= 0) {
+          recent[old] = row;
+        } else {
+          recent.insert(0, row);
+        }
+        _status['recent_tasks'] = recent.take(20).toList();
+      }
+      _error = null;
+      if (_persistJob && previousState != next['state']) await _save();
+    } catch (error) {
+      if (_job['job_id'] != id) return;
+      if (_job['state'] == 'querying' || _client?.connected != true) {
+        _job = {..._job, 'state': 'unavailable', 'managed_here': false};
+      }
+      _error = '状态查询失败，结果待核对。可刷新状态或重新连接项目：$error';
+    } finally {
+      _polling = false;
+      if (force || before != _pollSignature()) _publish();
+    }
+  }
+
+  Future<Map<String, dynamic>> _action(Map<String, dynamic> request) async {
+    final action = request['action'];
+    if (action == 'dismissError') {
+      _error = null;
+      _publish();
+      return {};
+    }
+    if (action == 'saveDraft') {
+      final previous = _previewCacheKeyFromDraft(_draft);
+      _draft = Map<String, dynamic>.from(request['draft'] as Map? ?? {});
+      // 仅配置键变化时切换预览面板；改说明/邮箱不打断当前构建日志。
+      if (previous != _previewCacheKeyFromDraft(_draft)) {
+        _applyPreviewForDraft(_draft);
+      }
+      await _save();
+      _publish();
+      return {};
+    }
+    if (action == 'syncPreview') {
+      if (request['draft'] is Map) {
+        _draft = Map<String, dynamic>.from(request['draft'] as Map);
+      }
+      _applyPreviewForDraft(_draft);
+      _publish();
+      return {};
+    }
+    if (_busy) return {'error': '上一操作尚未完成'};
+    _busy = true;
+    _error = null;
+    _publish();
+    try {
+      if (action == 'pickExportOptions') {
+        final picked = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['plist'],
+        );
+        return {'path': picked.isEmpty ? null : picked.single.path};
+      } else if (action == 'choose' || action == 'connect') {
+        if (_running) throw StateError('任务运行中不能更换项目或工具配置');
+        _python = (request['python'] as String?)?.trim() ?? _python;
+        _sdk = (request['sdk'] as String?)?.trim() ?? _sdk;
+        final path = action == 'choose'
+            ? await _access.pick(initialPath: _root)
+            : _root;
+        if (path != null) {
+          final previousId = path == _root ? _job['job_id'] as String? : null;
+          final previousBuild = path == _root ? _buildJob : <String, dynamic>{};
+          await _connect(path);
+          _buildJob = previousBuild;
+          if (previousId != null) await _watch(previousId, preserveBuild: true);
+        }
+      } else {
+        final client = _client;
+        if (client == null) throw StateError('请先选择并连接项目');
+        if (action == 'refresh') {
+          _status = await client.call('iot_status');
+          await _poll(force: true);
+        } else if (action == 'build' || action == 'confirmBuild') {
+          if (_running) throw StateError('当前已有运行中的任务');
+          Map<String, dynamic> args;
+          if (action == 'confirmBuild') {
+            if (_pendingBuild == null || _confirmation == null) {
+              throw StateError('确认已失效，请重新开始');
+            }
+            args = {
+              ..._pendingBuild!,
+              'git_confirmation_token': _confirmation!['confirmation_token'],
+            };
+          } else {
+            args = Map<String, dynamic>.from(request['arguments'] as Map);
+            _pendingBuild = args;
+          }
+          final dryRun = args['dry_run'] == true;
+          if (dryRun) {
+            // 预览（含确认后）只进内存缓存，不写 packaging.json / 历史。
+            if (action == 'confirmBuild') {
+              _confirmation = null;
+              _pendingBuild = null;
+            }
+            await _runPreview(args);
+          } else {
+            final result = await client.call('iot_build_start', args);
+            if (result['state'] == 'awaiting_confirmation') {
+              _confirmation = result;
+            } else {
+              _confirmation = null;
+              _pendingBuild = null;
+              await _watch(result['job_id'] as String);
+            }
+          }
+        } else if (action == 'declineBuild') {
+          final wasPreview = _pendingBuild?['dry_run'] == true;
+          _confirmation = null;
+          _pendingBuild = null;
+          if (wasPreview) _applyPreviewForDraft();
+        } else if (action == 'cancel') {
+          if (_running) {
+            final result = await client.call('iot_job_cancel', {
+              'job_id': _job['job_id'],
+            });
+            _job = {..._job, ...result};
+          }
+        } else if (action == 'history') {
+          if (_running) throw StateError('请等当前任务结束再查看其它任务');
+          await _watch(request['jobId'] as String);
+        } else if (action == 'upload') {
+          if (_running) throw StateError('请等当前任务结束');
+          final args = <String, dynamic>{
+            'job_id': _buildJob['job_id'],
+            'artifact_index': request['index'],
+            'notes': request['notes'],
+          };
+          if ((request['email'] as String? ?? '').trim().isNotEmpty) {
+            args['email'] = request['email'];
+          }
+          final result = await client.call('iot_upload', args);
+          await _watch(result['job_id'] as String, preserveBuild: true);
+        } else if (action == 'openArtifact') {
+          final artifacts = _buildJob['artifacts'] as List? ?? [];
+          final index = request['index'] as int;
+          if (index < 0 || index >= artifacts.length) throw StateError('无效产物');
+          final path = artifacts[index]['path'] as String;
+          if (!await File(path).exists()) throw StateError('文件已被替换或删除');
+          final result = await Process.run(
+            Platform.isWindows ? 'explorer.exe' : 'open',
+            Platform.isWindows ? [File(path).parent.path] : ['-R', path],
+          );
+          if (result.exitCode != 0 && !Platform.isWindows) {
+            throw StateError('${result.stderr}');
+          }
+        } else if (action == 'openReceipt') {
+          final receipts = _receipts;
+          final index = request['index'] as int;
+          if (index < 0 || index >= receipts.length) throw StateError('无效上传结果');
+          final uri = Uri.tryParse(receipts[index]['page'] as String? ?? '');
+          if (uri == null ||
+              !{'http', 'https'}.contains(uri.scheme) ||
+              uri.host.isEmpty) {
+            throw StateError('没有有效安装页链接');
+          }
+          await Process.run(
+            Platform.isWindows ? 'rundll32.exe' : 'open',
+            Platform.isWindows
+                ? ['url.dll,FileProtocolHandler', uri.toString()]
+                : [uri.toString()],
+          );
+        } else if (action == 'copy') {
+          return {'error': '请直接选择并复制页面中的路径或链接'};
+        } else if (action == 'changes') {
+          final args = Map<String, dynamic>.from(
+            request['arguments'] as Map? ?? {},
+          );
+          return {'changes': await client.call('iot_changes', args)};
+        } else {
+          throw StateError('未知操作');
+        }
+      }
+      return {};
+    } catch (error) {
+      _error = '$error';
+      return {'error': '$error'};
+    } finally {
+      _busy = false;
+      _publish();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    unawaited(_client?.close() ?? Future<void>.value());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TranslationWebView(
+    assetPath: 'assets/packaging/index.html',
+    state: _state(),
+    onAction: _action,
+  );
+}

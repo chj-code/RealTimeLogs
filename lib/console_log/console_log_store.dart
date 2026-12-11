@@ -75,7 +75,8 @@ class ConsoleLogStore {
         return;
       }
       await file.parent.create(recursive: true);
-      await file.writeAsBytes(bytes, mode: FileMode.append, flush: true);
+      // 不在每行 flush：C 盘紧张时同步刷盘会拖慢整机（拖窗口时尤其明显）。
+      await file.writeAsBytes(bytes, mode: FileMode.append, flush: false);
       _currentBytes += bytes.length;
     });
   }

@@ -1,0 +1,936 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>打包上传</title><style>
+:root{
+  color-scheme:light;
+  --bg:#eef2f7;--panel:#fff;--panel2:#f6f8fb;--text:#1f2a3a;--muted:#6a778b;--line:#d7e0eb;--line-soft:#e6ecf4;
+  --blue:#2868df;--soft:#e8f0ff;--bad:#ba3939;--good:#238253;--warn:#a76009;
+  --debug:#5b4bd5;--internal:#2868df;--beta:#d9890f;--release:#c43a3a;
+  --channel:var(--internal);--channel-soft:#e8f0ff;
+  --left:340px;--shadow:0 8px 24px #1f2a3a14;
+}
+body.dark{
+  color-scheme:dark;
+  --bg:#121820;--panel:#1a2330;--panel2:#222c3b;--text:#e4ecf7;--muted:#9aabc0;--line:#334457;--line-soft:#2a3648;
+  --blue:#2868df;--soft:#1a2f55;--bad:#ff9292;--good:#75d3a3;--warn:#efb568;
+  --debug:#b4a6ff;--internal:#2868df;--beta:#efb568;--release:#ff8a8a;
+  --channel-soft:#1a2f55;--shadow:0 10px 28px #0008;
+}
+body[data-channel="debug"]{--channel:var(--debug);--channel-soft:color-mix(in srgb,var(--debug) 14%, var(--panel))}
+/* 内测用实心蓝，背景辅色也用不透明色，避免半透明发灰 */
+body[data-channel="env"]{--channel:#2868df;--channel-soft:#e8f0ff}
+body.dark[data-channel="env"]{--channel:#2868df;--channel-soft:#1a2f55}
+body[data-channel="beta"]{--channel:var(--beta);--channel-soft:color-mix(in srgb,var(--beta) 16%, var(--panel))}
+body[data-channel="release"]{--channel:var(--release);--channel-soft:color-mix(in srgb,var(--release) 14%, var(--panel))}
+*{box-sizing:border-box}
+html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{
+  font:13px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);
+  display:flex;flex-direction:column;
+  /* 锁死文档滚动，只允许左右面板内部滚动，避免整窗跟着滑 */
+  position:fixed;inset:0;
+}
+button,input,textarea,select{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--channel)}button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--channel);color:#fff;border-color:var(--channel)}
+.danger{color:var(--bad)}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.hidden{display:none!important}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.field{display:grid;gap:5px;margin:0}
+.field input,.field select,.field textarea{width:100%}
+.check{display:flex;align-items:center;gap:8px;margin:0}
+textarea{resize:vertical;min-height:96px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--channel);outline-offset:2px}
+
+.toolbar{
+  flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);
+}
+.toolbar h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.2px}
+.path{overflow-wrap:anywhere;flex:1;min-width:160px}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+  background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap;
+}
+.pill.channel{
+  color:var(--channel);background:var(--channel-soft);
+  border-color:color-mix(in srgb,var(--channel) 35%, var(--line));
+}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--channel)}
+
+#split{
+  flex:1;min-height:0;display:flex;
+  margin:12px 12px 86px;border:1px solid var(--line);border-radius:14px;
+  background:var(--panel);overflow:hidden;box-shadow:var(--shadow);
+}
+#configPane{
+  width:var(--left);flex:none;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px;
+  background:linear-gradient(180deg,var(--channel-soft),var(--panel) 28%);
+  border-right:1px solid transparent;
+}
+.divider{width:8px;flex:none;cursor:col-resize;background:linear-gradient(90deg,transparent,var(--line-soft));touch-action:none}
+.divider:hover,.divider.dragging{background:color-mix(in srgb,var(--channel) 20%, var(--panel2))}
+#mainPane{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 14px 18px;background:linear-gradient(180deg,var(--panel),var(--panel2))}
+
+.block{margin-bottom:14px}
+.block:last-child{margin-bottom:0}
+.block-head{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.block-head h2,.block-head h3{margin:0;font-size:13px;font-weight:700}
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;
+  margin-bottom:12px;
+}
+.card:last-child{margin-bottom:0}
+.card.accent{border-color:color-mix(in srgb,var(--channel) 40%, var(--line));box-shadow:inset 3px 0 0 var(--channel)}
+.card h3{margin:0 0 10px;font-size:13px}
+.card-head{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:0 0 12px;padding:0 0 10px;
+  border-bottom:1px solid var(--line-soft);
+}
+.card-head h3{
+  margin:0;flex:1;min-width:0;
+  font-size:15px;font-weight:800;letter-spacing:.2px;line-height:1.25;
+}
+.card-head .head-mark{
+  flex:none;width:4px;height:16px;border-radius:999px;background:var(--channel);
+}
+.card-head .head-kicker{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  font-size:11px;font-weight:700;letter-spacing:.3px;
+  color:var(--channel);background:var(--channel-soft);
+  border:1px solid color-mix(in srgb,var(--channel) 28%, var(--line));
+}
+.card.notes-card .card-head .head-mark{background:var(--good)}
+.card.notes-card .card-head .head-kicker{
+  color:var(--good);
+  background:color-mix(in srgb,var(--good) 12%, var(--panel));
+  border-color:color-mix(in srgb,var(--good) 30%, var(--line));
+}
+.card.notes-card{border-color:color-mix(in srgb,var(--good) 28%, var(--line))}
+.notes-mode{
+  display:inline-flex;gap:2px;padding:2px;border-radius:999px;
+  background:var(--panel2);border:1px solid var(--line-soft);flex:none;
+}
+.notes-mode button{
+  border:0;border-radius:999px;padding:4px 12px;background:transparent;box-shadow:none;
+  font-size:12px;font-weight:700;color:var(--muted);
+}
+.notes-mode button[aria-pressed="true"]{
+  background:var(--good);color:#fff;
+}
+.notes-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.notes-split .field textarea{min-height:120px}
+.changes-wrap{display:inline-flex;align-items:center;gap:6px;flex:none}
+.changes-wrap select{width:auto;padding:4px 8px;font-size:12px}
+@media(max-width:700px){.notes-split{grid-template-columns:1fr}}
+.stack{display:grid;gap:10px}
+.seg{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  padding:6px;border-radius:12px;background:var(--panel2);border:1px solid var(--line-soft);
+}
+.seg button{
+  border:1px solid transparent;background:var(--panel);padding:11px 8px;border-radius:10px;
+  font-weight:700;color:var(--muted);box-shadow:none;
+}
+.seg button:hover{color:var(--text);border-color:var(--line)}
+.seg button[aria-pressed="true"],
+.seg button[aria-pressed="true"]:hover{
+  background:var(--channel);color:#fff;border-color:var(--channel);
+  box-shadow:0 4px 12px #1f2a3a24;
+}
+body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"],
+body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:hover{
+  background:#2868df;border-color:#2868df;color:#fff;
+}
+.seg button small{display:block;margin-top:3px;font-size:11px;font-weight:550;opacity:.78}
+.seg button[aria-pressed="true"] small{opacity:.92;color:#fff}
+.env-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.env-chip{
+  text-align:left;padding:10px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel2);color:var(--text);
+}
+.env-chip[aria-pressed="true"]{
+  border-color:var(--channel);background:var(--channel-soft);color:var(--channel);font-weight:750;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--channel) 45%, transparent);
+}
+.env-chip[aria-pressed="true"] span{color:inherit;opacity:.85}
+.env-chip strong{display:block;font-size:12px}
+.env-chip span{display:block;margin-top:2px;font-size:11px;color:var(--muted);font-weight:500}
+#environmentField.locked .env-chip{opacity:.45}
+#environmentField.locked .env-chip[aria-pressed="true"]{opacity:.9}
+.hint{margin:0;color:var(--muted);font-size:12px}
+.notice{padding:10px 12px;background:var(--soft);border:1px solid var(--line-soft);border-radius:10px;margin:0 0 12px;overflow-wrap:anywhere}
+.notice.error{background:color-mix(in srgb,var(--bad) 10%, var(--panel));border-color:color-mix(in srgb,var(--bad) 28%, var(--line));color:var(--bad)}
+.status{font-weight:700;font-size:16px}
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--channel);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#log{background:var(--bg);padding:12px;border-radius:8px;min-height:120px;max-height:36vh;overflow:auto;border:1px solid var(--line-soft)}
+#log:empty{min-height:72px}
+#log:empty:before{content:'点击「预览命令」查看当前环境的打包命令；未预览的环境不展示';color:var(--muted)}
+.artifact{border-top:1px solid var(--line-soft);padding:12px 0}
+.artifact:first-child{border-top:0;padding-top:0}
+.artifact p{overflow-wrap:anywhere;margin:4px 0}
+.artifact-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.artifact-head strong{flex:1}
+.tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid var(--line)}
+.tag.ok{color:var(--good);background:color-mix(in srgb,var(--good) 12%, var(--panel));border-color:color-mix(in srgb,var(--good) 30%, var(--line))}
+.tag.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 12%, var(--panel));border-color:color-mix(in srgb,var(--warn) 30%, var(--line))}
+.tag.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%, var(--panel));border-color:color-mix(in srgb,var(--bad) 28%, var(--line))}
+.tag.idle{color:var(--muted);background:var(--panel2)}
+.advanced,.tools{border-top:1px solid var(--line-soft);padding-top:10px;margin-top:4px}
+summary{cursor:pointer;font-weight:650;color:var(--muted)}
+.history-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line-soft)}
+.history-row:first-child{border-top:0}
+.history-row span{flex:1;overflow-wrap:anywhere}
+#historyList{max-height:min(420px,55vh);overflow:auto}
+.actions{
+  position:fixed;bottom:0;left:0;right:0;z-index:5;
+  display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;
+  padding:12px 20px;background:var(--panel);border-top:1px solid var(--line);
+}
+.actions .muted{margin-right:auto}
+.actions .check{font-weight:650;white-space:nowrap}
+dialog{width:min(780px,90vw);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);padding:20px}
+dialog::backdrop{background:#0007}
+.dialogHead{display:flex;align-items:center;gap:12px;position:sticky;top:-20px;background:var(--panel);padding:10px 0}
+.dialogHead h3{flex:1;margin:0}
+@media(max-width:900px){
+  #split{flex-direction:column;margin:12px 12px 86px}
+  #configPane{width:100%!important;max-height:38vh;border-right:0;border-bottom:1px solid var(--line)}
+  .divider{display:none}
+  .env-grid,.seg{grid-template-columns:1fr 1fr}
+  .actions .muted{display:none}
+}
+@media(max-width:560px){.seg,.env-grid{grid-template-columns:1fr}}
+</style></head><body data-channel="env">
+<header class="toolbar">
+  <h1>打包上传</h1>
+  <button type="button" id="choose">选择项目</button>
+  <button type="button" id="refresh">刷新状态</button>
+  <button type="button" id="openHistory">历史任务</button>
+  <span class="path muted" id="root">选择包含 iot 打包工具的 Flutter 项目</span>
+  <span class="pill" id="branch">未连接</span>
+  <span class="pill channel" id="channelBadge"><span class="dot"></span><span id="channelBadgeText">内测包 · prod</span></span>
+</header>
+
+<div id="split">
+  <aside id="configPane">
+    <section class="card accent block">
+      <div class="block-head"><h2>构建配置</h2></div>
+      <div class="stack">
+        <div>
+          <div class="hint" style="margin-bottom:6px">包类型</div>
+          <div class="seg" role="radiogroup" aria-label="包类型">
+            <button type="button" data-channel="debug" aria-pressed="false">Debug<small>Android UI 验收</small></button>
+            <button type="button" data-channel="env" aria-pressed="true">内测<small>可切环境</small></button>
+            <button type="button" data-channel="beta" aria-pressed="false">公测<small>对外试用</small></button>
+            <button type="button" data-channel="release" aria-pressed="false">上线<small>正式发布</small></button>
+          </div>
+          <select id="channel" class="hidden" aria-hidden="true">
+            <option value="env" selected>内测包（--env）</option>
+            <option value="debug">Android Debug APK（UI 调试验收）</option>
+            <option value="beta">公测包（--beta）</option>
+            <option value="release">上线包</option>
+          </select>
+        </div>
+
+        <div id="environmentField">
+          <div class="hint" style="margin-bottom:6px">默认启动环境</div>
+          <div class="env-grid" id="environmentChips" role="radiogroup" aria-label="默认启动环境">
+            <button type="button" class="env-chip" data-env="prod" aria-pressed="true"><strong>prod</strong><span>生产</span></button>
+            <button type="button" class="env-chip" data-env="preprod" aria-pressed="false"><strong>preprod</strong><span>预发布</span></button>
+            <button type="button" class="env-chip" data-env="dev-local" aria-pressed="false"><strong>dev-local</strong><span>本地开发</span></button>
+            <button type="button" class="env-chip" data-env="dev_expo" aria-pressed="false"><strong>dev_expo</strong><span>展会</span></button>
+          </div>
+          <select id="environment" class="hidden" aria-hidden="true">
+            <option value="prod">prod · 生产</option>
+            <option value="preprod">preprod · 预发布</option>
+            <option value="dev-local">dev-local · 本地开发</option>
+            <option value="dev_expo">dev_expo · 展会</option>
+          </select>
+          <p class="hint" id="environmentHint" style="margin-top:8px"></p>
+        </div>
+
+        <label class="field">构建平台
+          <select id="artifact">
+            <option value="all">iOS + Android APK</option>
+            <option value="ipa">仅 iOS IPA</option>
+            <option value="apk">仅 Android APK</option>
+            <option value="aab">仅 Android AAB</option>
+          </select>
+        </label>
+        <label class="check" id="aabField"><input type="checkbox" id="includeAab">同时生成 AAB</label>
+        <label class="field" id="iosField">内测 iOS 导出
+          <select id="iosMethod">
+            <option value="development">Development</option>
+            <option value="ad-hoc">Ad Hoc</option>
+          </select>
+        </label>
+        <p class="hint" id="policy"></p>
+
+        <details class="advanced"><summary>高级构建配置</summary>
+          <div class="stack" style="margin-top:10px">
+            <label class="field" id="plistField">iOS 导出配置（可选）
+              <input id="exportOptionsPlist" placeholder="ExportOptions.plist 路径">
+              <button type="button" id="pickPlist">选择 plist</button>
+            </label>
+            <label class="field">代码混淆
+              <select id="obfuscate">
+                <option value="auto">按脚本默认（内测关，其它开）</option>
+                <option value="yes">开启</option>
+                <option value="no">关闭</option>
+              </select>
+            </label>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <details class="card tools"><summary>工具配置</summary>
+      <div class="stack" style="margin-top:10px">
+        <label class="field">Python 路径<input id="python" placeholder="python3（自动寻找）"></label>
+        <label class="field">Flutter SDK 目录（可选）<input id="sdk" placeholder="默认使用项目 .fvm/flutter_sdk"></label>
+        <button type="button" id="connect">重新连接并保存</button>
+        <p class="hint">工具配置变更在重新连接后生效。iOS 需要 macOS、Xcode 和本机签名配置。</p>
+      </div>
+    </details>
+
+    <details class="card tools"><summary>工作区与工具检查</summary>
+      <pre id="workspace"></pre>
+      <pre id="tools"></pre>
+    </details>
+  </aside>
+
+  <div id="divider" class="divider" role="separator" aria-orientation="vertical" aria-label="左右分栏" tabindex="0"></div>
+
+  <main id="mainPane">
+    <div id="error" class="notice error hidden" role="alert">
+      <div class="row">
+        <pre id="errorText" class="grow"></pre>
+        <button type="button" id="retry">重试查询</button>
+        <button type="button" id="dismissError">关闭</button>
+      </div>
+    </div>
+
+    <section class="card accent">
+      <div class="card-head">
+        <span class="head-mark" aria-hidden="true"></span>
+        <span class="head-kicker">构建</span>
+        <h3>任务进度</h3>
+        <button type="button" id="cancel" class="danger">取消任务</button>
+      </div>
+      <div class="row">
+        <span id="spinner" class="spinner hidden"></span>
+        <span id="state" class="status">尚未开始</span>
+        <span class="muted" id="elapsed"></span>
+      </div>
+      <p id="phase" class="hint" style="margin-top:8px">先选择项目、核对左侧参数，再开始构建。</p>
+      <p class="small muted">切换模块不影响任务。退出桌面程序会请求取消当前任务；请先等待任务结束或取消完成。取消上传后需核对服务端，避免重复上传。</p>
+      <div id="platforms"></div>
+      <pre id="log" aria-label="构建实时日志"></pre>
+      <label class="check"><input id="follow" type="checkbox" checked>跟随最新日志</label>
+    </section>
+
+    <section class="card notes-card">
+      <div class="card-head">
+        <span class="head-mark" aria-hidden="true"></span>
+        <span class="head-kicker">上传</span>
+        <h3>更新说明与上传</h3>
+        <div class="notes-mode" role="radiogroup" aria-label="更新说明模式">
+          <button type="button" data-notes-mode="shared" aria-pressed="true">共用</button>
+          <button type="button" data-notes-mode="split" aria-pressed="false">独立</button>
+        </div>
+        <div class="changes-wrap">
+          <select id="changesPlatform" aria-label="变更平台">
+            <option value="apk">Android</option>
+            <option value="ipa">iOS</option>
+            <option value="aab">AAB</option>
+          </select>
+          <button type="button" id="changes">查看代码变更</button>
+        </div>
+      </div>
+      <div class="stack">
+        <label class="field">上传者邮箱<input id="email" type="email" placeholder="留空使用本机 Git 邮箱"></label>
+        <div id="notesShared">
+          <label class="field">共用更新说明（iOS / Android）
+            <textarea id="notes" placeholder="1. 修复…&#10;2. 新增…" maxlength="22000"></textarea>
+          </label>
+        </div>
+        <div id="notesSplit" class="notes-split hidden">
+          <label class="field">iOS 更新说明
+            <textarea id="notesIos" placeholder="1. 修复…&#10;2. 新增…" maxlength="22000"></textarea>
+          </label>
+          <label class="field">Android 更新说明
+            <textarea id="notesAndroid" placeholder="1. 修复…&#10;2. 新增…" maxlength="22000"></textarea>
+          </label>
+        </div>
+        <p class="hint" id="notesHint">共用：一份说明同时用于 iOS / Android。独立：左右分别填写；手动上传时按产物平台取对应说明。</p>
+      </div>
+      <select id="notesMode" class="hidden" aria-hidden="true">
+        <option value="shared" selected>共用</option>
+        <option value="split">独立</option>
+      </select>
+    </section>
+
+    <section class="card">
+      <h3>产物与上传结果</h3>
+      <p class="hint">未勾选自动上传也可在构建完成后点击「上传此包」；也可从「历史任务」找回产物再上传，无需重新构建。</p>
+      <div id="artifacts" class="muted">暂无产物</div>
+      <div id="receipts"></div>
+    </section>
+  </main>
+</div>
+
+<div class="actions">
+  <span class="muted" id="buildSummary"></span>
+  <label class="check"><input type="checkbox" id="upload">构建完成后上传内测分发平台</label>
+  <button type="button" id="preview">预览命令</button>
+  <button type="button" id="build" class="primary">开始构建</button>
+</div>
+
+<dialog id="historyDialog">
+  <div class="dialogHead">
+    <h3>历史任务</h3>
+    <button type="button" id="closeHistory">关闭</button>
+  </div>
+  <p class="hint">完整日志在项目 build/iot-mcp，安装包按原规则放入 build_iot。查看历史不会重新构建。</p>
+  <div id="historyList"></div>
+  <div class="hidden"><select id="history"></select><button type="button" id="viewHistory">查看任务</button></div>
+</dialog>
+
+<dialog id="confirm">
+  <div class="dialogHead"><h3>构建前代码检查</h3></div>
+  <pre id="warnings"></pre>
+  <p>是否继续使用当前代码打包？不会自动拉取或提交代码。</p>
+  <div class="row"><button type="button" id="decline">取消打包</button><button type="button" id="approve" class="primary">继续使用当前代码打包</button></div>
+</dialog>
+<dialog id="uploadConfirm">
+  <div class="dialogHead"><h3>确认上传产物</h3></div>
+  <pre id="uploadPlan"></pre>
+  <div id="uploadError" class="notice error hidden" role="alert"></div>
+  <div class="row"><button type="button" id="declineUpload">取消</button><button type="button" id="approveUpload" class="primary">确认上传</button></div>
+</dialog>
+<dialog id="diffDialog">
+  <div class="dialogHead"><h3>真实代码差异</h3><button type="button" id="closeDiff">关闭</button></div>
+  <p id="diffHint"></p>
+  <pre id="diff"></pre>
+  <button type="button" id="nextDiff">读取下一页</button>
+</dialog>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let S={},draftLoaded=false,saveTimer=null,localBusy=false,uploadIndex=null,uploadNotes='',changeArgs={},lastChanges={};
+const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node};
+const fields=['channel','environment','artifact','includeAab','iosMethod','exportOptionsPlist','obfuscate','upload','email','notes','notesMode','notesIos','notesAndroid'];
+let debugDefaults=null;
+const channelLabels={debug:'Debug 验收包',env:'内测包',beta:'公测包',release:'上线包'};
+const channelEnvDefaults={debug:'prod',env:'prod',beta:'preprod',release:'prod'};
+
+function draft(){return Object.fromEntries(fields.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]))}
+function notesMode(){return $('notesMode').value==='split'?'split':'shared'}
+function notesForArtifact(artifact){
+  if(notesMode()==='shared')return $('notes').value.trim();
+  if(artifact==='ipa')return $('notesIos').value.trim();
+  if(artifact==='apk'||artifact==='aab')return $('notesAndroid').value.trim();
+  return '';
+}
+function notesForPath(path){
+  if(notesMode()==='shared')return $('notes').value.trim();
+  return /\.ipa$/i.test(path||'')?$('notesIos').value.trim():$('notesAndroid').value.trim();
+}
+function syncNotesModeUi(){
+  const mode=notesMode();
+  $('notesShared').classList.toggle('hidden',mode!=='shared');
+  $('notesSplit').classList.toggle('hidden',mode!=='split');
+  for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]')){
+    button.setAttribute('aria-pressed',button.dataset.notesMode===mode?'true':'false');
+  }
+  $('notesHint').textContent=mode==='shared'
+    ?'共用：一份说明同时用于 iOS / Android。手动上传后文本会保留供另一端复用。'
+    :'独立：左右分别填写。手动上传按产物平台取对应说明；双端自动上传请改回共用。';
+}
+async function send(action,extra={}){
+  try{
+    const result=await window.flutter_inappwebview.callHandler('translation',{action,...extra});
+    if(result?.error){$('errorText').textContent=result.error;$('error').classList.remove('hidden')}
+    return result||{};
+  }catch(e){
+    $('errorText').textContent=String(e);$('error').classList.remove('hidden');return {error:String(e)};
+  }
+}
+
+function syncChannelUi(){
+  const channel=$('channel').value;
+  document.body.dataset.channel=channel;
+  for(const button of document.querySelectorAll('.seg [data-channel]')){
+    button.setAttribute('aria-pressed',button.dataset.channel===channel?'true':'false');
+  }
+  $('channelBadgeText').textContent=`${channelLabels[channel]||channel} · ${$('environment').value}`;
+}
+
+function syncEnvironmentUi(){
+  const value=$('environment').value;
+  for(const button of document.querySelectorAll('#environmentChips [data-env]')){
+    button.setAttribute('aria-pressed',button.dataset.env===value?'true':'false');
+  }
+}
+
+function formRules(){
+  const debug=$('channel').value==='debug';
+  if(debug){
+    if(!debugDefaults)debugDefaults={artifact:$('artifact').value,obfuscate:$('obfuscate').value};
+    $('artifact').value='apk';$('obfuscate').value='no';
+  }else if(debugDefaults){
+    $('artifact').value=debugDefaults.artifact;$('obfuscate').value=debugDefaults.obfuscate;debugDefaults=null;
+  }
+  for(const option of $('artifact').options)option.disabled=(debug&&option.value!=='apk')||(!S.mac&&['all','ipa'].includes(option.value));
+  $('obfuscate').disabled=debug||!!S.running||!!S.busy||localBusy;
+  const channel=$('channel').value;
+  const internal=['env','debug'].includes(channel);
+  const artifact=$('artifact').value,ios=['all','ipa'].includes(artifact);
+  const environment=$('environment');
+  const prev=environment.dataset.activeChannel||'';
+  // 切换包类型时，环境跟着切到该类型默认值（或该类型上次选过的环境）。
+  if(channel!==prev){
+    if(prev)environment.dataset['env_'+prev]=environment.value;
+    if(channel==='release'){
+      environment.value='prod';
+    }else if(prev){
+      environment.value=environment.dataset['env_'+channel]||channelEnvDefaults[channel]||'prod';
+    }else{
+      // 首次进入：保留草稿/页面已有值，并记为该类型的环境。
+      if(!environment.value)environment.value=channelEnvDefaults[channel]||'prod';
+      environment.dataset['env_'+channel]=environment.value;
+    }
+    environment.dataset.activeChannel=channel;
+  }else if(channel==='release'){
+    environment.value='prod';
+  }else{
+    environment.dataset['env_'+channel]=environment.value;
+  }
+  const locked=channel==='release'||!!S.running||!!S.busy||localBusy;
+  environment.disabled=locked;
+  $('environmentField').classList.toggle('locked',locked);
+  for(const button of document.querySelectorAll('#environmentChips [data-env]'))button.disabled=locked;
+  $('environmentHint').textContent=channel==='release'
+    ?'上线包只能使用 prod 生产环境。'
+    :channel==='beta'
+      ?'公测包默认 preprod 预发布；切换包类型时会带回该类型上次环境。'
+      :'切换包类型时环境会跟着切换；可再按需修改。';
+  $('iosField').classList.toggle('hidden',!internal||!ios);
+  $('iosMethod').disabled=!!$('exportOptionsPlist').value.trim()||!!S.running||!!S.busy||localBusy;
+  $('iosMethod').title=$('exportOptionsPlist').value.trim()?'使用自定义 plist 中的导出方式':'';
+  $('plistField').classList.toggle('hidden',!ios);
+  $('aabField').classList.toggle('hidden',artifact!=='all');
+  $('upload').disabled=artifact==='aab'||S.running||S.busy||localBusy;
+  if(artifact==='aab')$('upload').checked=false;
+  $('buildSummary').textContent=$('channel').selectedOptions[0].text+' · '+$('environment').value+' · '+$('artifact').selectedOptions[0].text;
+  $('policy').textContent=debug
+    ?'Debug APK：用于 UI 调试验收，不混淆，保留调试入口。'
+    :channel==='beta'
+      ?'公测包默认启动 preprod；可改环境。iOS 导出规则由现有公测脚本处理。'
+      :channel==='release'
+        ?'上线包固定 prod，无环境切换入口。iOS 导出规则由现有上线脚本处理。'
+        :'内测包保留环境切换入口；iOS 默认 Development。';
+  syncEnvironmentUi();
+  syncChannelUi();
+}
+
+function args(preview=false){
+  const d=draft();
+  const a={artifact:d.artifact,internal:['env','debug'].includes(d.channel),beta:d.channel==='beta',upload:d.upload,dry_run:preview};
+  if(d.channel==='debug')a.debug=true;
+  if(a.internal||a.beta){
+    a.environment=d.environment;
+    if(a.internal&&['all','ipa'].includes(d.artifact)&&!d.exportOptionsPlist.trim())a.ios_export_method=d.iosMethod;
+  }
+  if(['all','ipa'].includes(d.artifact)&&d.exportOptionsPlist.trim())a.export_options_plist=d.exportOptionsPlist.trim();
+  if(d.artifact==='all')a.include_aab=d.includeAab;
+  if(d.obfuscate!=='auto')a.obfuscate=d.obfuscate==='yes';
+  if(a.upload){
+    const notes=notesForArtifact(d.artifact);
+    if(notes)a.notes=notes;
+  }
+  if(a.upload&&d.email.trim())a.email=d.email.trim();
+  return a;
+}
+
+fields.forEach(id=>$(id).addEventListener('input',()=>{
+  formRules();
+  // 切换包类型/环境时，立刻切换到该配置的内存预览（未预览则清空）。
+  if(id==='channel'||id==='environment'||id==='artifact'){
+    send('syncPreview',{draft:draft()});
+  }
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>send('saveDraft',{draft:draft()}),300);
+}));
+
+for(const button of document.querySelectorAll('.seg [data-channel]')){
+  button.onclick=()=>{
+    if(button.disabled||S.running||S.busy||localBusy)return;
+    $('channel').value=button.dataset.channel;
+    $('channel').dispatchEvent(new Event('input'));
+  };
+}
+for(const button of document.querySelectorAll('#environmentChips [data-env]')){
+  button.onclick=()=>{
+    if(button.disabled||$('environment').disabled)return;
+    $('environment').value=button.dataset.env;
+    $('environment').dispatchEvent(new Event('input'));
+  };
+}
+for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]')){
+  button.onclick=()=>{
+    if(button.disabled||S.running||S.busy||localBusy)return;
+    const next=button.dataset.notesMode;
+    if(next===notesMode())return;
+    if(next==='split'){
+      const shared=$('notes').value.trim();
+      if(shared){
+        if(!$('notesIos').value.trim())$('notesIos').value=shared;
+        if(!$('notesAndroid').value.trim())$('notesAndroid').value=shared;
+      }
+    }else if(!$('notes').value.trim()){
+      $('notes').value=$('notesIos').value.trim()||$('notesAndroid').value.trim();
+    }
+    $('notesMode').value=next;
+    syncNotesModeUi();
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>send('saveDraft',{draft:draft()}),300);
+  };
+}
+
+function busy(){
+  const locked=!!S.busy||localBusy;
+  for(const id of ['choose','connect','build','preview','viewHistory','changes','pickPlist','openHistory']){
+    $(id).disabled=locked||!!S.running;
+  }
+  for(const id of fields)$(id).disabled=locked||!!S.running;
+  for(const button of document.querySelectorAll('.seg [data-channel]'))button.disabled=locked||!!S.running;
+  for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]'))button.disabled=locked||!!S.running;
+  $('changesPlatform').disabled=locked||!!S.running;
+  $('refresh').disabled=locked||!S.root;
+  $('cancel').disabled=locked||!S.running;
+  $('approve').disabled=locked;
+  $('decline').disabled=locked;
+  $('approveUpload').disabled=locked||!!S.running;
+  $('declineUpload').disabled=locked;
+  for(const button of document.querySelectorAll('#historyList button, #artifacts button, #receipts button')){
+    button.disabled=locked||!!S.running;
+  }
+  formRules();
+}
+
+async function operation(action,extra={}){
+  if(localBusy)return;
+  localBusy=true;busy();
+  try{return await send(action,extra)}
+  finally{localBusy=false;busy()}
+}
+
+function receiptTag(status){
+  const tag=el('span');
+  tag.className='tag '+(status==='uploaded'?'ok':status==='uncertain'?'warn':status==='failed'?'bad':'idle');
+  tag.textContent=({uploaded:'已上传',uncertain:'上传待核对',failed:'上传失败'}[status])||status||'已构建 · 未上传';
+  return tag;
+}
+
+function renderArtifacts(){
+  const box=$('artifacts');box.replaceChildren();
+  const artifacts=(S.buildJob||S.job)?.artifacts||[];
+  if(!artifacts.length){box.append(el('p','暂无产物'));}
+  artifacts.forEach((a,index)=>{
+    const row=el('div');row.className='artifact';
+    const head=el('div');head.className='artifact-head';
+    const kind=/\.ipa$/i.test(a.path||'')?'iOS':/\.aab$/i.test(a.path||'')?'Android AAB':'Android APK';
+    head.append(el('strong',kind+' · '+(a.label||a.path?.split(/[\\/]/).pop()||'产物')));
+    const receipt=(S.receipts||S.job?.uploads||[]).find(u=>u.path===a.path);
+    head.append(receiptTag(receipt?.status||''));
+    if(!receipt)head.lastChild.textContent='已构建 · 未上传';
+    row.append(head);
+    const details=el('details');
+    details.append(el('summary','路径与校验信息'),el('p',a.path),el('p',a.sha256?'SHA-256：'+a.sha256:''));
+    row.append(details);
+    const open=el('button','在文件夹中显示');open.type='button';
+    open.onclick=()=>operation('openArtifact',{index});
+    row.append(open);
+    if(/\.(apk|ipa)$/i.test(a.path||'')&&!/-appstore\.ipa$/i.test(a.path||'')){
+      const upload=el('button','上传此包');upload.type='button';upload.className='primary';
+      upload.disabled=!!S.running||!!S.busy;
+      upload.onclick=()=>{
+        const notes=notesForPath(a.path);
+        if(!notes){alert('上传前请填写本次更新说明');return}
+        uploadIndex=index;
+        uploadNotes=notes;
+        $('uploadError').textContent='';$('uploadError').classList.add('hidden');
+        $('approveUpload').textContent='确认上传';
+        const label=notesMode()==='shared'
+          ?'共用更新说明（iOS / Android）'
+          :(/\.ipa$/i.test(a.path)?'iOS 更新说明':'Android 更新说明');
+        $('uploadPlan').textContent=a.path+'\n默认启动环境：'+((S.buildJob||S.job)?.environment||'prod')+'\n上传者：'+($('email').value.trim()||'本机 Git 邮箱')+'\n\n'+label+'：\n'+notes;
+        $('uploadConfirm').showModal();
+      };
+      row.append(document.createTextNode(' '),upload);
+    }
+    box.append(row);
+  });
+  const receipts=$('receipts');receipts.replaceChildren();
+  for(const [index,u] of (S.receipts||S.job?.uploads||[]).entries()){
+    const row=el('div');row.className='artifact';
+    row.append(el('strong','上传状态：'+u.status),el('p',u.message||''),el('p',u.page||''));
+    if(u.status==='uncertain')row.append(el('p','结果待核对，请先查看服务端是否已收到，不要直接重复上传。'));
+    if(u.page){
+      const link=el('button','打开安装页');link.type='button';
+      link.onclick=()=>operation('openReceipt',{index});
+      row.append(link);
+    }
+    receipts.append(row);
+  }
+}
+
+window.translationHost=function(state){
+  if((state.revision||0)<(S.revision||0))return;
+  S=state;
+  document.body.classList.toggle('dark',!!S.dark);
+  if(!draftLoaded&&S.ready){
+    fields.forEach(id=>{
+      if(S.draft&&id in S.draft){
+        if($(id).type==='checkbox')$(id).checked=S.draft[id];
+        else $(id).value=S.draft[id];
+      }
+    });
+    $('python').value=S.python||'python3';
+    $('sdk').value=S.sdk||'';
+    if(!S.mac)$('artifact').value=['all','ipa'].includes($('artifact').value)?'apk':$('artifact').value;
+    if($('channel').value==='debug')debugDefaults={artifact:S.mac?'all':'apk',obfuscate:'auto'};
+    syncNotesModeUi();
+    draftLoaded=true;
+  }
+  for(const o of $('artifact').options)if(['all','ipa'].includes(o.value))o.disabled=!S.mac;
+  $('root').textContent=S.root||'选择包含 iot 打包工具的 Flutter 项目';
+  $('choose').textContent=S.root?'更改项目':'选择项目';
+  $('branch').textContent=S.status?.branch||'未连接';
+  $('workspace').textContent=S.status?.working_tree||'工作区无未提交改动（远端情况在构建前检查）';
+  $('tools').textContent=Object.entries(S.status?.tools||{}).map(([k,v])=>k+': '+(v||'未找到')).join('\n');
+  if(S.error){$('errorText').textContent=S.error;$('error').classList.remove('hidden')}
+  else $('error').classList.add('hidden');
+
+  const job=S.job||{},names={
+    querying:'正在读取任务',unavailable:'任务无法读取',running:'执行中',cancelling:'正在取消',
+    cancelled:'已取消',succeeded:'完成',failed:'失败',partial:'部分完成'
+  };
+  const previewAware='previewLog' in S;
+  const showingPreview=previewAware&&!S.running&&!S.showBuildLog&&!!S.previewLog;
+  const idleNoPreview=previewAware&&!S.running&&!S.showBuildLog&&!S.previewLog;
+  const useJobStatus=!previewAware||S.running||!!S.showBuildLog;
+  $('state').textContent=useJobStatus?(names[job.state]||'尚未开始'):(showingPreview?'命令预览':'尚未开始');
+  $('phase').textContent=job.error
+    ||(job.state==='running'&&job.managed_here===false?'此任务由其它服务启动或服务曾中断，状态待核对；可刷新查询，不能在此取消。'
+    :job.state==='unavailable'?'请重试查询或选择其它历史任务。'
+    :job.state==='querying'?'正在读取历史任务…'
+    :S.running?job.progress?.message||'准备任务'
+    :showingPreview?'当前环境的预览仅保存在内存，重启后需重新预览'
+    :idleNoPreview?'切换到其它环境时，仅展示该环境已预览过的命令'
+    :job.state?'任务已结束，请查看产物与上传结果':'等待任务');
+  $('spinner').classList.toggle('hidden',!S.running);
+  const logText=S.log||'';
+  if($('log').textContent!==logText){
+    $('log').textContent=logText;
+    if($('follow').checked)$('log').scrollTop=$('log').scrollHeight;
+  }
+  const platforms=$('platforms');platforms.replaceChildren();
+  for(const p of job.platform_results||[])platforms.append(el('p',p.platform.toUpperCase()+'：'+(p.complete?'完成':'未全部完成')));
+  renderArtifacts();
+
+  const history=$('history'),selected=history.value;
+  history.replaceChildren(...(S.status?.recent_jobs||[]).map(id=>{
+    const h=(S.status?.recent_tasks||[]).find(t=>t.job_id===id);
+    const label=h
+      ?[h.started_at?new Date(h.started_at*1000).toLocaleString():'',h.operation==='upload'?'上传':h.debug?'Debug 构建':'Release 构建',(h.platforms||[]).join('+'),h.environment||'正式渠道',names[h.state]||h.state].join(' · ')
+      :id;
+    return new Option(label,id);
+  }));
+  if([...history.options].some(o=>o.value===selected))history.value=selected;
+  const historyList=$('historyList');historyList.replaceChildren();
+  for(const option of history.options){
+    const row=el('div');row.className='history-row';
+    row.append(el('span',option.text));
+    const button=el('button',option.value===job.job_id?'当前任务':'查看');
+    button.type='button';
+    button.disabled=!!S.running||!!S.busy||localBusy;
+    button.onclick=()=>{
+      $('historyDialog').close();
+      operation('history',{jobId:option.value});
+    };
+    historyList.append(row);
+  }
+  if(!history.options.length)historyList.append(el('p','暂无历史任务'));
+
+  if(S.confirmation){
+    $('warnings').textContent=(S.confirmation.warnings||[]).join('\n\n');
+    if(!$('confirm').open)$('confirm').showModal();
+  }else if($('confirm').open)$('confirm').close();
+  busy();
+};
+
+setInterval(()=>{
+  const j=S.job||{};
+  if(j.started_at){
+    const elapsed=Math.max(0,Math.floor((j.finished_at||Date.now()/1000)-j.started_at));
+    $('elapsed').textContent=Math.floor(elapsed/60)+'分 '+elapsed%60+'秒';
+  }else $('elapsed').textContent='';
+},1000);
+
+$('dismissError').onclick=()=>operation('dismissError');
+$('retry').onclick=()=>operation('refresh');
+$('pickPlist').onclick=async()=>{
+  const result=await operation('pickExportOptions');
+  if(result?.path){$('exportOptionsPlist').value=result.path;formRules();send('saveDraft',{draft:draft()})}
+};
+$('choose').onclick=()=>operation('choose',{python:$('python').value,sdk:$('sdk').value});
+$('connect').onclick=()=>operation('connect',{python:$('python').value,sdk:$('sdk').value});
+$('refresh').onclick=()=>operation('refresh');
+$('openHistory').onclick=()=>$('historyDialog').showModal();
+$('closeHistory').onclick=()=>$('historyDialog').close();
+for(const [id,preview] of [['build',false],['preview',true]]){
+  $(id).onclick=async()=>{
+    const a=args(preview);
+    if(a.upload&&notesMode()==='split'&&a.artifact==='all'){
+      alert('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
+      return;
+    }
+    if(a.upload&&!a.notes){alert('请先填写本次更新说明');return}
+    // 预览只看命令，不落盘草稿；真正构建前再保存。
+    if(!preview)await send('saveDraft',{draft:draft()});
+    operation('build',{arguments:a});
+  };
+}
+$('approve').onclick=()=>operation('confirmBuild');
+$('decline').onclick=()=>operation('declineBuild');
+$('confirm').oncancel=e=>{e.preventDefault();operation('declineBuild')};
+$('cancel').onclick=()=>{if(confirm('确定取消当前任务？若上传已发送，需核对服务端结果。'))operation('cancel')};
+$('viewHistory').onclick=()=>{if($('history').value)operation('history',{jobId:$('history').value})};
+$('declineUpload').onclick=()=>$('uploadConfirm').close();
+$('uploadConfirm').oncancel=e=>{if(localBusy||S.busy)e.preventDefault()};
+$('approveUpload').onclick=async()=>{
+  $('uploadError').classList.add('hidden');
+  const result=await operation('upload',{index:uploadIndex,notes:uploadNotes,email:$('email').value.trim()});
+  if(result?.error){
+    $('uploadError').textContent=result.error+'\n请先核对任务或平台状态再重试，避免重复上传。';
+    $('uploadError').classList.remove('hidden');
+    $('approveUpload').textContent='重试上传';
+  }else if(result)$('uploadConfirm').close();
+};
+async function loadChanges(){
+  const result=await operation('changes',{arguments:changeArgs});
+  if(!result?.changes)return;
+  lastChanges=result.changes;
+  $('diffHint').textContent=lastChanges.warning||lastChanges.baseline_source||'';
+  $('diff').textContent=['变更文件：',...(lastChanges.files||[]),'','提交说明（仅辅助）：',JSON.stringify(lastChanges.commit_subjects||[],null,2),'','实际代码差异：',lastChanges.diff||'当前页无代码差异'].join('\n');
+  $('nextDiff').disabled=lastChanges.next_diff_offset==null&&lastChanges.next_file_offset==null;
+  if(!$('diffDialog').open)$('diffDialog').showModal();
+}
+$('changes').onclick=()=>{
+  changeArgs={artifact:$('changesPlatform').value,internal:['env','debug'].includes($('channel').value),include_diff:true};
+  if($('channel').value==='debug'){changeArgs.debug=true;changeArgs.artifact='apk'}if(changeArgs.internal)changeArgs.environment=$('environment').value;
+  loadChanges();
+};
+$('nextDiff').onclick=()=>{
+  if(lastChanges.next_diff_offset!=null)changeArgs.diff_offset=lastChanges.next_diff_offset;
+  else{changeArgs.file_offset=lastChanges.next_file_offset;delete changeArgs.diff_offset}
+  loadChanges();
+};
+$('closeDiff').onclick=()=>$('diffDialog').close();
+
+function cssVar(name,fallback){
+  const n=parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+  return Number.isFinite(n)?n:fallback;
+}
+function persistLeft(){
+  try{localStorage.setItem('packagingLeftWidth',String(Math.round(cssVar('--left',340))))}catch(_){}
+}
+try{
+  const left=Number(localStorage.getItem('packagingLeftWidth'));
+  if(left>=260&&left<=560)document.documentElement.style.setProperty('--left',left+'px');
+}catch(_){}
+(function bindDivider(){
+  const node=$('divider');
+  node.onpointerdown=e=>{
+    e.preventDefault();
+    node.setPointerCapture(e.pointerId);
+    node.classList.add('dragging');
+    node.onpointermove=event=>{
+      const box=$('split').getBoundingClientRect();
+      const width=Math.min(Math.max(260,event.clientX-box.left),Math.min(560,box.width-320));
+      document.documentElement.style.setProperty('--left',Math.round(width)+'px');
+    };
+    const stop=()=>{node.onpointermove=null;node.classList.remove('dragging');persistLeft()};
+    node.onpointerup=stop;node.onpointercancel=stop;
+  };
+  node.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+    e.preventDefault();
+    const next=Math.min(560,Math.max(260,cssVar('--left',340)+(e.key==='ArrowRight'?12:-12)));
+    document.documentElement.style.setProperty('--left',Math.round(next)+'px');
+    persistLeft();
+  };
+})();
+
+// Windows 宿主快捷键回退；输入后仍走正常 input 事件保存草稿。
+window.__facEdit = (action, text = '') => {
+  const node = document.activeElement;
+  const input = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+  if (action === 'selectAll') {
+    if (input) node.select();
+    else { const range = document.createRange(); range.selectNodeContents(document.body); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+    return '';
+  }
+  const start = input ? node.selectionStart : null;
+  const end = input ? node.selectionEnd : null;
+  const selected = start !== null ? node.value.slice(start, end) : getSelection().toString();
+  if (action === 'copy') return selected;
+  if (!input || node.readOnly || node.disabled) return '';
+  if (action === 'cut' || action === 'paste') {
+    const replacement = action === 'cut' ? '' : String(text);
+    if (start !== null) {
+      node.setRangeText(replacement, start, end, 'end');
+      node.dispatchEvent(new Event('input', {bubbles: true}));
+    } else {
+      document.execCommand('insertText', false, replacement);
+    }
+  }
+  return action === 'cut' ? selected : '';
+};
+let nativeWheelAt = -Infinity;
+document.addEventListener('wheel', e => {
+  nativeWheelAt = performance.now();
+  // 面板/弹窗内交给自身滚动；其它区域禁止冒泡成整页滑动。
+  if (e.target.closest?.('dialog[open], #configPane, #mainPane, #log, #historyList')) return;
+  e.preventDefault();
+}, {passive: false});
+window.__facWheel = (x, y, dx, dy) => {
+  setTimeout(() => {
+    if (performance.now() - nativeWheelAt < 60) return;
+    if (document.querySelector('dialog[open]')) {
+      document.querySelector('dialog[open]')?.scrollBy(dx, dy);
+      return;
+    }
+    let node = document.elementFromPoint(x, y);
+    while (node) {
+      const overflow = getComputedStyle(node).overflowY;
+      const canScroll = dy > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight : node.scrollTop > 0;
+      if (/auto|scroll/.test(overflow) && canScroll) { node.scrollBy(dx, dy); return; }
+      node = node.parentElement;
+    }
+    document.elementFromPoint(x, y)?.closest('#configPane, #mainPane')?.scrollBy(dx, dy);
+  }, 25);
+};
+formRules();
+syncNotesModeUi();
+</script></body></html>

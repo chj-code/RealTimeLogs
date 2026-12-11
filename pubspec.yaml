@@ -67,6 +67,9 @@ flutter:
     - assets/viewer/index.html
     - assets/viewer/analytics_document.js
     - assets/translation/index.html
+    - assets/translation/maintenance.html
+    - assets/packaging/index.html
+    - tool/export_translation_xlsx.py
 
   # To add assets to your application, add an assets section, like this:
   # assets:

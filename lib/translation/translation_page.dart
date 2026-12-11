@@ -22,6 +22,7 @@ import 'translation_checkpoint.dart';
 import 'translation_quality.dart';
 import 'translation_glossary.dart';
 import 'translation_directory_access.dart';
+import 'translation_excel.dart';
 
 class TranslationPage extends StatefulWidget {
   const TranslationPage({
@@ -56,17 +57,20 @@ class _TranslationPageState extends State<TranslationPage> {
   String? unusedError, unusedRoot, unusedFingerprint;
   int unusedRevision = 0;
 
-  String get referenceFingerprint => jsonEncode({
-    for (final item
-        in snapshot?.entries.entries ?? <MapEntry<String, dynamic>>[])
-      item.key: item.value['legacyKey'],
-  });
+  /// 未引用结果是否仍对应当前 Key 集合（与磁盘译文是否有更新无关）。
+  String get referenceFingerprint {
+    final keys = snapshot?.entries.keys.toList() ?? <String>[];
+    keys.sort();
+    return jsonEncode([
+      for (final key in keys) [key, snapshot!.entries[key]['legacyKey']],
+    ]);
+  }
 
   bool get unusedCurrent =>
       !remoteMode &&
       unusedRoot == project?.root &&
-      unusedFingerprint == referenceFingerprint &&
-      !diskUpdated;
+      unusedKeys != null &&
+      unusedFingerprint == referenceFingerprint;
 
   void cancelUnused({bool clear = false}) {
     unusedRevision++;
@@ -76,6 +80,7 @@ class _TranslationPageState extends State<TranslationPage> {
     if (clear) {
       unusedKeys = null;
       unusedError = null;
+      unusedFingerprint = null;
     }
   }
 
@@ -87,7 +92,8 @@ class _TranslationPageState extends State<TranslationPage> {
     final fingerprint = referenceFingerprint;
     final worker = ReferenceSearch();
     unusedTask = worker;
-    setState(() => unusedSearching = true);
+    unusedSearching = true;
+    if (mounted) setState(() {});
     try {
       final result = await worker.startUnused(
         root,
@@ -98,10 +104,15 @@ class _TranslationPageState extends State<TranslationPage> {
         unusedRoot = root;
         unusedFingerprint = fingerprint;
         unusedKeys = result.map((item) => item['key'] as String).toList();
+        unusedError = null;
       });
     } catch (e) {
       if (mounted && revision == unusedRevision) {
-        setState(() => unusedError = '$e');
+        setState(() {
+          unusedError = '$e';
+          unusedKeys = null;
+          unusedFingerprint = null;
+        });
       }
     } finally {
       worker.cancel();
@@ -120,6 +131,9 @@ class _TranslationPageState extends State<TranslationPage> {
   Map<String, dynamic>? webDraft;
   int webEditorVersion = 0;
   int webRevision = 0;
+  Timer? draftSaveTimer;
+  Timer? syncUiTimer;
+  DateTime? lastDraftAt;
   final syncState = TranslationSyncState();
   TranslationProject? project;
   TranslationSnapshot? snapshot;
@@ -195,6 +209,12 @@ class _TranslationPageState extends State<TranslationPage> {
     if (busy || checkingDisk || !mounted || remoteMode || project == null) {
       return;
     }
+    // 刚写过草稿时跳过，避免击键路径与全项目读盘叠乘。
+    final drafted = lastDraftAt;
+    if (drafted != null &&
+        DateTime.now().difference(drafted) < const Duration(seconds: 2)) {
+      return;
+    }
     checkingDisk = true;
     try {
       await refreshDiskComparison();
@@ -205,6 +225,35 @@ class _TranslationPageState extends State<TranslationPage> {
     } finally {
       checkingDisk = false;
     }
+  }
+
+  /// HTML 模式：有意变更时抬 revision；父级无关 rebuild 不会推 WebView。
+  @override
+  void setState(VoidCallback fn) {
+    if (widget.useHtml) webRevision++;
+    super.setState(fn);
+  }
+
+  void scheduleRememberLocalDraft() {
+    lastDraftAt = DateTime.now();
+    draftSaveTimer?.cancel();
+    draftSaveTimer = Timer(const Duration(milliseconds: 700), () {
+      draftSaveTimer = null;
+      unawaited(rememberLocalDraft());
+    });
+  }
+
+  void reportSyncUi(VoidCallback update) {
+    if (!mounted) return;
+    update();
+    if (!widget.useHtml) {
+      setState(() {});
+      return;
+    }
+    syncUiTimer ??= Timer(const Duration(milliseconds: 120), () {
+      syncUiTimer = null;
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> refreshDiskComparison() async {
@@ -239,7 +288,7 @@ class _TranslationPageState extends State<TranslationPage> {
     );
     if (widget.useHtml) {
       diskPoll = Timer.periodic(
-        const Duration(seconds: 3),
+        const Duration(seconds: 8),
         (_) => unawaited(pollDisk()),
       );
     }
@@ -273,6 +322,8 @@ class _TranslationPageState extends State<TranslationPage> {
   @override
   void dispose() {
     diskPoll?.cancel();
+    draftSaveTimer?.cancel();
+    syncUiTimer?.cancel();
     cancelUnused();
     widget.collaboration.removeListener(_collaborationChanged);
     for (final search in peerSearches.values) {
@@ -444,6 +495,8 @@ class _TranslationPageState extends State<TranslationPage> {
   }
 
   Future<void> rememberLocalDraft() async {
+    draftSaveTimer?.cancel();
+    draftSaveTimer = null;
     if (remoteMode) {
       await guestRecovery;
       await rememberGuestDraft();
@@ -1274,13 +1327,11 @@ class _TranslationPageState extends State<TranslationPage> {
     syncRun++;
     syncLog = '';
     void report(String text) {
-      if (!mounted) return;
-      setState(() => syncLog += text);
+      reportSyncUi(() => syncLog += text);
     }
 
     void step(String text) {
-      if (!mounted) return;
-      setState(() => syncStatus = text);
+      reportSyncUi(() => syncStatus = text);
       report('\n$text\n');
     }
 
@@ -1347,20 +1398,29 @@ class _TranslationPageState extends State<TranslationPage> {
     if (paths.isEmpty) throw StateError('导出命令没有返回 Excel 文件路径：$result');
     final file = File(paths.last);
     if (!await file.exists()) throw StateError('未找到导出的 Excel：${file.path}');
+    // 另存给用户的表格只保留 key / 中文 / 英文；项目内导出基线仍由 CLI 完整保留。
+    final entries = <String, Map<String, dynamic>>{
+      for (final item in snapshot!.entries.entries)
+        item.key: Map<String, dynamic>.from(item.value as Map),
+    };
+    final bytes = await TranslationExcel.buildKeyZhEn(
+      entries,
+      python: python.text.trim(),
+    );
     final uri = await FilePicker.saveFile(
-      dialogTitle: '导出翻译 Excel',
+      dialogTitle: '导出翻译 Excel（仅 key / 中文 / 英文）',
       fileName: 'translations.xlsx',
-      bytes: await file.readAsBytes(),
+      bytes: bytes,
       mimeType:
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
     if (!mounted) return;
     setState(() {
       output = uri == null
-          ? '已取消另存；导出文件仍保留在：${file.path}'
-          : 'Excel 已导出：${uri.scheme == 'file' ? uri.toFilePath() : uri}\n导出基线保留在项目中，回传表格可用于导入。';
+          ? '已取消另存；完整导出基线仍保留在：${file.path}'
+          : 'Excel 已导出（仅 key / 中文 / 英文）：${uri.scheme == 'file' ? uri.toFilePath() : uri}\n完整导出基线保留在项目中，可用于导入回传。';
     });
-    notice(uri == null ? '已取消另存 Excel' : 'Excel 导出成功');
+    notice(uri == null ? '已取消另存 Excel' : 'Excel 导出成功（仅 key / 中文 / 英文）');
   }
 
   Future<void> importExcel() async {
@@ -1840,7 +1900,7 @@ class _TranslationPageState extends State<TranslationPage> {
         ? <String>{}
         : syncState.changes(snapshot!).toSet();
     return {
-      'revision': ++webRevision,
+      'revision': webRevision,
       'snapshot': snapshot?.toJson(),
       'selected': selected,
       'path': lastProject,
@@ -1964,18 +2024,58 @@ class _TranslationPageState extends State<TranslationPage> {
               value['en'] != snapshot!.entries[selected]['en'])) {
         throw StateError('审核模式不可编辑译文');
       }
-      // The bridge response updates HTML once; avoid a second full publish for each keystroke.
+      // 桥接用 patch 回写；草稿写盘防抖，击键路径不再全项目读盘。
       webDraft = value;
       inlineDirty = true;
-      await rememberLocalDraft();
-      await pollDisk();
+      webRevision++;
+      scheduleRememberLocalDraft();
       reportCollaborationEdits();
-      return {'state': webState()};
+      final pending = _pendingForStatus();
+      final unsynced = snapshot == null
+          ? <String>{}
+          : syncState.changes(snapshot!).toSet();
+      final key = selected!;
+      return {
+        'patch': {
+          'revision': webRevision,
+          'dirty': true,
+          'draft': webDraft,
+          'statuses': {
+            key: entryState(key, pending: pending, unsynced: unsynced),
+          },
+          'languageStatuses': {
+            key: {
+              for (final language in ['zh', 'en'])
+                language: syncState.languageState(
+                  key: key,
+                  language: language,
+                  pending: pending ?? snapshot!,
+                  saved: saved,
+                  disk: comparisonSnapshot,
+                  remote: remoteMode,
+                  remoteBase:
+                      widget.collaboration.lastSubmitted ??
+                      widget.collaboration.remoteBaseline,
+                ),
+            },
+          },
+          if (remoteMode) 'editCounts': collaborationEditCounts,
+        },
+      };
     }
     if (action == 'searchUnused') {
       if (remoteMode || project == null) throw StateError('未引用检索仅支持本地项目');
       unawaited(searchUnused());
-      return {'state': webState()};
+      // 立刻回传检索中状态，避免首包仍带旧结果被当成「已过期」。
+      return {
+        'state': {
+          ...webState(),
+          'unusedSearching': true,
+          'unusedKeys': null,
+          'unusedCurrent': false,
+          'unusedError': null,
+        },
+      };
     }
     if (action == 'cancelUnused') {
       setState(() => cancelUnused(clear: true));

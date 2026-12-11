@@ -342,7 +342,7 @@ class RelayServer {
   int _nextConnId = 0;
   int _nextReqId = 0;
   final Set<WebSocket> _viewers = {};
-  final ListQueue<({int seq, String raw})> _frames = ListQueue();
+  final ListQueue<({int seq, String raw, int bytes})> _frames = ListQueue();
 
   /// 帧序号（递增）。网页重新连接时据此只补发它没收到的帧。
   int _seq = 0;
@@ -370,7 +370,7 @@ class RelayServer {
     var bytes = 0;
     final recent = <String>[];
     for (final frame in _frames.toList().reversed) {
-      bytes += _utf8Length(frame.raw);
+      bytes += frame.bytes;
       if (bytes > 16 * 1024 * 1024 || recent.length >= 4000) break;
       recent.add(frame.raw);
     }
@@ -1369,10 +1369,10 @@ class RelayServer {
     _frameCount++;
     _entryCount += entries.length;
     final seq = ++_seq;
-    _frames.addLast((seq: seq, raw: raw));
+    _frames.addLast((seq: seq, raw: raw, bytes: size));
     _bufferBytes += size;
     while (_frames.isNotEmpty && _bufferBytes > maxBufferBytes) {
-      _bufferBytes -= _utf8Length(_frames.removeFirst().raw);
+      _bufferBytes -= _frames.removeFirst().bytes;
     }
     var delivered = false;
     for (final viewer in _viewers.toList()) {

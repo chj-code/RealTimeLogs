@@ -8,6 +8,7 @@ import 'app.dart';
 import 'console_log/console_log.dart';
 import 'translation/translation_collaborator_window.dart';
 import 'ui/shell_theme.dart';
+import 'webview/app_web_view_environment.dart';
 
 Future<void> main(List<String> arguments) async {
   TranslationCollaboratorWindow.configure(arguments);
@@ -18,6 +19,8 @@ Future<void> main(List<String> arguments) async {
   if (Platform.isMacOS) {
     await FilePicker.skipEntitlementsChecks();
   }
+  // Windows：先固定 WebView2 用户目录与缓存上限，再创建窗口，避免拖动时猛写盘。
+  await AppWebViewEnvironment.ensureInitialized();
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     await windowManager.ensureInitialized();
     const windowOptions = WindowOptions(

@@ -64,6 +64,29 @@ L10n.account.prefixExtra;
     expect(background, result);
   });
 
+  test('重新扫描读取当前调用代码并识别新增资源', () async {
+    final dir = await Directory.systemTemp.createTemp(
+      'translation-unused-refresh',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final page = File('${dir.path}/lib/page.dart');
+    await page.parent.create(recursive: true);
+    final entries = <String, dynamic>{
+      'account.first': {'zh': '第一条', 'en': 'First'},
+      'account.second': {'zh': '第二条', 'en': 'Second'},
+    };
+    await page.writeAsString('L10n.account.first;');
+    final initial = await ReferenceSearch().startUnused(dir.path, entries);
+    expect(initial.map((row) => row['key']), ['account.second']);
+    await page.writeAsString('L10n.account.second; // L10n.account.first;');
+    entries['account.newEntry'] = {'zh': '新增', 'en': 'New'};
+    final refreshed = await ReferenceSearch().startUnused(dir.path, entries);
+    expect(refreshed.map((row) => row['key']).toSet(), {
+      'account.first',
+      'account.newEntry',
+    });
+  });
+
   test('未引用后台扫描可取消，失败不伪装为检索成功', () async {
     final worker = ReferenceSearch();
     final future = worker.startUnused('/does/not/exist', {});

@@ -4,6 +4,8 @@ import 'dart:convert';
 /// GUI apps do not inherit the user's shell PATH. Resolve a compatible default,
 /// while keeping an explicitly configured interpreter authoritative.
 class TranslationPython {
+  // Pipes on Windows may otherwise use the system code page (e.g. GBK).
+  static const environment = {'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'};
   static Future<List<String>> command(
     String configured, {
     void Function(String)? onOutput,
@@ -53,7 +55,7 @@ class TranslationPython {
             ((data[1] as int) > 3 || data[1] == 3 && (data[2] as int) >= 12)) {
           final executable = data[0] as String;
           onOutput?.call('Python ${data[1]}.${data[2]}：$executable\n');
-          return [executable];
+          return [executable, '-X', 'utf8'];
         }
         final detail = data == null
             ? '${result.stderr}'.trim()
@@ -65,7 +67,11 @@ class TranslationPython {
     }
     throw StateError(
       '未找到可运行的 Python 3.12+。请填写完整路径后检测保存'
-      '${Platform.isMacOS ? '（如 /opt/homebrew/bin/python3）。若仍失败，请确认解释器存在，或在系统设置中授予「完全磁盘访问权限」。' : Platform.isWindows ? '（如 %LocalAppData%\\Programs\\Python\\Python3xx\\python.exe，或安装后使用 py -3）。' : '。'}\n${failures.join('\n')}',
+      '${Platform.isMacOS
+          ? '（如 /opt/homebrew/bin/python3）。若仍失败，请确认解释器存在，或在系统设置中授予「完全磁盘访问权限」。'
+          : Platform.isWindows
+          ? '（如 %LocalAppData%\\Programs\\Python\\Python3xx\\python.exe，或安装后使用 py -3）。'
+          : '。'}\n${failures.join('\n')}',
     );
   }
 }

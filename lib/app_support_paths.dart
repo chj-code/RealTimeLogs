@@ -27,4 +27,21 @@ class AppSupportPaths {
 
   static Directory directory(String relativePath) =>
       Directory('$root${Platform.pathSeparator}$relativePath');
+
+  /// WebView2 用户数据目录。Windows 用 LOCALAPPDATA（本机、非漫游），
+  /// 避免默认写在 exe 旁，也减少低磁盘空间时的同步写盘压力。
+  static Directory get webViewUserData {
+    if (Platform.isWindows) {
+      final base =
+          Platform.environment['LOCALAPPDATA'] ??
+          Platform.environment['APPDATA'] ??
+          Platform.environment['USERPROFILE'] ??
+          Directory.current.path;
+      return Directory(
+        '$base${Platform.pathSeparator}$folderName'
+        '${Platform.pathSeparator}webview2',
+      );
+    }
+    return directory('webview2');
+  }
 }

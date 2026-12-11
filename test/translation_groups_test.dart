@@ -20,6 +20,37 @@ void main() {
     expect(refs.single['line'], 2);
   });
 
+  test('代码引用优先截取所在 Widget 调用整段', () async {
+    final root = await Directory.systemTemp.createTemp('l10n-refs-widget');
+    addTearDown(() => root.delete(recursive: true));
+    final file = File('${root.path}/lib/page.dart');
+    await file.parent.create();
+    await file.writeAsString('''
+class Page extends StatelessWidget {
+  Widget build(BuildContext context) {
+    return AppBar(
+      title: Text(
+        L10n.account.title,
+        maxLines: 1,
+      ),
+      actions: const [],
+    );
+  }
+}
+''');
+    final refs = await TranslationProject(
+      root.path,
+    ).scanReferences('account.title', null);
+    expect(refs, hasLength(1));
+    expect(refs.single['line'], 5);
+    final code = refs.single['code'] as String;
+    expect(code, contains('Text('));
+    expect(code, contains('L10n.account.title'));
+    expect(code, contains('maxLines: 1'));
+    expect(code, isNot(contains('AppBar(')));
+    expect(code, isNot(contains('actions:')));
+  });
+
   test('原生位置参数无需定义，数量不一致或混用拒绝保存', () {
     TranslationSnapshot source(String zh, String en) => TranslationSnapshot(
       name: 'app',
