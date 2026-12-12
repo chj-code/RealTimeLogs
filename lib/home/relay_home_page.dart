@@ -21,6 +21,8 @@ import '../console_log/console_log.dart';
 import '../console_log/console_log_settings.dart';
 import '../relay/peer_client.dart';
 import '../relay/relay_server.dart';
+import '../relay/lan_address.dart';
+import '../ui/lan_address_button.dart';
 import '../translation/translation_collaboration.dart';
 import '../translation/translation_collaborator_window.dart';
 import '../translation/translation_page.dart';
@@ -34,11 +36,15 @@ class RelayHomePage extends StatefulWidget {
   const RelayHomePage({
     super.key,
     required this.light,
+    required this.accent,
     required this.onThemeChanged,
+    required this.onAccentChanged,
   });
 
   final bool light;
+  final Color accent;
   final ValueChanged<bool> onThemeChanged;
+  final ValueChanged<Color> onAccentChanged;
 
   @override
   State<RelayHomePage> createState() => _RelayHomePageState();
@@ -76,7 +82,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   try {
     light = JSON.parse(localStorage.getItem('flutter-app-console-ui') || '{}').theme === 'light';
   } catch (e) {}
-  var bg = light ? '#f5f6f8' : '#14161a';
+  var bg = light ? '#f4f7fb' : '#12161d';
   var scheme = light ? 'light' : 'dark';
   var root = document.documentElement;
   if (!root) return;
@@ -94,7 +100,7 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   final _portController = TextEditingController(text: '$_defaultPort');
   late final AnimationController _panelCtrl;
-  List<String> _lanAddresses = const [];
+  List<LanAddress> _lanAddresses = const [];
 
   /// 第一次开始监听时创建，暂停后保留，已收到的日志不会丢。
   RelayServer? _server;
@@ -328,8 +334,13 @@ class _RelayHomePageState extends State<RelayHomePage>
   void didUpdateWidget(covariant RelayHomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.light != widget.light) {
+      // 顶部深浅色：壳层 Material 主题 + 日志 WebView + 各工具页（经 Theme.brightness → WebView）。
       _webController?.setSettings(settings: _webSettings());
       unawaited(_pushThemeToWeb(widget.light));
+      // 深浅切换后强调色提亮规则也会变，需同步推到日志页。
+      unawaited(_pushAccentToWeb(widget.accent));
+    } else if (oldWidget.accent.toARGB32() != widget.accent.toARGB32()) {
+      unawaited(_pushAccentToWeb(widget.accent));
     }
   }
 
@@ -340,6 +351,20 @@ class _RelayHomePageState extends State<RelayHomePage>
     try {
       await web.evaluateJavascript(
         source: "window.__facSetTheme&&window.__facSetTheme('$theme')",
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _pushAccentToWeb(Color accent) async {
+    final web = _webController;
+    if (web == null) return;
+    // 深色与壳层 Material primary 一致，使用提亮后的强调色。
+    final effective =
+        widget.light ? accent : ShellTheme.accentForDark(accent);
+    final hex = ThemeStore.hex(effective);
+    try {
+      await web.evaluateJavascript(
+        source: "window.__facSetAccent&&window.__facSetAccent('$hex')",
       );
     } catch (_) {}
   }
@@ -455,9 +480,14 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Future<void> _refreshAddresses() async {
-    final addresses = await RelayServer.lanAddresses();
-    if (!mounted) return;
-    setState(() => _lanAddresses = addresses);
+    try {
+      final addresses = await RelayServer.lanAddresses();
+      if (!mounted) return;
+      setState(() => _lanAddresses = addresses);
+    } catch (error) {
+      ConsoleLog.w('relay', '读取电脑 IP 失败', data: error);
+      if (mounted) _notify('读取电脑 IP 失败，请重试');
+    }
   }
 
   int? get _port {
@@ -489,6 +519,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     // 分析器页面地址固定，开始 / 暂停 / 换端口都不会重新加载，已导入的日志保留。
     if (mounted) setState(() => _error = null);
     await _pushLiveState();
+    await _refreshAddresses();
   }
 
   /// 把“是否在监听”交给网页：监听中它才连接中转，暂停后断开且不再重试。
@@ -686,6 +717,8 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (!mounted) return;
     await showConsoleSettingsDialog(
       context: context,
+      accent: widget.accent,
+      onAccentChanged: widget.onAccentChanged,
       openLogText: (name, text) async {
         if (_showTranslation) _openLogs();
         await _openLogText(name, text);
@@ -1013,7 +1046,10 @@ class _RelayHomePageState extends State<RelayHomePage>
                 child:
                     AppFeatures.workspaceTools &&
                         TranslationCollaboratorWindow.enabled
-                    ? TranslationPage(collaboration: _translation)
+                    ? TranslationPage(
+                        collaboration: _translation,
+                        accent: widget.accent,
+                      )
                     : IndexedStack(
                         // Windows / LOGS_ONLY 只有日志页；避免误开工具页时索引越界空白。
                         index: !AppFeatures.workspaceTools
@@ -1042,9 +1078,12 @@ class _RelayHomePageState extends State<RelayHomePage>
                             ],
                           ),
                           if (AppFeatures.workspaceTools) ...[
-                            TranslationPage(collaboration: _translation),
-                            const TranslationMaintenancePage(),
-                            const PackagingPage(),
+                            TranslationPage(
+                              collaboration: _translation,
+                              accent: widget.accent,
+                            ),
+                            TranslationMaintenancePage(accent: widget.accent),
+                            PackagingPage(accent: widget.accent),
                           ],
                         ],
                       ),
@@ -1064,7 +1103,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   }) {
     final scheme = Theme.of(context).colorScheme;
     final color = selected
-        ? scheme.onSurface
+        ? scheme.primary
         : scheme.onSurface.withValues(alpha: 0.42);
     return TextButton(
       onPressed: onPressed,
@@ -1207,7 +1246,7 @@ class _RelayHomePageState extends State<RelayHomePage>
             tooltip: '设置',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
             onPressed: _openSettings,
             icon: Icon(
               Icons.settings_outlined,
@@ -1215,11 +1254,12 @@ class _RelayHomePageState extends State<RelayHomePage>
               color: scheme.onSurfaceVariant,
             ),
           ),
+          const SizedBox(width: 6),
           IconButton(
             tooltip: widget.light ? '切换深色' : '切换浅色',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
             onPressed: _toggleShellTheme,
             icon: Icon(
               widget.light
@@ -1231,7 +1271,10 @@ class _RelayHomePageState extends State<RelayHomePage>
           ),
           if (_appVersionLabel != null)
             Padding(
-              padding: EdgeInsets.only(right: showWinButtons ? 4 : 12),
+              padding: EdgeInsets.only(
+                left: 10,
+                right: showWinButtons ? 8 : 14,
+              ),
               child: Tooltip(
                 message:
                     'App 版本 ${_appVersionLabel!} · 构建 ${DesktopBuildMetadata.buildTime}',
@@ -1245,7 +1288,7 @@ class _RelayHomePageState extends State<RelayHomePage>
               ),
             )
           else if (!showWinButtons)
-            const SizedBox(width: 8),
+            const SizedBox(width: 12),
           if (showWinButtons) ...[
             WindowCaptionButton.minimize(
               brightness: brightness,
@@ -1317,8 +1360,6 @@ class _RelayHomePageState extends State<RelayHomePage>
           padding: const EdgeInsets.fromLTRB(14, 14, 8, 4),
           child: Row(
             children: [
-              _logo(),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1523,15 +1564,9 @@ class _RelayHomePageState extends State<RelayHomePage>
                 icon: const Icon(Icons.hub_outlined, size: 18),
                 label: const Text('本机 AI 接口'),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _openSettings,
-                icon: const Icon(Icons.settings_outlined, size: 18),
-                label: const Text('设置'),
-              ),
               const SizedBox(height: 6),
               Text(
-                '导入与共享接收的日志各自单独打开，不和实时日志混在一起。本机 AI 可通过 HTTP 读取实时缓存。设置中可查看本应用控制台日志。',
+                '导入与共享接收的日志各自单独打开，不和实时日志混在一起。本机 AI 可通过 HTTP 读取实时缓存。顶部设置可查看本应用控制台日志与主题色。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -1808,8 +1843,6 @@ class _RelayHomePageState extends State<RelayHomePage>
       child: Column(
         children: [
           const SizedBox(height: 14),
-          _logo(),
-          const SizedBox(height: 10),
           _iconBtn(
             tooltip: '展开侧栏',
             icon: Icons.keyboard_double_arrow_right_rounded,
@@ -1848,43 +1881,8 @@ class _RelayHomePageState extends State<RelayHomePage>
             icon: Icons.hub_outlined,
             onPressed: canImport ? _showLocalApiHelp : null,
           ),
-          const SizedBox(height: 8),
-          _iconBtn(
-            tooltip: '设置',
-            icon: Icons.settings_outlined,
-            onPressed: _openSettings,
-          ),
           const SizedBox(height: 14),
         ],
-      ),
-    );
-  }
-
-  Widget _logo() {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            primary,
-            Color.lerp(primary, const Color(0xFF8AB4FF), 0.55)!,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: const Text(
-        'BQ',
-        style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: 13,
-          letterSpacing: 0.4,
-        ),
       ),
     );
   }
@@ -1924,53 +1922,15 @@ class _RelayHomePageState extends State<RelayHomePage>
   Widget _statusRow(bool listening, bool started, RelayServer? server) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final ip = _lanAddresses.isNotEmpty ? _lanAddresses.first : null;
     final port =
         (listening ? server?.lastPort : null) ?? _port ?? server?.lastPort;
-    final endpoint = ip == null ? null : (port != null ? '$ip:$port' : ip);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _statusPill(listening, started),
         const SizedBox(width: 8),
-        if (endpoint != null)
-          Tooltip(
-            message: '点击复制 $endpoint',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: () => _copy(endpoint),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      endpoint,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.copy_rounded,
-                      size: 13,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-        else
-          Text(
-            '未检测到 IP',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
+        LanAddressButton(addresses: _lanAddresses, port: port, onCopy: _copy),
         const SizedBox(width: 2),
         SizedBox(
           width: 24,
@@ -2469,6 +2429,8 @@ class _RelayHomePageState extends State<RelayHomePage>
               _syncBackState();
               // 页面（重新）加载后告诉它当前是否在监听，监听中才会连接。
               unawaited(_pushLiveState());
+              unawaited(_pushThemeToWeb(widget.light));
+              unawaited(_pushAccentToWeb(widget.accent));
               final theme = await controller.evaluateJavascript(
                 source: "document.documentElement.dataset.theme || 'dark'",
               );

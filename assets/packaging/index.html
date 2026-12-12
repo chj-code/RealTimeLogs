@@ -3,36 +3,41 @@
 <title>打包上传</title><style>
 :root{
   color-scheme:light;
-  --bg:#eef2f7;--panel:#fff;--panel2:#f6f8fb;--text:#1f2a3a;--muted:#6a778b;--line:#d7e0eb;--line-soft:#e6ecf4;
-  --blue:#2868df;--soft:#e8f0ff;--bad:#ba3939;--good:#238253;--warn:#a76009;
-  --debug:#5b4bd5;--internal:#2868df;--beta:#d9890f;--release:#c43a3a;
-  --channel:var(--internal);--channel-soft:#e8f0ff;
-  --left:340px;--shadow:0 8px 24px #1f2a3a14;
+  --bg:#f4f7fb;--panel:#fff;--panel2:#eef3f9;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
+  --accent:#2f7cf6;--accent-bg:#e8f2ff;--accent-deep:#1f5fd0;
+  --blue:#2f7cf6;--soft:#e8f2ff;--bad:#e5484d;--good:#1a7f37;--warn:#d4890a;
+  --debug:#3d6b8a;--internal:#2f7cf6;--beta:#d4890a;--release:#e5484d;
+  --channel:var(--internal);--channel-soft:#e8f2ff;
+  --left:300px;--mid-share:0.5;--shadow:none;
 }
 body.dark{
   color-scheme:dark;
-  --bg:#121820;--panel:#1a2330;--panel2:#222c3b;--text:#e4ecf7;--muted:#9aabc0;--line:#334457;--line-soft:#2a3648;
-  --blue:#2868df;--soft:#1a2f55;--bad:#ff9292;--good:#75d3a3;--warn:#efb568;
-  --debug:#b4a6ff;--internal:#2868df;--beta:#efb568;--release:#ff8a8a;
-  --channel-soft:#1a2f55;--shadow:0 10px 28px #0008;
+  --bg:#12161d;--panel:#1a2029;--panel2:#222a35;--text:#e6ebf2;--muted:#93a0b2;--line:#2e3744;--line-soft:#26303c;
+  --accent:#7eb0ff;--accent-bg:#1a2f55;--accent-deep:#5b8fef;
+  --blue:#7eb0ff;--soft:#1a2f55;--bad:#ff6b6f;--good:#7ee2a8;--warn:#e0a045;
+  --debug:#a9bfd9;--internal:#7eb0ff;--beta:#e0a045;--release:#ff6b6f;
+  --channel-soft:#1a2f55;--shadow:none;
 }
 body[data-channel="debug"]{--channel:var(--debug);--channel-soft:color-mix(in srgb,var(--debug) 14%, var(--panel))}
-/* 内测用实心蓝，背景辅色也用不透明色，避免半透明发灰 */
-body[data-channel="env"]{--channel:#2868df;--channel-soft:#e8f0ff}
-body.dark[data-channel="env"]{--channel:#2868df;--channel-soft:#1a2f55}
+body[data-channel="env"]{--channel:var(--internal);--channel-soft:var(--soft)}
+body.dark[data-channel="env"]{--channel:var(--internal);--channel-soft:var(--soft)}
 body[data-channel="beta"]{--channel:var(--beta);--channel-soft:color-mix(in srgb,var(--beta) 16%, var(--panel))}
 body[data-channel="release"]{--channel:var(--release);--channel-soft:color-mix(in srgb,var(--release) 14%, var(--panel))}
 *{box-sizing:border-box}
 html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{
-  font:13px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);
+  font:13px/1.5 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg);color:var(--text);
   display:flex;flex-direction:column;
   /* 锁死文档滚动，只允许左右面板内部滚动，避免整窗跟着滑 */
   position:fixed;inset:0;
 }
-button,input,textarea,select{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);padding:7px 10px}
-button{cursor:pointer}button:hover{border-color:var(--channel)}button:disabled{opacity:.5;cursor:default}
-.primary{background:var(--channel);color:#fff;border-color:var(--channel)}
+button,input,textarea,select{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);padding:7px 10px}
+button{cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+button:hover{border-color:color-mix(in srgb,var(--accent) 40%, var(--line));background:var(--accent-bg);color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.primary:hover{background:color-mix(in srgb,var(--accent) 88%, #000);border-color:transparent;color:#fff}
 .danger{color:var(--bad)}
 .muted{color:var(--muted)}
 .small{font-size:12px}
@@ -44,16 +49,16 @@ button{cursor:pointer}button:hover{border-color:var(--channel)}button:disabled{o
 .check{display:flex;align-items:center;gap:8px;margin:0}
 textarea{resize:vertical;min-height:96px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--channel);outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 .toolbar{
   flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);
+  padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);
 }
 .toolbar h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.2px}
 .path{overflow-wrap:anywhere;flex:1;min-width:160px}
 .pill{
-  display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:10px;
   background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap;
 }
 .pill.channel{
@@ -64,17 +69,29 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 #split{
   flex:1;min-height:0;display:flex;
-  margin:12px 12px 86px;border:1px solid var(--line);border-radius:14px;
-  background:var(--panel);overflow:hidden;box-shadow:var(--shadow);
+  margin:8px 8px 86px;border:1px solid var(--line);border-radius:12px;
+  background:var(--panel);overflow:hidden;
+}
+#configPane,#midPane,#logPane{
+  min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px;
 }
 #configPane{
-  width:var(--left);flex:none;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px;
-  background:linear-gradient(180deg,var(--channel-soft),var(--panel) 28%);
-  border-right:1px solid transparent;
+  width:var(--left);flex:none;
+  background:var(--panel2);
 }
+#midPane{
+  flex:var(--mid-share) 1 0;min-width:260px;width:0;
+  background:var(--panel);
+}
+#logPane{
+  flex:calc(1 - var(--mid-share)) 1 0;min-width:260px;width:0;
+  display:flex;flex-direction:column;gap:12px;
+  background:var(--panel);
+}
+#logPane .progress-card{flex:1;min-height:0;display:flex;flex-direction:column;margin:0}
+#logPane .progress-card #log{flex:1;min-height:160px;max-height:none}
 .divider{width:8px;flex:none;cursor:col-resize;background:linear-gradient(90deg,transparent,var(--line-soft));touch-action:none}
-.divider:hover,.divider.dragging{background:color-mix(in srgb,var(--channel) 20%, var(--panel2))}
-#mainPane{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 14px 18px;background:linear-gradient(180deg,var(--panel),var(--panel2))}
+.divider:hover,.divider.dragging{background:color-mix(in srgb,var(--accent) 20%, var(--panel2))}
 
 .block{margin-bottom:14px}
 .block:last-child{margin-bottom:0}
@@ -85,7 +102,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   margin-bottom:12px;
 }
 .card:last-child{margin-bottom:0}
-.card.accent{border-color:color-mix(in srgb,var(--channel) 40%, var(--line));box-shadow:inset 3px 0 0 var(--channel)}
+.card.accent{border-color:color-mix(in srgb,var(--accent) 40%, var(--line));box-shadow:inset 3px 0 0 var(--accent)}
 .card h3{margin:0 0 10px;font-size:13px}
 .card-head{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -97,13 +114,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   font-size:15px;font-weight:800;letter-spacing:.2px;line-height:1.25;
 }
 .card-head .head-mark{
-  flex:none;width:4px;height:16px;border-radius:999px;background:var(--channel);
+  flex:none;width:4px;height:16px;border-radius:999px;background:var(--accent);
 }
 .card-head .head-kicker{
   display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
   font-size:11px;font-weight:700;letter-spacing:.3px;
-  color:var(--channel);background:var(--channel-soft);
-  border:1px solid color-mix(in srgb,var(--channel) 28%, var(--line));
+  color:var(--accent);background:var(--accent-bg);
+  border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line));
 }
 .card.notes-card .card-head .head-mark{background:var(--good)}
 .card.notes-card .card-head .head-kicker{
@@ -141,11 +158,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .seg button[aria-pressed="true"],
 .seg button[aria-pressed="true"]:hover{
   background:var(--channel);color:#fff;border-color:var(--channel);
-  box-shadow:0 4px 12px #1f2a3a24;
+  box-shadow:none;
 }
 body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"],
 body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:hover{
-  background:#2868df;border-color:#2868df;color:#fff;
+  background:var(--internal);border-color:var(--internal);color:#fff;
 }
 .seg button small{display:block;margin-top:3px;font-size:11px;font-weight:550;opacity:.78}
 .seg button[aria-pressed="true"] small{opacity:.92;color:#fff}
@@ -155,8 +172,8 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
   background:var(--panel2);color:var(--text);
 }
 .env-chip[aria-pressed="true"]{
-  border-color:var(--channel);background:var(--channel-soft);color:var(--channel);font-weight:750;
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--channel) 45%, transparent);
+  border-color:var(--accent);background:var(--accent-bg);color:var(--accent);font-weight:750;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%, transparent);
 }
 .env-chip[aria-pressed="true"] span{color:inherit;opacity:.85}
 .env-chip strong{display:block;font-size:12px}
@@ -169,12 +186,12 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
 .progress-card{padding-bottom:16px}
 .progress-banner{
   display:grid;gap:12px;padding:14px 16px;border-radius:12px;margin:0 0 12px;
-  border:1px solid color-mix(in srgb,var(--channel) 28%, var(--line));
-  background:linear-gradient(135deg,var(--channel-soft),var(--panel));
+  border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line));
+  background:linear-gradient(135deg,var(--accent-bg),var(--panel));
 }
 .progress-card[data-tone="running"] .progress-banner{
-  border-color:color-mix(in srgb,var(--channel) 55%, var(--line));
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--channel) 18%, transparent),0 10px 24px #1f2a3a14;
+  border-color:color-mix(in srgb,var(--accent) 55%, var(--line));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 18%, transparent),0 10px 24px #1f2a3a14;
 }
 .progress-card[data-tone="ok"] .progress-banner{
   border-color:color-mix(in srgb,var(--good) 45%, var(--line));
@@ -194,14 +211,42 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
 .progress-card[data-tone="ok"] .status{color:var(--good)}
 .progress-card[data-tone="warn"] .status{color:var(--warn)}
 .progress-card[data-tone="bad"] .status{color:var(--bad)}
-.progress-card[data-tone="running"] .status{color:var(--channel)}
+.progress-card[data-tone="running"] .status{color:var(--accent)}
 .phase{margin:6px 0 0;font-size:14px;font-weight:650;color:var(--text);line-height:1.45}
 .elapsed-badge{
   flex:none;align-self:center;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:750;
   background:var(--panel);border:1px solid var(--line);color:var(--text);font-variant-numeric:tabular-nums;
 }
 .elapsed-badge:empty{display:none}
-.spinner{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--channel);border-radius:50%;animation:spin 1s linear infinite;flex:none;margin-top:4px}
+.timing-row,.package-info{
+  display:grid;gap:6px;margin-top:10px;padding:10px 12px;border-radius:10px;
+  background:var(--panel);border:1px solid var(--line-soft);font-size:12px;
+}
+.timing-row div,.package-info div{display:flex;gap:8px;flex-wrap:wrap}
+.timing-row strong,.package-info strong{font-weight:750}
+.flow-banner{
+  margin:0 0 12px;padding:10px 12px;border-radius:10px;font-weight:750;font-size:13px;
+  color:var(--accent);background:var(--accent-bg);
+  border:1px solid color-mix(in srgb,var(--accent) 30%, var(--line));
+}
+.history-banner{
+  margin:0 0 12px;padding:10px 12px;border-radius:10px;font-weight:700;font-size:13px;
+  color:var(--warn);background:color-mix(in srgb,var(--warn) 12%, var(--panel));
+  border:1px solid color-mix(in srgb,var(--warn) 30%, var(--line));
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+}
+.history-banner span{flex:1;min-width:160px}
+.upload-meta{
+  display:grid;gap:8px;padding:12px;border-radius:10px;margin:0 0 12px;
+  background:var(--panel2);border:1px solid var(--line-soft);font-size:13px;
+}
+.upload-meta .row-line{display:flex;gap:8px;flex-wrap:wrap}
+.upload-meta strong{min-width:72px;color:var(--muted);font-weight:700}
+#uploadNotesPreview{
+  margin:0;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line-soft);
+  max-height:220px;overflow:auto;white-space:pre-wrap;
+}
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;flex:none;margin-top:4px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .platform-strip{display:flex;flex-wrap:wrap;gap:8px}
 .platform-chip{
@@ -213,7 +258,8 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
 .platform-chip.idle{color:var(--muted)}
 #log{background:var(--bg);padding:12px;border-radius:8px;min-height:120px;max-height:36vh;overflow:auto;border:1px solid var(--line-soft)}
 #log:empty{min-height:72px}
-#log:empty:before{content:'点击「预览命令」查看当前环境的打包命令；未预览的环境不展示';color:var(--muted)}
+#log:empty:before{content:'正式打包/上传的实时日志会显示在这里；「预览命令」在弹窗中查看，不会写入本区';color:var(--muted)}
+#previewBody{min-height:180px;max-height:min(520px,60vh);overflow:auto;background:var(--bg);padding:12px;border-radius:8px;border:1px solid var(--line-soft)}
 .artifact{border-top:1px solid var(--line-soft);padding:12px 0}
 .artifact:first-child{border-top:0;padding-top:0}
 .artifact p{overflow-wrap:anywhere;margin:4px 0}
@@ -235,8 +281,16 @@ summary{cursor:pointer;font-weight:650;color:var(--muted)}
 .history-row:first-child{border-top:0}
 .history-row span{flex:1;overflow-wrap:anywhere}
 #historyList{max-height:min(420px,55vh);overflow:auto}
-#resultDialog{width:min(860px,94vw)}
+#resultDialog{width:min(480px,92vw)}
+#resultDialog .hint{margin:0 0 10px}
+#resultDialog #resultMeta{margin-top:0}
 #resultArtifacts,#resultReceipts{margin-top:8px}
+.bulk-upload-bar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:0 0 12px;padding:10px 12px;border-radius:10px;
+  background:var(--channel-soft);border:1px solid color-mix(in srgb,var(--channel) 28%, var(--line));
+}
+.bulk-upload-bar .muted{flex:1;min-width:120px}
 .actions{
   position:fixed;bottom:0;left:0;right:0;z-index:5;
   display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;
@@ -244,13 +298,49 @@ summary{cursor:pointer;font-weight:650;color:var(--muted)}
 }
 .actions .muted{margin-right:auto}
 .actions .check{font-weight:650;white-space:nowrap}
-dialog{width:min(780px,90vw);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);padding:20px}
-dialog::backdrop{background:#0007}
-.dialogHead{display:flex;align-items:center;gap:12px;position:sticky;top:-20px;background:var(--panel);padding:10px 0}
-.dialogHead h3{flex:1;margin:0}
-@media(max-width:900px){
+dialog{
+  width:min(560px,92vw);max-height:min(85vh,900px);overflow:auto;
+  border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);
+  padding:0;box-shadow:0 12px 40px color-mix(in srgb,var(--text) 12%, transparent);
+}
+dialog::backdrop{background:#12161d73}
+#diffDialog,#previewDialog{width:min(720px,94vw)}
+.dialogHead{
+  display:flex;align-items:center;gap:10px;
+  position:sticky;top:0;z-index:2;margin:0;padding:12px 14px 12px 16px;
+  background:color-mix(in srgb,var(--panel) 88%, var(--panel2));
+  border-bottom:1px solid var(--line-soft);
+}
+.dialogHead h3{
+  flex:1;min-width:0;margin:0;padding-right:4px;
+  font-size:15px;font-weight:750;letter-spacing:.15px;line-height:1.35;
+}
+.dialog-close{
+  flex:none;width:32px;height:32px;padding:0;margin:0;
+  display:inline-grid;place-items:center;
+  border:none;border-radius:8px;background:transparent;color:var(--muted);
+  font:500 22px/1 system-ui,-apple-system,"Segoe UI",sans-serif;
+  cursor:pointer;
+}
+.dialog-close:hover{background:var(--panel2);color:var(--text)}
+.dialog-close:active{background:var(--line-soft)}
+.dialog-close:focus-visible{outline:2px solid var(--channel);outline-offset:1px}
+.dialog-close:disabled{opacity:.45;cursor:default}
+.dialog-body{padding:14px 16px 8px}
+.dialog-body > :first-child{margin-top:0}
+.dialog-body > :last-child{margin-bottom:0}
+.dialog-actions{
+  display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;
+  position:sticky;bottom:0;z-index:2;
+  margin-top:4px;padding:12px 16px 14px;
+  background:var(--panel);border-top:1px solid var(--line-soft);
+}
+@media(max-width:1100px){
   #split{flex-direction:column;margin:12px 12px 86px}
-  #configPane{width:100%!important;max-height:38vh;border-right:0;border-bottom:1px solid var(--line)}
+  #configPane,#midPane,#logPane{flex:none;width:100%!important;max-height:none}
+  #configPane{max-height:34vh;border-bottom:1px solid var(--line)}
+  #midPane{max-height:38vh;border-bottom:1px solid var(--line)}
+  #logPane{min-height:36vh}
   .divider{display:none}
   .env-grid,.seg{grid-template-columns:1fr 1fr}
   .actions .muted{display:none}
@@ -258,11 +348,9 @@ dialog::backdrop{background:#0007}
 @media(max-width:560px){.seg,.env-grid{grid-template-columns:1fr}}
 </style></head><body data-channel="env">
 <header class="toolbar">
-  <h1>打包上传</h1>
   <button type="button" id="choose">选择项目</button>
   <button type="button" id="refresh">刷新状态</button>
   <button type="button" id="openHistory">历史任务</button>
-  <button type="button" id="viewLastResult">查看上次结果</button>
   <span class="path muted" id="root">选择包含 iot 打包工具的 Flutter 项目</span>
   <span class="pill" id="branch">未连接</span>
   <span class="pill channel" id="channelBadge"><span class="dot"></span><span id="channelBadgeText">内测包 · prod</span></span>
@@ -356,9 +444,9 @@ dialog::backdrop{background:#0007}
     </details>
   </aside>
 
-  <div id="divider" class="divider" role="separator" aria-orientation="vertical" aria-label="左右分栏" tabindex="0"></div>
+  <div id="dividerLeft" class="divider" role="separator" aria-orientation="vertical" aria-label="调整左侧宽度" tabindex="0" data-pane="left"></div>
 
-  <main id="mainPane">
+  <section id="midPane" aria-label="更新说明与产物">
     <div id="error" class="notice error hidden" role="alert">
       <div class="row">
         <pre id="errorText" class="grow"></pre>
@@ -367,34 +455,16 @@ dialog::backdrop{background:#0007}
       </div>
     </div>
 
-    <section class="card accent progress-card" id="progressCard" data-tone="idle">
-      <div class="card-head">
-        <span class="head-mark" aria-hidden="true"></span>
-        <span class="head-kicker">构建</span>
-        <h3>任务进度</h3>
-        <button type="button" id="cancel" class="danger">取消任务</button>
-      </div>
-      <div class="progress-banner" role="status" aria-live="polite">
-        <div class="progress-main">
-          <span id="spinner" class="spinner hidden" aria-hidden="true"></span>
-          <div class="progress-copy">
-            <div id="state" class="status">尚未开始</div>
-            <p id="phase" class="phase">先选择项目、核对左侧参数，再开始构建。</p>
-          </div>
-          <span class="elapsed-badge" id="elapsed"></span>
-        </div>
-        <div id="platforms" class="platform-strip"></div>
-      </div>
-      <p class="small muted">切换模块不影响任务。退出桌面程序会请求取消当前任务；请先等待任务结束或取消完成。取消上传后需核对服务端，避免重复上传。</p>
-      <pre id="log" aria-label="构建实时日志"></pre>
-      <label class="check"><input id="follow" type="checkbox" checked>跟随最新日志</label>
-    </section>
+    <div id="historyBanner" class="history-banner hidden">
+      <span>正在查看历史任务，不会影响你发起新的打包。确认后可上传该历史产物。</span>
+      <button type="button" id="leaveHistory">返回新打包</button>
+    </div>
 
     <section class="card notes-card">
       <div class="card-head">
         <span class="head-mark" aria-hidden="true"></span>
         <span class="head-kicker">上传</span>
-        <h3>更新说明与上传</h3>
+        <h3>更新说明</h3>
         <div class="notes-mode" role="radiogroup" aria-label="更新说明模式">
           <button type="button" data-notes-mode="shared" aria-pressed="true">共用</button>
           <button type="button" data-notes-mode="split" aria-pressed="false">独立</button>
@@ -424,23 +494,63 @@ dialog::backdrop{background:#0007}
       </select>
     </section>
 
-    <section class="card">
+    <section class="card" id="sessionResultCard">
       <div class="card-head">
         <span class="head-mark" aria-hidden="true"></span>
-        <span class="head-kicker">结果</span>
-        <h3>产物与上传结果</h3>
-        <button type="button" id="openResult" class="primary">查看产物与结果</button>
+        <span class="head-kicker">本次</span>
+        <h3>本次产物与结果</h3>
+        <button type="button" id="openResult" class="primary">打开结果</button>
       </div>
-      <p class="hint">打包结束后会弹出结果窗口。也可点上方按钮或顶栏「查看上次结果」随时回看；未勾选自动上传时可在弹窗中点「上传此包」。</p>
+      <p class="hint">仅展示本窗口当前/刚完成的任务。历史包见下方列表。手动上传会先预览包信息与更新说明。</p>
       <div id="artifactSummary" class="artifact-summary muted">
-        <strong id="artifactSummaryText">暂无产物</strong>
+        <strong id="artifactSummaryText">本次暂无产物</strong>
       </div>
       <div class="hidden" aria-hidden="true">
         <div id="artifacts"></div>
         <div id="receipts"></div>
       </div>
     </section>
-  </main>
+
+    <section class="card" id="historyCard">
+      <div class="card-head">
+        <span class="head-mark" aria-hidden="true"></span>
+        <span class="head-kicker">历史</span>
+        <h3>历史打包</h3>
+      </div>
+      <p class="hint">查看过往结果与产物；不会重新构建，也不会改掉当前配置。</p>
+      <div id="historyList"></div>
+      <div class="hidden"><select id="history"></select><button type="button" id="viewHistory">查看任务</button></div>
+    </section>
+  </section>
+
+  <div id="dividerRight" class="divider" role="separator" aria-orientation="vertical" aria-label="调整右侧宽度" tabindex="0" data-pane="right"></div>
+
+  <aside id="logPane" aria-label="打包日志">
+    <section class="card accent progress-card" id="progressCard" data-tone="idle">
+      <div class="card-head">
+        <span class="head-mark" aria-hidden="true"></span>
+        <span class="head-kicker">日志</span>
+        <h3>打包进度与日志</h3>
+        <button type="button" id="cancel" class="danger">取消任务</button>
+      </div>
+      <div id="flowBanner" class="flow-banner hidden" role="status" aria-live="polite"></div>
+      <div class="progress-banner" role="status" aria-live="polite">
+        <div class="progress-main">
+          <span id="spinner" class="spinner hidden" aria-hidden="true"></span>
+          <div class="progress-copy">
+            <div id="state" class="status">尚未开始</div>
+            <p id="phase" class="phase">先选择左侧环境配置，再开始构建。</p>
+          </div>
+          <span class="elapsed-badge" id="elapsed"></span>
+        </div>
+        <div id="platforms" class="platform-strip"></div>
+        <div id="timing" class="timing-row hidden"></div>
+        <div id="packageInfo" class="package-info hidden"></div>
+      </div>
+      <pre id="log" aria-label="构建实时日志"></pre>
+      <label class="check"><input id="follow" type="checkbox" checked>跟随最新日志</label>
+    </section>
+  </aside>
 </div>
 
 <div class="actions">
@@ -450,50 +560,80 @@ dialog::backdrop{background:#0007}
   <button type="button" id="build" class="primary">开始构建</button>
 </div>
 
-<dialog id="historyDialog">
-  <div class="dialogHead">
-    <h3>历史任务</h3>
-    <button type="button" id="closeHistory">关闭</button>
-  </div>
-  <p class="hint">完整日志在项目 build/iot-mcp，安装包按原规则放入 build_iot。查看历史不会重新构建。</p>
-  <div id="historyList"></div>
-  <div class="hidden"><select id="history"></select><button type="button" id="viewHistory">查看任务</button></div>
-</dialog>
-
 <dialog id="resultDialog">
   <div class="dialogHead">
     <h3 id="resultTitle">产物与上传结果</h3>
-    <button type="button" id="closeResult">关闭</button>
+    <button type="button" class="dialog-close" id="closeResult" aria-label="关闭" title="关闭">×</button>
   </div>
-  <p class="hint" id="resultHint">未勾选自动上传也可点「上传此包」；也可从「历史任务」找回产物再上传，无需重新构建。</p>
-  <div id="resultArtifacts"></div>
-  <div id="resultReceipts"></div>
+  <div class="dialog-body">
+    <p class="hint" id="resultHint">未勾选自动上传也可点「上传此包」；多个包可用「一键上传」。历史产物请从「历史任务」进入后再上传。</p>
+    <div id="resultMeta" class="package-info"></div>
+    <div id="resultArtifacts"></div>
+    <div id="resultReceipts"></div>
+  </div>
 </dialog>
 
 <dialog id="confirm">
-  <div class="dialogHead"><h3>构建前代码检查</h3></div>
-  <pre id="warnings"></pre>
-  <p>是否继续使用当前代码打包？不会自动拉取或提交代码。</p>
-  <div class="row"><button type="button" id="decline">取消打包</button><button type="button" id="approve" class="primary">继续使用当前代码打包</button></div>
+  <div class="dialogHead">
+    <h3>构建前代码检查</h3>
+    <button type="button" class="dialog-close" id="closeConfirm" aria-label="关闭" title="关闭">×</button>
+  </div>
+  <div class="dialog-body">
+    <pre id="warnings"></pre>
+    <p>是否继续使用当前代码打包？不会自动拉取或提交代码。</p>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" id="decline">取消打包</button>
+    <button type="button" id="approve" class="primary">继续使用当前代码打包</button>
+  </div>
 </dialog>
 <dialog id="uploadConfirm">
-  <div class="dialogHead"><h3>确认上传产物</h3></div>
-  <pre id="uploadPlan"></pre>
-  <div id="uploadError" class="notice error hidden" role="alert"></div>
-  <div class="row"><button type="button" id="declineUpload">取消</button><button type="button" id="approveUpload" class="primary">确认上传</button></div>
+  <div class="dialogHead">
+    <h3>确认上传产物</h3>
+    <button type="button" class="dialog-close" id="closeUpload" aria-label="关闭" title="关闭">×</button>
+  </div>
+  <div class="dialog-body">
+    <p class="hint">请核对包信息与更新说明，确认无误后再开始上传。</p>
+    <div id="uploadMeta" class="upload-meta"></div>
+    <label class="field">更新说明预览
+      <pre id="uploadNotesPreview"></pre>
+    </label>
+    <div id="uploadError" class="notice error hidden" role="alert"></div>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" id="declineUpload">取消</button>
+    <button type="button" id="approveUpload" class="primary">确认并开始上传</button>
+  </div>
 </dialog>
 <dialog id="diffDialog">
-  <div class="dialogHead"><h3>真实代码差异</h3><button type="button" id="closeDiff">关闭</button></div>
-  <p id="diffHint"></p>
-  <pre id="diff"></pre>
-  <button type="button" id="nextDiff">读取下一页</button>
+  <div class="dialogHead">
+    <h3>真实代码差异</h3>
+    <button type="button" class="dialog-close" id="closeDiff" aria-label="关闭" title="关闭">×</button>
+  </div>
+  <div class="dialog-body">
+    <p id="diffHint"></p>
+    <pre id="diff"></pre>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" id="nextDiff">读取下一页</button>
+  </div>
+</dialog>
+<dialog id="previewDialog">
+  <div class="dialogHead">
+    <h3>命令预览</h3>
+    <button type="button" class="dialog-close" id="closePreview" aria-label="关闭" title="关闭">×</button>
+  </div>
+  <div class="dialog-body">
+    <p class="hint">仅预览当前配置将执行的命令，保存在内存中，不会写入下方任务进度日志，也不会落盘。</p>
+    <pre id="previewBody" aria-label="命令预览内容"></pre>
+  </div>
 </dialog>
 
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-let S={},draftLoaded=false,saveTimer=null,localBusy=false,uploadIndex=null,uploadNotes='',changeArgs={},lastChanges={};
-let wasRunning=false,lastAutoResult='';
+let S={},draftLoaded=false,saveTimer=null,localBusy=false,uploadIndex=null,uploadNotes='',uploadBatch=null,changeArgs={},lastChanges={};
+let wasRunning=false,lastAutoResult='',expectingPreview=false,localStartAt=null;
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node};
 const fields=['channel','environment','artifact','includeAab','iosMethod','exportOptionsPlist','obfuscate','upload','email','notes','notesMode','notesIos','notesAndroid'];
 let debugDefaults=null;
@@ -676,9 +816,10 @@ for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]')){
 
 function busy(){
   const locked=!!S.busy||localBusy;
-  for(const id of ['choose','connect','build','preview','viewHistory','changes','pickPlist','openHistory','viewLastResult','openResult']){
+  for(const id of ['choose','connect','build','preview','viewHistory','changes','pickPlist','openHistory','leaveHistory']){
     $(id).disabled=locked||!!S.running;
   }
+  $('openResult').disabled=locked||!!S.running||!currentArtifacts().length;
   for(const id of fields)$(id).disabled=locked||!!S.running;
   for(const button of document.querySelectorAll('.seg [data-channel]'))button.disabled=locked||!!S.running;
   for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]'))button.disabled=locked||!!S.running;
@@ -686,9 +827,11 @@ function busy(){
   $('cancel').disabled=locked||!S.running;
   $('approve').disabled=locked;
   $('decline').disabled=locked;
+  $('closeConfirm').disabled=locked;
   $('approveUpload').disabled=locked||!!S.running;
   $('declineUpload').disabled=locked;
-  for(const button of document.querySelectorAll('#historyList button, #artifacts button, #receipts button')){
+  $('closeUpload').disabled=locked;
+  for(const button of document.querySelectorAll('#historyList button, #artifacts button, #receipts button, #resultArtifacts button, #resultReceipts button')){
     button.disabled=locked||!!S.running;
   }
   formRules();
@@ -716,16 +859,212 @@ function changesArtifact(){
   if(artifact==='aab')return 'aab';
   return 'apk';
 }
+function asEpochSeconds(value){
+  if(value==null||value==='')return null;
+  const n=typeof value==='number'?value:Number(value);
+  if(!Number.isFinite(n)||n<=0)return null;
+  // MCP 用 time.time() 秒；若误传毫秒则归一化
+  return n>1e12?n/1000:n;
+}
+function formatTime(epoch){
+  const sec=asEpochSeconds(epoch);
+  if(!sec)return '';
+  try{return new Date(sec*1000).toLocaleString()}catch(_){return ''}
+}
+function formatDuration(start,end){
+  const from=asEpochSeconds(start);
+  if(!from)return '';
+  const to=asEpochSeconds(end);
+  const seconds=Math.max(0,Math.floor((to==null?Date.now()/1000:to)-from));
+  const m=Math.floor(seconds/60),s=seconds%60;
+  return m+'分 '+s+'秒';
+}
+function isLiveClock(job){
+  return !!(S.running||S.flow)||['running','cancelling','querying'].includes(job?.state);
+}
+function syncLocalStart(job){
+  const start=asEpochSeconds(job?.started_at)||asEpochSeconds((S.buildJob||{}).started_at);
+  if(isLiveClock(job)){
+    if(start)localStartAt=start;
+    else if(localStartAt==null)localStartAt=Date.now()/1000;
+  }else if(start){
+    localStartAt=start;
+  }else if(!job?.job_id){
+    localStartAt=null;
+  }
+}
+function clockStart(job,build){
+  return asEpochSeconds(job?.started_at)||asEpochSeconds(build?.started_at)||localStartAt;
+}
+function refreshElapsed(){
+  const job=S.job||{},build=S.buildJob||{};
+  syncLocalStart(job);
+  const start=clockStart(job,build);
+  const end=asEpochSeconds(job.finished_at||build.finished_at);
+  const live=isLiveClock(job)&&end==null;
+  $('elapsed').textContent=start?formatDuration(start,live?null:end):'';
+  // 构建静默期 host 不一定推送；进行中每秒重算「耗时」行
+  if(live&&start&&!$('timing').classList.contains('hidden'))fillMetaBox($('timing'),job,build);
+}
+function shortSha(value){
+  const text=String(value||'');
+  return text.length>16?text.slice(0,12)+'…':text;
+}
+function artifactKind(path){
+  return /\.ipa$/i.test(path||'')?'iOS IPA':/\.aab$/i.test(path||'')?'Android AAB':'Android APK';
+}
+function appInfoLines(info){
+  if(!info||typeof info!=='object')return[];
+  const version=info.version||info.versionName||info.build_name||'';
+  const build=info.buildNumber||info.build_number||info.versionCode||'';
+  const lines=[];
+  if(version||build){
+    lines.push(['版本号',version||'—']);
+    lines.push(['编译号',build||'—']);
+    if(version&&build)lines.push(['完整版本',version+'+'+build]);
+  }
+  const buildId=info.internalBuildId||info.internal_build_id||'';
+  const git=info.gitCommitShort||info.gitCommit||info.commit||'';
+  const stamp=info.buildStamp||info.build_time||'';
+  if(buildId)lines.push(['构建编号',buildId]);
+  if(git)lines.push(['Git 提交',git]);
+  if(stamp)lines.push(['构建时间',stamp]);
+  if(info.appName)lines.push(['应用名',info.appName]);
+  if(info.packageId)lines.push(['包名',info.packageId]);
+  return lines;
+}
+function fillMetaBox(box,job,build){
+  box.replaceChildren();
+  const source=build||job||{};
+  syncLocalStart(job);
+  const start=clockStart(job,source);
+  const end=asEpochSeconds(job.finished_at||source.finished_at);
+  const live=isLiveClock(job)&&end==null;
+  const started=formatTime(start);
+  const finished=formatTime(end);
+  const duration=formatDuration(start,live?null:end);
+  const env=source.environment||job.environment||'—';
+  const platforms=(job.platform_results||source.platform_results||[])
+    .map(p=>String(p.platform||'').toUpperCase()+(p.complete?'✓':'…'))
+    .join(' · ')||((source.platforms||[]).join(' · ')||'—');
+  const info=S.appInfo||source.app_info||source.appInfo||job.app_info||{};
+  const lines=[
+    ...appInfoLines(info),
+    ['开始',started||'—'],
+    ['结束',finished||(live||S.running?'进行中':'—')],
+    ['耗时',duration||'—'],
+    ['环境',env],
+    ['平台',platforms],
+  ];
+  for(const [label,value] of lines){
+    const row=el('div');
+    row.append(Object.assign(el('strong'),{textContent:label+'：'}),document.createTextNode(value));
+    box.append(row);
+  }
+  const artifacts=currentArtifacts();
+  if(artifacts.length){
+    const list=el('div');
+    list.append(Object.assign(el('strong'),{textContent:'产物：'}));
+    list.append(document.createTextNode(artifacts.map(a=>artifactKind(a.path)+' '+(a.label||a.path?.split(/[\\/]/).pop()||'')).join('； ')));
+    box.append(list);
+  }
+}
+
+function isUploadablePath(path){
+  return /\.(apk|ipa)$/i.test(path||'')&&!/-appstore\.ipa$/i.test(path||'');
+}
+function uploadableEntries(){
+  return currentArtifacts()
+    .map((a,index)=>({a,index}))
+    .filter(({a})=>isUploadablePath(a.path));
+}
+function fillUploadMeta(rows){
+  const meta=$('uploadMeta');meta.replaceChildren();
+  for(const [k,v] of rows){
+    const line=el('div');line.className='row-line';
+    line.append(Object.assign(el('strong'),{textContent:k}),document.createTextNode(v));
+    meta.append(line);
+  }
+}
+function openUploadConfirm(a,index){
+  const notes=notesForPath(a.path);
+  if(!notes){alert('上传前请填写本次更新说明');return}
+  uploadBatch=null;
+  uploadIndex=index;
+  uploadNotes=notes;
+  $('uploadError').textContent='';$('uploadError').classList.add('hidden');
+  $('approveUpload').textContent='确认并开始上传';
+  const label=notesMode()==='shared'
+    ?'共用更新说明（iOS / Android）'
+    :(/\.ipa$/i.test(a.path)?'iOS 更新说明':'Android 更新说明');
+  const env=((S.buildJob||S.job)?.environment)||'prod';
+  fillUploadMeta([
+    ...appInfoLines(S.appInfo||(S.buildJob||{}).app_info||{}),
+    ['类型',artifactKind(a.path)],
+    ['文件',a.label||a.path?.split(/[\\/]/).pop()||'产物'],
+    ['路径',a.path||'—'],
+    ['SHA-256',a.sha256?shortSha(a.sha256):'—'],
+    ['启动环境',env],
+    ['上传者',$('email').value.trim()||'本机 Git 邮箱'],
+    ['说明类型',label],
+  ]);
+  $('uploadNotesPreview').textContent=notes;
+  $('uploadConfirm').showModal();
+}
+function openBulkUploadConfirm(){
+  const items=uploadableEntries();
+  if(items.length<2){alert('至少需要两个可上传的包');return}
+  for(const {a} of items){
+    if(!notesForPath(a.path)){
+      alert(notesMode()==='split'
+        ?'独立模式下请先填写 iOS / Android 各自的更新说明'
+        :'上传前请填写本次更新说明');
+      return;
+    }
+  }
+  uploadIndex=null;
+  uploadNotes='';
+  uploadBatch=items.map(({a,index})=>({index,notes:notesForPath(a.path),path:a.path,kind:artifactKind(a.path),label:a.label||a.path?.split(/[\\/]/).pop()||'产物'}));
+  $('uploadError').textContent='';$('uploadError').classList.add('hidden');
+  $('approveUpload').textContent=uploadBatch.length===2?'确认并依次上传两个包':`确认并依次上传 ${uploadBatch.length} 个包`;
+  const env=((S.buildJob||S.job)?.environment)||'prod';
+  fillUploadMeta([
+    ...appInfoLines(S.appInfo||(S.buildJob||{}).app_info||{}),
+    ['数量',String(uploadBatch.length)+' 个包，将按顺序依次上传'],
+    ['产物',uploadBatch.map(item=>item.kind+' · '+item.label).join('； ')],
+    ['启动环境',env],
+    ['上传者',$('email').value.trim()||'本机 Git 邮箱'],
+    ['说明类型',notesMode()==='shared'?'共用更新说明（iOS / Android）':'独立更新说明（按平台分别使用）'],
+  ]);
+  if(notesMode()==='shared'){
+    $('uploadNotesPreview').textContent=uploadBatch[0].notes;
+  }else{
+    $('uploadNotesPreview').textContent=uploadBatch.map(item=>`【${item.kind}】\n${item.notes}`).join('\n\n');
+  }
+  $('uploadConfirm').showModal();
+}
 
 function paintArtifacts(box,receiptsBox){
   box.replaceChildren();
   const artifacts=currentArtifacts();
+  const uploadable=uploadableEntries();
+  if(box.id==='resultArtifacts'&&uploadable.length>=2){
+    const bar=el('div');bar.className='bulk-upload-bar';
+    const btn=el('button',uploadable.length===2?'一键上传两个包':`一键上传 ${uploadable.length} 个包`);
+    btn.type='button';btn.id='uploadAll';btn.className='primary';
+    btn.disabled=!!S.running||!!S.busy||localBusy;
+    btn.onclick=()=>openBulkUploadConfirm();
+    bar.append(btn);
+    const hint=el('span','依次上传：'+uploadable.map(({a})=>artifactKind(a.path)).join('、'));
+    hint.className='muted small';
+    bar.append(hint);
+    box.append(bar);
+  }
   if(!artifacts.length){box.append(el('p','暂无产物'));}
   artifacts.forEach((a,index)=>{
     const row=el('div');row.className='artifact';
     const head=el('div');head.className='artifact-head';
-    const kind=/\.ipa$/i.test(a.path||'')?'iOS':/\.aab$/i.test(a.path||'')?'Android AAB':'Android APK';
-    head.append(el('strong',kind+' · '+(a.label||a.path?.split(/[\\/]/).pop()||'产物')));
+    head.append(el('strong',artifactKind(a.path)+' · '+(a.label||a.path?.split(/[\\/]/).pop()||'产物')));
     const receipt=currentReceipts().find(u=>u.path===a.path);
     head.append(receiptTag(receipt?.status||''));
     if(!receipt)head.lastChild.textContent='已构建 · 未上传';
@@ -736,22 +1075,10 @@ function paintArtifacts(box,receiptsBox){
     const open=el('button','在文件夹中显示');open.type='button';
     open.onclick=()=>operation('openArtifact',{index});
     row.append(open);
-    if(/\.(apk|ipa)$/i.test(a.path||'')&&!/-appstore\.ipa$/i.test(a.path||'')){
+    if(isUploadablePath(a.path)){
       const upload=el('button','上传此包');upload.type='button';upload.className='primary';
       upload.disabled=!!S.running||!!S.busy;
-      upload.onclick=()=>{
-        const notes=notesForPath(a.path);
-        if(!notes){alert('上传前请填写本次更新说明');return}
-        uploadIndex=index;
-        uploadNotes=notes;
-        $('uploadError').textContent='';$('uploadError').classList.add('hidden');
-        $('approveUpload').textContent='确认上传';
-        const label=notesMode()==='shared'
-          ?'共用更新说明（iOS / Android）'
-          :(/\.ipa$/i.test(a.path)?'iOS 更新说明':'Android 更新说明');
-        $('uploadPlan').textContent=a.path+'\n默认启动环境：'+((S.buildJob||S.job)?.environment||'prod')+'\n上传者：'+($('email').value.trim()||'本机 Git 邮箱')+'\n\n'+label+'：\n'+notes;
-        $('uploadConfirm').showModal();
-      };
+      upload.onclick=()=>openUploadConfirm(a,index);
       row.append(document.createTextNode(' '),upload);
     }
     box.append(row);
@@ -777,7 +1104,7 @@ function renderArtifactSummary(){
   const summary=$('artifactSummary');
   summary.replaceChildren(text);
   if(!artifacts.length){
-    text.textContent='暂无产物';
+    text.textContent=S.historyBrowse?'历史任务暂无产物记录':'本次暂无产物（重启后不自动带回上次结果）';
     summary.classList.add('muted');
     return;
   }
@@ -785,7 +1112,7 @@ function renderArtifactSummary(){
   const uploaded=receipts.filter(u=>u.status==='uploaded').length;
   const uncertain=receipts.filter(u=>u.status==='uncertain').length;
   const failed=receipts.filter(u=>u.status==='failed').length;
-  text.textContent=`共 ${artifacts.length} 个产物`+(receipts.length?` · 上传记录 ${receipts.length}`:'');
+  text.textContent=(S.historyBrowse?'历史 · ':'本次 · ')+`共 ${artifacts.length} 个产物`+(receipts.length?` · 上传记录 ${receipts.length}`:'');
   if(uploaded)summary.append(receiptTag('uploaded'));
   if(uncertain)summary.append(receiptTag('uncertain'));
   if(failed)summary.append(receiptTag('failed'));
@@ -805,16 +1132,28 @@ function openResultDialog(){
     cancelled:'已取消',succeeded:'完成',failed:'失败',partial:'部分完成'
   };
   const state=names[job.state]||names[build.state]||'产物与上传结果';
-  $('resultTitle').textContent='产物与上传结果 · '+state;
+  $('resultTitle').textContent=(S.historyBrowse?'历史结果':'本次结果')+' · '+state;
   const env=build.environment||job.environment;
   $('resultHint').textContent=env
-    ?`默认启动环境：${env}。未勾选自动上传也可点「上传此包」；也可从「历史任务」找回产物再上传。`
-    :'未勾选自动上传也可点「上传此包」；也可从「历史任务」找回产物再上传，无需重新构建。';
+    ?`默认启动环境：${env}。手动上传会先预览包信息与更新说明，确认后再开始。`
+    :'手动上传会先预览包信息与更新说明，确认后再开始。历史包请从「历史任务」进入。';
+  fillMetaBox($('resultMeta'),job,build);
   renderArtifacts();
   if(!$('resultDialog').open)$('resultDialog').showModal();
 }
 
+function renderTimingAndPackage(job,useJobStatus){
+  const timing=$('timing'),info=$('packageInfo');
+  const finished=['succeeded','failed','partial','cancelled'].includes(job.state);
+  const show=useJobStatus&&(S.running||finished||job.started_at);
+  timing.classList.toggle('hidden',!show);
+  info.classList.toggle('hidden',!(useJobStatus&&finished&&currentArtifacts().length));
+  if(show)fillMetaBox(timing,job,S.buildJob||{});
+  if(!info.classList.contains('hidden'))fillMetaBox(info,job,S.buildJob||{});
+}
+
 function progressTone(job,useJobStatus,showingPreview){
+  if(S.flow||S.busy)return 'running';
   if(S.running||job.state==='running'||job.state==='cancelling'||job.state==='querying')return 'running';
   if(!useJobStatus&&showingPreview)return 'idle';
   if(job.state==='succeeded')return 'ok';
@@ -823,10 +1162,32 @@ function progressTone(job,useJobStatus,showingPreview){
   return 'idle';
 }
 
+window.__facSetTheme=function(theme){
+  const dark=theme==='dark';
+  S.dark=dark;
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  document.body.classList.toggle('dark',dark);
+};
+window.__facSetAccent=function(hex){
+  const raw=String(hex||'').trim();
+  const h=raw.startsWith('#')?raw:('#'+raw);
+  if(!/^#[0-9a-fA-F]{6}$/.test(h))return;
+  const root=document.documentElement;
+  const soft='color-mix(in srgb, '+h+' 16%, var(--panel))';
+  const deep='color-mix(in srgb, '+h+' 78%, #000)';
+  const set=(k,v)=>root.style.setProperty(k,v);
+  set('--accent',h);set('--blue',h);set('--send',h);set('--internal',h);
+  set('--soft',soft);set('--accent-bg',soft);set('--accent-deep',deep);
+  // 内测包类型跟主题色；其它包类型仍用各自语义色。
+  if(document.body.dataset.channel==='env'||!document.body.dataset.channel){
+    set('--channel',h);set('--channel-soft',soft);
+  }
+};
 window.translationHost=function(state){
   if((state.revision||0)<(S.revision||0))return;
   S=state;
-  document.body.classList.toggle('dark',!!S.dark);
+  window.__facSetTheme(S.dark?'dark':'light');
+  if(S.accent)window.__facSetAccent(S.accent);
   if(!draftLoaded&&S.ready){
     fields.forEach(id=>{
       if(S.draft&&id in S.draft){
@@ -854,30 +1215,39 @@ window.translationHost=function(state){
     querying:'正在读取任务',unavailable:'任务无法读取',running:'执行中',cancelling:'正在取消',
     cancelled:'已取消',succeeded:'完成',failed:'失败',partial:'部分完成'
   };
-  const previewAware='previewLog' in S;
-  const showingPreview=previewAware&&!S.running&&!S.showBuildLog&&!!S.previewLog;
-  const idleNoPreview=previewAware&&!S.running&&!S.showBuildLog&&!S.previewLog;
-  const useJobStatus=!previewAware||S.running||!!S.showBuildLog;
-  const stateLabel=useJobStatus?(names[job.state]||'尚未开始'):(showingPreview?'命令预览':'尚未开始');
+  const useJobStatus=true;
+  const stateLabel=S.flow?'处理中':(names[job.state]||'尚未开始');
   $('state').textContent=stateLabel;
-  $('phase').textContent=job.error
+  $('phase').textContent=S.flow
+    ||job.error
     ||(job.state==='running'&&job.managed_here===false?'此任务由其它服务启动或服务曾中断，状态待核对；可刷新查询，不能在此取消。'
-    :job.state==='unavailable'?'请重试查询或选择其它历史任务。'
-    :job.state==='querying'?'正在读取历史任务…'
-    :S.running?(job.progress?.message||'准备任务')
-    :showingPreview?'当前环境的预览仅保存在内存，重启后需重新预览'
-    :idleNoPreview?'切换到其它环境时，仅展示该环境已预览过的命令'
-    :job.state==='succeeded'?'打包完成，已弹出产物与上传结果。'
-    :job.state==='partial'?'部分完成：请在结果弹窗核对产物与上传状态。'
-    :job.state==='failed'?'打包失败，请查看日志后重试。'
+    :job.state==='unavailable'?'请重试查询或从「历史任务」选择其它记录。'
+    :job.state==='querying'?(S.historyBrowse?'正在读取历史任务详情…':'正在读取任务…')
+    :S.running?(job.progress?.message||'脚本执行中，请稍候…')
+    :job.state==='succeeded'?(S.historyBrowse?'历史任务已完成。':'打包完成，可查看产物基本信息或手动上传。')
+    :job.state==='partial'?'部分完成：请在结果中核对产物与上传状态。'
+    :job.state==='failed'?'打包失败，请查看下方日志后重试。'
     :job.state==='cancelled'?'任务已取消。若上传已发出，请核对服务端。'
-    :job.state?'任务已结束，可点「查看产物与结果」。':'等待开始构建');
-  $('progressCard').dataset.tone=progressTone(job,useJobStatus,showingPreview);
-  $('spinner').classList.toggle('hidden',!(S.running||job.state==='running'||job.state==='cancelling'||job.state==='querying'));
+    :job.state?'任务已结束。':'等待开始构建；命令预览请点「预览命令」弹窗查看');
+  const flow=$('flowBanner');
+  if(S.flow){flow.textContent=S.flow;flow.classList.remove('hidden')}
+  else flow.classList.add('hidden');
+  $('historyBanner').classList.toggle('hidden',!S.historyBrowse);
+  $('progressCard').dataset.tone=progressTone(job,useJobStatus,false);
+  $('spinner').classList.toggle('hidden',!(S.flow||S.busy||S.running||job.state==='running'||job.state==='cancelling'||job.state==='querying'));
+  // 正式任务日志；预览内容只进弹窗，绝不写入 #log。
   const logText=S.log||'';
   if($('log').textContent!==logText){
     $('log').textContent=logText;
     if($('follow').checked)$('log').scrollTop=$('log').scrollHeight;
+  }
+  if('previewLog' in S){
+    const previewText=S.previewLog||'';
+    if($('previewBody').textContent!==previewText)$('previewBody').textContent=previewText;
+    if(expectingPreview){
+      if(!$('previewDialog').open)$('previewDialog').showModal();
+      if(!S.busy&&!S.flow)expectingPreview=false;
+    }
   }
   const platforms=$('platforms');platforms.replaceChildren();
   for(const p of job.platform_results||[]){
@@ -886,22 +1256,23 @@ window.translationHost=function(state){
     chip.textContent=String(p.platform||'').toUpperCase()+' · '+(p.complete?'完成':'未完成');
     platforms.append(chip);
   }
-  if(S.running&&!(job.platform_results||[]).length){
+  if((S.running||S.flow)&&!(job.platform_results||[]).length){
     const chip=el('span');chip.className='platform-chip idle';
-    chip.textContent=job.progress?.message||'任务进行中';
+    chip.textContent=S.flow||job.progress?.message||'任务进行中';
     platforms.append(chip);
   }
+  renderTimingAndPackage(job,useJobStatus);
+  refreshElapsed();
   renderArtifacts();
   if($('resultDialog').open){
-    const env=(S.buildJob||job).environment;
-    $('resultTitle').textContent='产物与上传结果 · '+stateLabel;
-    if(env)$('resultHint').textContent=`默认启动环境：${env}。未勾选自动上传也可点「上传此包」；也可从「历史任务」找回产物再上传。`;
+    $('resultTitle').textContent=(S.historyBrowse?'历史结果':'本次结果')+' · '+stateLabel;
+    fillMetaBox($('resultMeta'),job,S.buildJob||{});
   }
 
   const finished=['succeeded','failed','partial','cancelled'].includes(job.state);
   if(S.running){
     wasRunning=true;
-  }else if(wasRunning&&finished){
+  }else if(wasRunning&&finished&&!S.historyBrowse){
     wasRunning=false;
     const key=`${job.job_id||''}|${job.state}|${currentArtifacts().length}|${currentReceipts().length}`;
     if(key!==lastAutoResult){
@@ -914,20 +1285,38 @@ window.translationHost=function(state){
   history.replaceChildren(...(S.status?.recent_jobs||[]).map(id=>{
     const h=(S.status?.recent_tasks||[]).find(t=>t.job_id===id);
     const label=h
-      ?[h.started_at?new Date(h.started_at*1000).toLocaleString():'',h.operation==='upload'?'上传':h.debug?'Debug 构建':'Release 构建',(h.platforms||[]).join('+'),h.environment||'正式渠道',names[h.state]||h.state].join(' · ')
+      ?[
+        (()=>{const t=asEpochSeconds(h.started_at);return t?new Date(t*1000).toLocaleString():''})(),
+        (()=>{const t=asEpochSeconds(h.finished_at);return t?('至 '+new Date(t*1000).toLocaleTimeString()):''})(),
+        h.operation==='upload'?'上传':h.debug?'Debug 构建':'Release 构建',
+        (h.platforms||[]).join('+'),
+        h.environment||'正式渠道',
+        names[h.state]||h.state,
+      ].filter(Boolean).join(' · ')
       :id;
     return new Option(label,id);
   }));
   if([...history.options].some(o=>o.value===selected))history.value=selected;
   const historyList=$('historyList');historyList.replaceChildren();
+  const historyLocal=S.historyLocal||{};
   for(const option of history.options){
     const row=el('div');row.className='history-row';
     row.append(el('span',option.text));
-    const button=el('button',option.value===job.job_id?'当前任务':'查看');
+    const locals=historyLocal[option.value]||[];
+    if(locals.length){
+      const view=el('button','查看');
+      view.type='button';
+      view.title=locals.length===1
+        ?('在文件夹中显示：'+(locals[0].label||locals[0].path||''))
+        :('本地仍有 '+locals.length+' 个产物');
+      view.disabled=!!S.busy||localBusy;
+      view.onclick=()=>operation('openHistoryLocal',{jobId:option.value});
+      row.append(view);
+    }
+    const button=el('button',option.value===job.job_id&&S.historyBrowse?'当前查看':'查看结果');
     button.type='button';
     button.disabled=!!S.running||!!S.busy||localBusy;
     button.onclick=async()=>{
-      $('historyDialog').close();
       await operation('history',{jobId:option.value});
       if(!S.running)openResultDialog();
     };
@@ -942,13 +1331,7 @@ window.translationHost=function(state){
   busy();
 };
 
-setInterval(()=>{
-  const j=S.job||{};
-  if(j.started_at){
-    const elapsed=Math.max(0,Math.floor((j.finished_at||Date.now()/1000)-j.started_at));
-    $('elapsed').textContent=Math.floor(elapsed/60)+'分 '+elapsed%60+'秒';
-  }else $('elapsed').textContent='';
-},1000);
+setInterval(refreshElapsed,1000);
 
 $('dismissError').onclick=()=>operation('dismissError');
 $('retry').onclick=()=>operation('refresh');
@@ -959,11 +1342,19 @@ $('pickPlist').onclick=async()=>{
 $('choose').onclick=()=>operation('choose',{python:$('python').value,sdk:$('sdk').value});
 $('connect').onclick=()=>operation('connect',{python:$('python').value,sdk:$('sdk').value});
 $('refresh').onclick=()=>operation('refresh');
-$('openHistory').onclick=()=>$('historyDialog').showModal();
-$('closeHistory').onclick=()=>$('historyDialog').close();
+$('openHistory').onclick=()=>{
+  const card=$('historyCard');
+  card?.scrollIntoView({behavior:'smooth',block:'start'});
+  card?.classList.add('accent');
+  setTimeout(()=>card?.classList.remove('accent'),1200);
+};
 $('openResult').onclick=()=>openResultDialog();
-$('viewLastResult').onclick=()=>openResultDialog();
 $('closeResult').onclick=()=>$('resultDialog').close();
+$('closePreview').onclick=()=>{expectingPreview=false;$('previewDialog').close()};
+$('leaveHistory').onclick=async()=>{
+  if($('resultDialog').open)$('resultDialog').close();
+  await operation('clearSession');
+};
 for(const [id,preview] of [['build',false],['preview',true]]){
   $(id).onclick=async()=>{
     const a=args(preview);
@@ -972,21 +1363,52 @@ for(const [id,preview] of [['build',false],['preview',true]]){
       return;
     }
     if(a.upload&&!a.notes){alert('请先填写本次更新说明');return}
+    if(S.historyBrowse&&!preview){
+      if($('resultDialog').open)$('resultDialog').close();
+      await operation('clearSession');
+    }
     // 预览只看命令，不落盘草稿；真正构建前再保存。
     if(!preview)await send('saveDraft',{draft:draft()});
+    if(preview){
+      expectingPreview=true;
+      $('previewBody').textContent='正在生成预览…';
+      if(!$('previewDialog').open)$('previewDialog').showModal();
+    }
     operation('build',{arguments:a});
   };
 }
 $('approve').onclick=()=>operation('confirmBuild');
 $('decline').onclick=()=>operation('declineBuild');
+$('closeConfirm').onclick=()=>operation('declineBuild');
 $('confirm').oncancel=e=>{e.preventDefault();operation('declineBuild')};
 $('cancel').onclick=()=>{if(confirm('确定取消当前任务？若上传已发送，需核对服务端结果。'))operation('cancel')};
 $('viewHistory').onclick=()=>{if($('history').value)operation('history',{jobId:$('history').value})};
-$('declineUpload').onclick=()=>$('uploadConfirm').close();
+const dismissUpload=()=>{if(localBusy||S.busy)return;uploadBatch=null;$('uploadConfirm').close()};
+$('declineUpload').onclick=dismissUpload;
+$('closeUpload').onclick=dismissUpload;
 $('uploadConfirm').oncancel=e=>{if(localBusy||S.busy)e.preventDefault()};
 $('approveUpload').onclick=async()=>{
   $('uploadError').classList.add('hidden');
-  const result=await operation('upload',{index:uploadIndex,notes:uploadNotes,email:$('email').value.trim()});
+  const email=$('email').value.trim();
+  if(uploadBatch?.length){
+    const queue=uploadBatch.slice();
+    for(let i=0;i<queue.length;i++){
+      const item=queue[i];
+      $('approveUpload').textContent=`正在上传 ${i+1}/${queue.length}…`;
+      const result=await operation('upload',{index:item.index,notes:item.notes,email});
+      if(result?.error){
+        uploadBatch=queue.slice(i);
+        $('uploadError').textContent=`第 ${i+1}/${queue.length} 个包（${item.kind}）失败：${result.error}\n请先核对任务或平台状态再重试剩余包，避免重复上传。`;
+        $('uploadError').classList.remove('hidden');
+        $('approveUpload').textContent=uploadBatch.length===1?'重试上传':'重试剩余上传';
+        return;
+      }
+    }
+    uploadBatch=null;
+    if($('uploadConfirm').open)$('uploadConfirm').close();
+    return;
+  }
+  const result=await operation('upload',{index:uploadIndex,notes:uploadNotes,email});
   if(result?.error){
     $('uploadError').textContent=result.error+'\n请先核对任务或平台状态再重试，避免重复上传。';
     $('uploadError').classList.remove('hidden');
@@ -1019,35 +1441,66 @@ function cssVar(name,fallback){
   const n=parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
   return Number.isFinite(n)?n:fallback;
 }
-function persistLeft(){
-  try{localStorage.setItem('packagingLeftWidth',String(Math.round(cssVar('--left',340))))}catch(_){}
+function persistPane(name,value){
+  try{localStorage.setItem(name,String(value))}catch(_){}
+}
+function clampMidShare(share){
+  return Math.min(0.72,Math.max(0.28,share));
+}
+function setMidShare(share){
+  const next=clampMidShare(share);
+  document.documentElement.style.setProperty('--mid-share',String(Math.round(next*1000)/1000));
+  return next;
+}
+function remainingWidth(box){
+  return Math.max(520,box.width-cssVar('--left',300)-16);
 }
 try{
   const left=Number(localStorage.getItem('packagingLeftWidth'));
-  if(left>=260&&left<=560)document.documentElement.style.setProperty('--left',left+'px');
+  const share=Number(localStorage.getItem('packagingMidShare'));
+  if(left>=240&&left<=480)document.documentElement.style.setProperty('--left',left+'px');
+  if(share>=0.28&&share<=0.72)setMidShare(share);
 }catch(_){}
-(function bindDivider(){
-  const node=$('divider');
+function bindDivider(node,pane){
+  if(!node)return;
   node.onpointerdown=e=>{
     e.preventDefault();
     node.setPointerCapture(e.pointerId);
     node.classList.add('dragging');
     node.onpointermove=event=>{
       const box=$('split').getBoundingClientRect();
-      const width=Math.min(Math.max(260,event.clientX-box.left),Math.min(560,box.width-320));
-      document.documentElement.style.setProperty('--left',Math.round(width)+'px');
+      if(pane==='left'){
+        const width=Math.min(Math.max(240,event.clientX-box.left),Math.min(480,box.width-520-16));
+        document.documentElement.style.setProperty('--left',Math.round(width)+'px');
+      }else{
+        const left=cssVar('--left',300);
+        const available=remainingWidth(box);
+        const mid=event.clientX-box.left-left-8;
+        setMidShare(mid/available);
+      }
     };
-    const stop=()=>{node.onpointermove=null;node.classList.remove('dragging');persistLeft()};
+    const stop=()=>{
+      node.onpointermove=null;node.classList.remove('dragging');
+      if(pane==='left')persistPane('packagingLeftWidth',Math.round(cssVar('--left',300)));
+      else persistPane('packagingMidShare',cssVar('--mid-share',0.5));
+    };
     node.onpointerup=stop;node.onpointercancel=stop;
   };
   node.onkeydown=e=>{
     if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
     e.preventDefault();
-    const next=Math.min(560,Math.max(260,cssVar('--left',340)+(e.key==='ArrowRight'?12:-12)));
-    document.documentElement.style.setProperty('--left',Math.round(next)+'px');
-    persistLeft();
+    if(pane==='left'){
+      const next=Math.min(480,Math.max(240,cssVar('--left',300)+(e.key==='ArrowRight'?12:-12)));
+      document.documentElement.style.setProperty('--left',Math.round(next)+'px');
+      persistPane('packagingLeftWidth',Math.round(next));
+    }else{
+      const next=setMidShare(cssVar('--mid-share',0.5)+(e.key==='ArrowRight'?0.02:-0.02));
+      persistPane('packagingMidShare',next);
+    }
   };
-})();
+}
+bindDivider($('dividerLeft'),'left');
+bindDivider($('dividerRight'),'right');
 
 // Windows 宿主快捷键回退；输入后仍走正常 input 事件保存草稿。
 window.__facEdit = (action, text = '') => {
@@ -1078,7 +1531,7 @@ let nativeWheelAt = -Infinity;
 document.addEventListener('wheel', e => {
   nativeWheelAt = performance.now();
   // 面板/弹窗内交给自身滚动；其它区域禁止冒泡成整页滑动。
-  if (e.target.closest?.('dialog[open], #configPane, #mainPane, #log, #historyList, #resultArtifacts, #resultReceipts')) return;
+  if (e.target.closest?.('dialog[open], #configPane, #midPane, #logPane, #log, #historyList, #resultArtifacts, #resultReceipts')) return;
   e.preventDefault();
 }, {passive: false});
 window.__facWheel = (x, y, dx, dy) => {
@@ -1095,7 +1548,7 @@ window.__facWheel = (x, y, dx, dy) => {
       if (/auto|scroll/.test(overflow) && canScroll) { node.scrollBy(dx, dy); return; }
       node = node.parentElement;
     }
-    document.elementFromPoint(x, y)?.closest('#configPane, #mainPane')?.scrollBy(dx, dy);
+    document.elementFromPoint(x, y)?.closest('#configPane, #midPane, #logPane')?.scrollBy(dx, dy);
   }, 25);
 };
 formRules();

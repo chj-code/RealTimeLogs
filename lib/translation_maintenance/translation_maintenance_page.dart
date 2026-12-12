@@ -10,10 +10,15 @@ import '../translation/translation_excel.dart';
 import '../translation/translation_git_branch.dart';
 import '../translation/translation_preferences.dart';
 import '../translation/translation_web_view.dart';
+import '../ui/shell_theme.dart';
 import 'dart_translation_reader.dart';
 
 class TranslationMaintenancePage extends StatefulWidget {
-  const TranslationMaintenancePage({super.key});
+  const TranslationMaintenancePage({super.key, this.accent});
+
+  /// 与壳层主题色一致；为空时回退到 Theme.primary。
+  final Color? accent;
+
   @override
   State<TranslationMaintenancePage> createState() =>
       _TranslationMaintenancePageState();
@@ -89,6 +94,8 @@ class _TranslationMaintenancePageState
       'changes': changes,
       'removed': removed,
       'dark': Theme.of(context).brightness == Brightness.dark,
+      // 与壳层一致：深色下 Theme.primary 已是提亮强调色。
+      'accent': ThemeStore.hex(Theme.of(context).colorScheme.primary),
       if (message != null && message.isNotEmpty) 'notice': message,
     };
   }

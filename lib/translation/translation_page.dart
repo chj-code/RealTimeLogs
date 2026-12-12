@@ -23,6 +23,7 @@ import 'translation_quality.dart';
 import 'translation_glossary.dart';
 import 'translation_directory_access.dart';
 import 'translation_excel.dart';
+import '../ui/shell_theme.dart';
 
 class TranslationPage extends StatefulWidget {
   const TranslationPage({
@@ -30,12 +31,16 @@ class TranslationPage extends StatefulWidget {
     required this.collaboration,
     this.preferences,
     this.useHtml = true,
+    this.accent,
   });
   final TranslationCollaboration collaboration;
   final TranslationPreferences? preferences;
 
   /// 原生视图仅用于迁移期间的服务回归测试；正式入口使用 HTML。
   final bool useHtml;
+
+  /// 与壳层主题色一致；为空时回退到 Theme.primary。
+  final Color? accent;
   @override
   State<TranslationPage> createState() => _TranslationPageState();
 }
@@ -1922,6 +1927,8 @@ class _TranslationPageState extends State<TranslationPage> {
       // 已关闭 App Sandbox，默认隐藏「授权 Python」；保留桥接供可选浏览安装目录。
       'canAuthorizePython': false,
       'dark': Theme.of(context).brightness == Brightness.dark,
+      // 与壳层一致：深色下 Theme.primary 已是提亮强调色。
+      'accent': ThemeStore.hex(Theme.of(context).colorScheme.primary),
       'editorVersion': webEditorVersion,
       'draft': webDraft,
       'statuses': {

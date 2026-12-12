@@ -56,9 +56,17 @@ class _TranslationWebViewState extends State<TranslationWebView> {
   @override
   void didUpdateWidget(covariant TranslationWebView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 仅 revision 变化时推送，避免父级无关 rebuild 把整份状态再塞进 WebView。
+    // 仅 revision 变化时推送整份状态，避免父级无关 rebuild 反复灌入 WebView。
     if (widget.state['revision'] != oldWidget.state['revision']) {
       unawaited(_publish());
+      return;
+    }
+    // 顶部深浅色 / 主题色切换时 revision 不变，单独同步到所有 Web 页。
+    if (widget.state['dark'] != oldWidget.state['dark']) {
+      unawaited(_pushTheme());
+    }
+    if (widget.state['accent'] != oldWidget.state['accent']) {
+      unawaited(_pushAccent());
     }
   }
 
@@ -75,6 +83,27 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     } catch (e) {
       if (mounted) setState(() => error = '更新翻译页面失败：$e');
     }
+  }
+
+  Future<void> _pushTheme() async {
+    if (!ready || web == null) return;
+    final theme = widget.state['dark'] == true ? 'dark' : 'light';
+    try {
+      await web!.evaluateJavascript(
+        source: "window.__facSetTheme&&window.__facSetTheme('$theme')",
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _pushAccent() async {
+    if (!ready || web == null) return;
+    final accent = widget.state['accent'];
+    if (accent is! String || accent.isEmpty) return;
+    try {
+      await web!.evaluateJavascript(
+        source: "window.__facSetAccent&&window.__facSetAccent(${jsonEncode(accent)})",
+      );
+    } catch (_) {}
   }
 
   void _queueWheel(Offset pos, Offset delta) {
@@ -160,6 +189,7 @@ class _TranslationWebViewState extends State<TranslationWebView> {
         ready = true;
         _publishedRevision = null;
         await _publish();
+        await _pushAccent();
       },
       onReceivedError: (_, request, failure) {
         if (request.isForMainFrame == true && mounted) {

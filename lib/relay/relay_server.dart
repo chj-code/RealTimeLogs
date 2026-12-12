@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'lan_address.dart';
 
 /// 手机设备信息（在线 / 断联均用于桌面端列表展示；仅在线设备可发交互命令）。
 class ConnectedDevice {
@@ -700,15 +701,16 @@ class RelayServer {
   }
 
   /// 本机所有 IPv4 局域网地址，用于告诉手机该连哪个地址。
-  static Future<List<String>> lanAddresses() async {
+  static Future<List<LanAddress>> lanAddresses() async {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLoopback: false,
     );
-    return [
+    return LanAddress.sorted([
       for (final interface in interfaces)
-        for (final address in interface.addresses) address.address,
-    ];
+        for (final address in interface.addresses)
+          LanAddress(address.address, interface.name),
+    ]);
   }
 
   Future<void> _handle(HttpRequest request) async {

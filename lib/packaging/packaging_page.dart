@@ -6,10 +6,16 @@ import 'package:file_picker/file_picker.dart';
 import '../app_support_paths.dart';
 import '../translation/translation_directory_access.dart';
 import '../translation/translation_web_view.dart';
+import '../ui/shell_theme.dart';
+import 'packaging_app_info.dart';
 import 'packaging_mcp_client.dart';
 
 class PackagingPage extends StatefulWidget {
-  const PackagingPage({super.key});
+  const PackagingPage({super.key, this.accent});
+
+  /// 与壳层主题色一致；为空时回退到 Theme.primary。
+  final Color? accent;
+
   @override
   State<PackagingPage> createState() => _PackagingPageState();
 }
@@ -24,13 +30,21 @@ class _PackagingPageState extends State<PackagingPage> {
   Map<String, dynamic>? _confirmation, _pendingBuild;
   Map<String, dynamic> _buildJob = {};
   Map<String, dynamic> _savedUploads = {};
+  /// 项目 pubspec / 产物内嵌的 App 版本信息。
+  PackagingAppInfo? _projectAppInfo;
+  PackagingAppInfo? _buildAppInfo;
+  /// 历史任务产物路径（按 job_id），用于判断本地包是否还在。
+  final Map<String, List<Map<String, dynamic>>> _historyArtifacts = {};
   /// 预览结果仅内存缓存，按「包类型|环境|平台」区分；不写盘、重启即丢。
   final Map<String, String> _previewLogs = {};
   String _previewLog = '';
   String? _diskJobId;
+  String? _flow;
   int _cursor = 0, _revision = 0;
   bool _busy = true, _polling = false, _ready = false;
   bool _persistJob = true;
+  /// 正在浏览历史任务（非本会话新构建）；主界面不把历史当成当前打包结果常驻。
+  bool _historyBrowse = false;
   /// 正在看真实构建日志；切换配置后改回对应环境的预览（无则空）。
   bool _showBuildLog = false;
   Timer? _timer;
@@ -56,23 +70,40 @@ class _PackagingPageState extends State<PackagingPage> {
       _savedUploads = Map<String, dynamic>.from(
         saved['savedUploads'] as Map? ?? {},
       );
+      final history = saved['historyArtifacts'] as Map? ?? {};
+      _historyArtifacts
+        ..clear()
+        ..addAll({
+          for (final entry in history.entries)
+            entry.key.toString(): [
+              for (final row in entry.value as List? ?? const [])
+                Map<String, dynamic>.from(row as Map),
+            ],
+        });
       final root = saved['root'] as String?;
       if (root != null) {
-        await _connect(await _access.restore(root));
+        _flow = '正在恢复项目连接…';
+        _publish();
         final jobId = saved['jobId'] as String?;
-        _buildJob = Map<String, dynamic>.from(
-          saved['buildContext'] as Map? ?? {},
-        );
-        _diskJobId = jobId;
-        // 预览不落盘，启动时不恢复预览内容。
+        await _connect(await _access.restore(root));
         _applyPreviewForDraft();
-        if (jobId != null) await _watch(jobId, preserveBuild: true);
+        // 仅续跑「仍在进行」的任务；已结束的产物不回填主界面，改从历史查看。
+        if (jobId != null) {
+          _flow = '检测到未完成任务，正在恢复进度…';
+          _publish();
+          await _watch(jobId, preserveBuild: true);
+          if (!_running) {
+            _clearSessionResults();
+            await _save();
+          }
+        }
       }
     } catch (error) {
       _error = '恢复项目失败：$error';
     } finally {
       _busy = false;
       _ready = true;
+      _flow = null;
       _publish();
     }
   }
@@ -83,10 +114,11 @@ class _PackagingPageState extends State<PackagingPage> {
       'python': _python,
       'sdk': _sdk,
       'draft': _draft,
-      // 只持久化真实构建任务，永不写入预览 dry_run。
-      'jobId': _diskJobId,
-      'buildContext': _buildJob,
+      // 只持久化进行中的真实构建任务，便于崩溃后续跑；已结束的不在启动时回填。
+      'jobId': _running ? _diskJobId : null,
+      'buildContext': _running ? _buildJob : <String, dynamic>{},
       'savedUploads': _savedUploads,
+      'historyArtifacts': _historyArtifacts,
     });
     _saveQueue = _saveQueue.catchError((Object _) {}).then((_) async {
       await _settings.parent.create(recursive: true);
@@ -114,6 +146,8 @@ class _PackagingPageState extends State<PackagingPage> {
     _log.length,
     _error,
     _busy,
+    _flow,
+    _historyBrowse,
     _receipts.length,
     _previewLog.length,
     _showBuildLog,
@@ -132,6 +166,10 @@ class _PackagingPageState extends State<PackagingPage> {
     'showBuildLog': _showBuildLog,
     'busy': _busy,
     'running': _running,
+    'flow': _flow,
+    'historyBrowse': _historyBrowse,
+    'historyLocal': _historyLocalExisting(),
+    'appInfo': _displayAppInfo()?.toJson(),
     'error': _error,
     'confirmation': _confirmation,
     'draft': _draft,
@@ -140,17 +178,113 @@ class _PackagingPageState extends State<PackagingPage> {
     'windows': Platform.isWindows,
     'mac': Platform.isMacOS,
     'dark': Theme.of(context).brightness == Brightness.dark,
+    // 与壳层 Material 主题一致：深色下用提亮后的 primary。
+    'accent': ThemeStore.hex(Theme.of(context).colorScheme.primary),
   };
 
-  String get _displayLog {
-    if (_running ||
-        _job['state'] == 'querying' ||
-        _job['state'] == 'cancelling') {
-      return _log;
-    }
-    if (_showBuildLog) return _log;
-    return _previewLog;
+  /// 历史/已有产物时只用该次解析结果，避免当前工程 pubspec 冒充包信息。
+  PackagingAppInfo? _displayAppInfo() {
+    if (_buildAppInfo != null) return _buildAppInfo;
+    final hasArtifacts =
+        (_buildJob['artifacts'] as List?)?.isNotEmpty == true ||
+        (_job['operation'] == 'build' &&
+            (_job['artifacts'] as List?)?.isNotEmpty == true);
+    if (_historyBrowse || hasArtifacts) return null;
+    return _projectAppInfo;
   }
+
+  /// 历史任务中仍存在于本地的产物（供列表「查看」）。
+  Map<String, List<Map<String, dynamic>>> _historyLocalExisting() {
+    final out = <String, List<Map<String, dynamic>>>{};
+    for (final entry in _historyArtifacts.entries) {
+      final alive = <Map<String, dynamic>>[];
+      for (final row in entry.value) {
+        final path = row['path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        if (File(path).existsSync()) {
+          alive.add(Map<String, dynamic>.from(row));
+        }
+      }
+      if (alive.isNotEmpty) out[entry.key] = alive;
+    }
+    return out;
+  }
+
+  bool _rememberHistoryArtifacts(String? jobId, Object? raw) {
+    if (jobId == null || jobId.isEmpty || raw is! List || raw.isEmpty) {
+      return false;
+    }
+    final rows = <Map<String, dynamic>>[
+      for (final item in raw)
+        if (item is Map && (item['path'] as String?)?.isNotEmpty == true)
+          {
+            'path': item['path'],
+            if (item['label'] != null) 'label': item['label'],
+            if (item['sha256'] != null) 'sha256': item['sha256'],
+          },
+    ];
+    if (rows.isEmpty) return false;
+    final previous = _historyArtifacts[jobId];
+    final same =
+        previous != null &&
+        previous.length == rows.length &&
+        List.generate(
+          rows.length,
+          (i) => previous[i]['path'] == rows[i]['path'],
+        ).every((ok) => ok);
+    if (same) return false;
+    _historyArtifacts.remove(jobId);
+    _historyArtifacts[jobId] = rows;
+    while (_historyArtifacts.length > 40) {
+      _historyArtifacts.remove(_historyArtifacts.keys.first);
+    }
+    return true;
+  }
+
+  Future<void> _refreshAppInfo({bool forceProbe = false}) async {
+    final jobId = _job['job_id'] as String?;
+    final buildId = _buildJob['job_id'] as String?;
+    final historyBrowse = _historyBrowse;
+    final artifacts = (_buildJob['artifacts'] as List?) ??
+        (_job['operation'] == 'build' ? _job['artifacts'] as List? : null);
+    final hasArtifacts = artifacts?.isNotEmpty == true;
+    final resolved = await PackagingAppInfo.resolve(
+      root: _root,
+      job: _job,
+      buildJob: _buildJob,
+      artifacts: forceProbe || _buildAppInfo == null ? artifacts : null,
+      // 历史或已有产物时不要用当前工程 pubspec 填版本号。
+      allowPubspec: !historyBrowse && !hasArtifacts,
+    );
+    if (!mounted) return;
+    // 切换任务后丢弃过期探测结果。
+    if (jobId != _job['job_id'] || buildId != _buildJob['job_id']) return;
+    if (historyBrowse != _historyBrowse) return;
+    if (resolved == null || resolved.isEmpty) return;
+    final changed =
+        jsonEncode(_buildAppInfo?.toJson() ?? {}) != jsonEncode(resolved.toJson());
+    _buildAppInfo = resolved;
+    if (_buildJob.isNotEmpty) {
+      _buildJob = {..._buildJob, 'app_info': resolved.toJson()};
+    }
+    if (changed) _publish();
+  }
+
+  Future<void> _revealLocalPath(String path) async {
+    if (!await File(path).exists()) {
+      throw StateError('文件已被替换或删除');
+    }
+    final result = await Process.run(
+      Platform.isWindows ? 'explorer.exe' : 'open',
+      Platform.isWindows ? [File(path).parent.path] : ['-R', path],
+    );
+    if (result.exitCode != 0 && !Platform.isWindows) {
+      throw StateError('${result.stderr}');
+    }
+  }
+
+  /// 任务进度区只展示正式构建/上传日志；命令预览走独立弹窗，不混进这里。
+  String get _displayLog => _log;
 
   String _previewCacheKey(Map<String, dynamic> args) {
     final channel = args['debug'] == true
@@ -258,9 +392,12 @@ class _PackagingPageState extends State<PackagingPage> {
       _status = status;
       _job = {};
       _buildJob = {};
+      _buildAppInfo = null;
+      _projectAppInfo = await PackagingAppInfo.readPubspec(root);
       _log = '';
       _cursor = 0;
       _diskJobId = null;
+      _historyBrowse = false;
       _previewLogs.clear();
       _previewLog = '';
       _showBuildLog = false;
@@ -277,13 +414,19 @@ class _PackagingPageState extends State<PackagingPage> {
     String id, {
     bool preserveBuild = false,
     bool persist = true,
+    bool historyBrowse = false,
   }) async {
     _persistJob = persist;
+    _historyBrowse = historyBrowse;
     if (persist) {
       _diskJobId = id;
       _showBuildLog = true;
     }
-    if (!preserveBuild) _buildJob = {};
+    if (!preserveBuild) {
+      _buildJob = {};
+      // 等产物侧车/探测完成再填，避免先显示当前工程版本。
+      _buildAppInfo = null;
+    }
     _cursor = 0;
     _log = '';
     _job = {'job_id': id, 'state': 'querying'};
@@ -295,6 +438,19 @@ class _PackagingPageState extends State<PackagingPage> {
     }
     await _poll(force: true);
     if (persist) await _save();
+  }
+
+  void _clearSessionResults() {
+    _job = {};
+    _buildJob = {};
+    _buildAppInfo = null;
+    _log = '';
+    _cursor = 0;
+    _diskJobId = null;
+    _historyBrowse = false;
+    _showBuildLog = false;
+    _confirmation = null;
+    _pendingBuild = null;
   }
 
   Future<void> _poll({bool force = false}) async {
@@ -324,11 +480,28 @@ class _PackagingPageState extends State<PackagingPage> {
       }
       final previousState = _job['state'];
       _job = next;
+      var historyDirty = false;
+      var shouldRefreshAppInfo = false;
       if (next['operation'] == 'build' && _persistJob) {
         _buildJob = Map<String, dynamic>.from(next)..remove('log');
+        historyDirty = _rememberHistoryArtifacts(
+          id as String?,
+          next['artifacts'],
+        );
+        shouldRefreshAppInfo = next['artifacts'] is List &&
+            (next['artifacts'] as List).isNotEmpty;
       } else if (next['operation'] == 'upload' && _buildJob.isNotEmpty) {
         _buildJob['uploads'] = _receipts;
         _savedUploads['$_root:${_buildJob['job_id']}'] = _receipts;
+        historyDirty = _rememberHistoryArtifacts(
+          _buildJob['job_id'] as String?,
+          _buildJob['artifacts'],
+        );
+      }
+      if (shouldRefreshAppInfo ||
+          (_buildAppInfo == null &&
+              (_buildJob['artifacts'] as List?)?.isNotEmpty == true)) {
+        unawaited(_refreshAppInfo(forceProbe: shouldRefreshAppInfo));
       }
       if (_persistJob) {
         final recent = List<Map<String, dynamic>>.from(
@@ -345,6 +518,7 @@ class _PackagingPageState extends State<PackagingPage> {
             'environment',
             'debug',
             'started_at',
+            'finished_at',
             'state',
           ])
             key: next[key],
@@ -361,7 +535,9 @@ class _PackagingPageState extends State<PackagingPage> {
         _status['recent_tasks'] = recent.take(20).toList();
       }
       _error = null;
-      if (_persistJob && previousState != next['state']) await _save();
+      if ((_persistJob && previousState != next['state']) || historyDirty) {
+        await _save();
+      }
     } catch (error) {
       if (_job['job_id'] != id) return;
       if (_job['state'] == 'querying' || _client?.connected != true) {
@@ -378,6 +554,14 @@ class _PackagingPageState extends State<PackagingPage> {
     final action = request['action'];
     if (action == 'dismissError') {
       _error = null;
+      _publish();
+      return {};
+    }
+    if (action == 'clearSession') {
+      if (_running) return {'error': '任务运行中不能清空当前结果'};
+      _clearSessionResults();
+      _applyPreviewForDraft();
+      await _save();
       _publish();
       return {};
     }
@@ -403,6 +587,22 @@ class _PackagingPageState extends State<PackagingPage> {
     if (_busy) return {'error': '上一操作尚未完成'};
     _busy = true;
     _error = null;
+    _flow = switch (action) {
+      'pickExportOptions' => '正在选择导出配置…',
+      'choose' => '正在选择项目…',
+      'connect' => '正在连接项目…',
+      'refresh' => '正在刷新状态…',
+      'build' => '正在提交构建…',
+      'confirmBuild' => '正在确认并启动…',
+      'cancel' => '正在取消任务…',
+      'history' => '正在读取历史任务…',
+      'upload' => '正在上传产物…',
+      'openArtifact' => '正在打开产物目录…',
+      'openHistoryLocal' => '正在打开本地产物…',
+      'openReceipt' => '正在打开安装页…',
+      'changes' => '正在读取代码变更…',
+      _ => '处理中…',
+    };
     _publish();
     try {
       if (action == 'pickExportOptions') {
@@ -419,11 +619,9 @@ class _PackagingPageState extends State<PackagingPage> {
             ? await _access.pick(initialPath: _root)
             : _root;
         if (path != null) {
-          final previousId = path == _root ? _job['job_id'] as String? : null;
-          final previousBuild = path == _root ? _buildJob : <String, dynamic>{};
+          _flow = '正在连接并检查工具…';
+          _publish();
           await _connect(path);
-          _buildJob = previousBuild;
-          if (previousId != null) await _watch(previousId, preserveBuild: true);
         }
       } else {
         final client = _client;
@@ -453,14 +651,22 @@ class _PackagingPageState extends State<PackagingPage> {
               _confirmation = null;
               _pendingBuild = null;
             }
+            _flow = '正在生成命令预览…';
+            _publish();
             await _runPreview(args);
           } else {
+            _historyBrowse = false;
+            _flow = '正在启动打包任务…';
+            _publish();
             final result = await client.call('iot_build_start', args);
             if (result['state'] == 'awaiting_confirmation') {
               _confirmation = result;
+              _flow = '等待确认工作区状态…';
             } else {
               _confirmation = null;
               _pendingBuild = null;
+              _flow = '打包任务已启动，正在同步进度…';
+              _publish();
               await _watch(result['job_id'] as String);
             }
           }
@@ -478,7 +684,10 @@ class _PackagingPageState extends State<PackagingPage> {
           }
         } else if (action == 'history') {
           if (_running) throw StateError('请等当前任务结束再查看其它任务');
-          await _watch(request['jobId'] as String);
+          await _watch(
+            request['jobId'] as String,
+            historyBrowse: true,
+          );
         } else if (action == 'upload') {
           if (_running) throw StateError('请等当前任务结束');
           final args = <String, dynamic>{
@@ -490,19 +699,42 @@ class _PackagingPageState extends State<PackagingPage> {
             args['email'] = request['email'];
           }
           final result = await client.call('iot_upload', args);
-          await _watch(result['job_id'] as String, preserveBuild: true);
+          _flow = '上传任务已提交，正在同步进度…';
+          _publish();
+          await _watch(
+            result['job_id'] as String,
+            preserveBuild: true,
+            historyBrowse: _historyBrowse,
+          );
         } else if (action == 'openArtifact') {
           final artifacts = _buildJob['artifacts'] as List? ?? [];
           final index = request['index'] as int;
           if (index < 0 || index >= artifacts.length) throw StateError('无效产物');
-          final path = artifacts[index]['path'] as String;
-          if (!await File(path).exists()) throw StateError('文件已被替换或删除');
-          final result = await Process.run(
-            Platform.isWindows ? 'explorer.exe' : 'open',
-            Platform.isWindows ? [File(path).parent.path] : ['-R', path],
-          );
-          if (result.exitCode != 0 && !Platform.isWindows) {
-            throw StateError('${result.stderr}');
+          await _revealLocalPath(artifacts[index]['path'] as String);
+        } else if (action == 'openHistoryLocal') {
+          final jobId = request['jobId'] as String? ?? '';
+          final locals = _historyLocalExisting()[jobId] ?? const [];
+          if (locals.isEmpty) {
+            throw StateError('本地已无该次打包产物');
+          }
+          if (locals.length == 1) {
+            await _revealLocalPath(locals.first['path'] as String);
+          } else {
+            final parents = {
+              for (final row in locals) File(row['path'] as String).parent.path,
+            };
+            if (parents.length == 1) {
+              final folder = parents.first;
+              final result = await Process.run(
+                Platform.isWindows ? 'explorer.exe' : 'open',
+                [folder],
+              );
+              if (result.exitCode != 0 && !Platform.isWindows) {
+                throw StateError('${result.stderr}');
+              }
+            } else {
+              await _revealLocalPath(locals.first['path'] as String);
+            }
           }
         } else if (action == 'openReceipt') {
           final receipts = _receipts;
@@ -537,6 +769,7 @@ class _PackagingPageState extends State<PackagingPage> {
       return {'error': '$error'};
     } finally {
       _busy = false;
+      _flow = null;
       _publish();
     }
   }

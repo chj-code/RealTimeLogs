@@ -96,7 +96,14 @@ void main() {
     if (!AppFeatures.logsOnly) return;
     InAppWebViewPlatform.instance = _TestWebPlatform();
     await tester.pumpWidget(
-      MaterialApp(home: RelayHomePage(light: true, onThemeChanged: (_) {})),
+      MaterialApp(
+        home: RelayHomePage(
+          light: true,
+          accent: const Color(0xFF2F7CF6),
+          onThemeChanged: (_) {},
+          onAccentChanged: (_) {},
+        ),
+      ),
     );
     await tester.pump();
     expect(find.text('翻译维护'), findsNothing);

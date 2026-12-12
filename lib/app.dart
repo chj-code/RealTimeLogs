@@ -22,9 +22,14 @@ class ClampScrollBehavior extends MaterialScrollBehavior {
 }
 
 class FlutterAppConsoleApp extends StatefulWidget {
-  const FlutterAppConsoleApp({super.key, required this.light});
+  const FlutterAppConsoleApp({
+    super.key,
+    required this.light,
+    required this.accent,
+  });
 
   final bool light;
+  final Color accent;
 
   @override
   State<FlutterAppConsoleApp> createState() => _FlutterAppConsoleAppState();
@@ -35,6 +40,7 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
 
   late ThemeMode _mode = widget.light ? ThemeMode.light : ThemeMode.dark;
   late bool _savedLight = widget.light;
+  late Color _accent = widget.accent;
 
   @override
   void initState() {
@@ -49,9 +55,15 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
     if (next != _mode) setState(() => _mode = next);
     if (light != _savedLight) {
       _savedLight = light;
-      ThemeStore.saveLight(light);
+      ThemeStore.save(light: light, accent: _accent);
     }
     _syncWindowChrome(light);
+  }
+
+  void _setAccent(Color accent) {
+    if (accent.toARGB32() == _accent.toARGB32()) return;
+    setState(() => _accent = accent);
+    ThemeStore.save(light: _savedLight, accent: accent);
   }
 
   /// 让 macOS 窗口标题栏跟着当前深浅色走。
@@ -66,8 +78,8 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
     return MaterialApp(
       title: 'FlutterAppConsole',
       debugShowCheckedModeBanner: false,
-      theme: ShellTheme.light(),
-      darkTheme: ShellTheme.dark(),
+      theme: ShellTheme.light(_accent),
+      darkTheme: ShellTheme.dark(_accent),
       themeMode: _mode,
       themeAnimationDuration: const Duration(milliseconds: 180),
       scrollBehavior: const ClampScrollBehavior(),
@@ -79,7 +91,9 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
         },
         builder: (_) => RelayHomePage(
           light: _mode == ThemeMode.light,
+          accent: _accent,
           onThemeChanged: _setLight,
+          onAccentChanged: _setAccent,
         ),
       ),
     );

@@ -35,5 +35,6 @@ Future<void> main(List<String> arguments) async {
       await windowManager.focus();
     });
   }
-  runApp(FlutterAppConsoleApp(light: ThemeStore.loadLight()));
+  final theme = ThemeStore.load();
+  runApp(FlutterAppConsoleApp(light: theme.light, accent: theme.accent));
 }

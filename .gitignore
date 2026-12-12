@@ -78,3 +78,6 @@ app.*.map.json
 
 # Windows log-only build regression
 !/test/windows_logs_only_test.dart
+
+!/test/lan_address_test.dart
+!/test/packaging_app_info_test.dart

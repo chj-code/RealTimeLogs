@@ -3,18 +3,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/shell_theme.dart';
 import 'console_log.dart';
 import 'console_log_store.dart';
 
-/// 设置对话框：控制台自检日志历史（查看 / 打开 / 删除）。
+/// 设置对话框：主题色 + 控制台自检日志历史。
 Future<void> showConsoleSettingsDialog({
   required BuildContext context,
+  required Color accent,
+  required ValueChanged<Color> onAccentChanged,
   required Future<void> Function(String name, String text) openLogText,
   required void Function(String message) onNotify,
 }) {
   return showDialog<void>(
     context: context,
     builder: (ctx) => _ConsoleSettingsDialog(
+      accent: accent,
+      onAccentChanged: onAccentChanged,
       openLogText: openLogText,
       onNotify: onNotify,
     ),
@@ -23,10 +28,14 @@ Future<void> showConsoleSettingsDialog({
 
 class _ConsoleSettingsDialog extends StatefulWidget {
   const _ConsoleSettingsDialog({
+    required this.accent,
+    required this.onAccentChanged,
     required this.openLogText,
     required this.onNotify,
   });
 
+  final Color accent;
+  final ValueChanged<Color> onAccentChanged;
   final Future<void> Function(String name, String text) openLogText;
   final void Function(String message) onNotify;
 
@@ -38,6 +47,128 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
   List<ConsoleLogSessionInfo> _sessions = const [];
   bool _loading = true;
   String? _busyPath;
+  late Color _accent = widget.accent;
+  late final TextEditingController _hexCtrl = TextEditingController(
+    text: ThemeStore.hex(widget.accent),
+  );
+
+  @override
+  void didUpdateWidget(covariant _ConsoleSettingsDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.accent.toARGB32() != widget.accent.toARGB32() &&
+        widget.accent.toARGB32() != _accent.toARGB32()) {
+      _accent = widget.accent;
+      _hexCtrl.text = ThemeStore.hex(widget.accent);
+    }
+  }
+
+  @override
+  void dispose() {
+    _hexCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyAccent(Color color) {
+    setState(() {
+      _accent = color;
+      _hexCtrl.text = ThemeStore.hex(color);
+    });
+    widget.onAccentChanged(color);
+  }
+
+  Future<void> _pickCustomColor() async {
+    var draft = _accent;
+    final hexCtrl = TextEditingController(text: ThemeStore.hex(draft));
+    final picked = await showDialog<Color>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            void sync(Color next) {
+              setLocal(() {
+                draft = next;
+                hexCtrl.text = ThemeStore.hex(next);
+              });
+            }
+
+            final hsl = HSLColor.fromColor(draft);
+            return AlertDialog(
+              title: const Text('自定义主题色', style: TextStyle(fontSize: 15)),
+              content: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: draft,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Theme.of(ctx).colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text('色相', style: Theme.of(ctx).textTheme.labelMedium),
+                    Slider(
+                      value: hsl.hue,
+                      max: 360,
+                      onChanged: (v) => sync(hsl.withHue(v).toColor()),
+                    ),
+                    Text('饱和度', style: Theme.of(ctx).textTheme.labelMedium),
+                    Slider(
+                      value: hsl.saturation,
+                      onChanged: (v) => sync(hsl.withSaturation(v).toColor()),
+                    ),
+                    Text('亮度', style: Theme.of(ctx).textTheme.labelMedium),
+                    Slider(
+                      value: hsl.lightness.clamp(0.18, 0.72),
+                      min: 0.18,
+                      max: 0.72,
+                      onChanged: (v) => sync(hsl.withLightness(v).toColor()),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: hexCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '十六进制颜色',
+                        hintText: '#2F7CF6',
+                        isDense: true,
+                      ),
+                      onSubmitted: (raw) {
+                        final parsed = ThemeStore.parseHex(raw);
+                        if (parsed != null) sync(parsed);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final parsed = ThemeStore.parseHex(hexCtrl.text) ?? draft;
+                    Navigator.pop(ctx, parsed);
+                  },
+                  child: const Text('应用'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    hexCtrl.dispose();
+    if (picked != null) _applyAccent(picked);
+  }
 
   @override
   void initState() {
@@ -160,10 +291,85 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
       title: const Text('设置', style: TextStyle(fontSize: 16)),
       content: SizedBox(
         width: 560,
-        height: 440,
+        height: 520,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+              '主题色',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '作用于壳层、日志、翻译与打包页。可点选常用色，或自定义任意颜色。',
+              style: TextStyle(
+                fontSize: 12,
+                color: scheme.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final color in ThemeStore.presetAccents)
+                  Tooltip(
+                    message: ThemeStore.hex(color),
+                    child: InkWell(
+                      onTap: () => _applyAccent(color),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: color.toARGB32() == _accent.toARGB32()
+                                ? scheme.onSurface
+                                : scheme.outline.withValues(alpha: 0.45),
+                            width: color.toARGB32() == _accent.toARGB32()
+                                ? 2.4
+                                : 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: _pickCustomColor,
+                  icon: const Icon(Icons.colorize, size: 16),
+                  label: const Text('自定义'),
+                ),
+                SizedBox(
+                  width: 108,
+                  child: TextField(
+                    controller: _hexCtrl,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: 'HEX',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                    ),
+                    onSubmitted: (raw) {
+                      final parsed = ThemeStore.parseHex(raw);
+                      if (parsed != null) {
+                        _applyAccent(parsed);
+                      } else {
+                        widget.onNotify('颜色格式无效，请使用如 #2F7CF6');
+                        _hexCtrl.text = ThemeStore.hex(_accent);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             Text(
               '控制台日志',
               style: Theme.of(context).textTheme.titleSmall?.copyWith(

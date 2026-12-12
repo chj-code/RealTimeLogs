@@ -5,66 +5,62 @@
 <style>
 :root{
   color-scheme:light;
-  --bg:#eef1f6;--panel:#fff;--panel-elevated:#f7f9fc;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
-  --blue:#2f6df6;--blue-soft:#e8f0ff;--blue-deep:#1f54c9;--selected:#eaf1ff;
-  --zh:#2a3444;--en:#4d6484;--danger:#d64545;--edited:#c45f12;--saved:#1f8a4c;--warn:#d98200;
-  --shadow-sm:0 1px 2px rgba(28,36,48,.05);--shadow-md:0 8px 24px rgba(28,36,48,.08);--shadow-lg:0 18px 48px rgba(16,24,40,.16);
+  --bg:#f4f7fb;--panel:#fff;--panel-elevated:#f7f9fc;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
+  --blue:#2f7cf6;--blue-soft:#e8f2ff;--blue-deep:#1f5fd0;--selected:#e8f2ff;
+  --zh:#1c2430;--en:#4d6484;--danger:#e5484d;--edited:#d4890a;--saved:#1a7f37;--warn:#d4890a;
+  --shadow-sm:none;--shadow-md:none;--shadow-lg:0 12px 40px color-mix(in srgb,var(--text) 12%, transparent);
   --radius:10px;--radius-sm:8px;--filters:220px;--aside:340px;
 }
 :root[data-theme=dark],body.dark{
   color-scheme:dark;
-  --bg:#12161d;--panel:#1a2029;--panel-elevated:#222a35;--text:#e6ebf2;--muted:#93a0b2;--line:#2e3744;--line-soft:#26303c;
-  --blue:#7eb0ff;--blue-soft:#243247;--blue-deep:#5b8fef;--selected:#243447;
-  --zh:#e3e9f1;--en:#a9bfd9;--danger:#f28b8b;--edited:#f0a35a;--saved:#5dcc8a;--warn:#f0a020;
-  --shadow-sm:0 1px 2px rgba(0,0,0,.25);--shadow-md:0 10px 28px rgba(0,0,0,.35);--shadow-lg:0 22px 56px rgba(0,0,0,.45);
+  --bg:#12161d;--panel:#1a2029;--panel-elevated:#1e2631;--text:#e6ebf2;--muted:#93a0b2;--line:#2e3744;--line-soft:#26303c;
+  --blue:#7eb0ff;--blue-soft:#1a2f55;--blue-deep:#5b8fef;--selected:#1a2f55;
+  --zh:#e6ebf2;--en:#a9bfd9;--danger:#ff6b6f;--edited:#e0a045;--saved:#7ee2a8;--warn:#e0a045;
+  --shadow-sm:none;--shadow-md:none;--shadow-lg:0 12px 40px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden}
 body{
   font:13px/1.45 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-  color:var(--text);background:
-    radial-gradient(1100px 420px at 8% -12%, color-mix(in srgb, var(--blue) 12%, transparent), transparent 55%),
-    radial-gradient(900px 360px at 100% 0%, color-mix(in srgb, var(--saved) 8%, transparent), transparent 50%),
-    var(--bg);
+  color:var(--text);background:var(--bg);
   display:flex;flex-direction:column;
 }
 button,input,select{font:inherit;color:inherit}
 button{
-  border:1px solid var(--line);border-radius:999px;background:var(--panel);padding:6px 12px;
-  cursor:pointer;white-space:nowrap;box-shadow:var(--shadow-sm);transition:border-color .15s,background .15s,box-shadow .15s,transform .12s;
+  border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:6px 12px;
+  cursor:pointer;white-space:nowrap;transition:border-color .15s,background .15s,color .15s;
 }
-button:hover{border-color:color-mix(in srgb,var(--blue) 45%, var(--line))}
-button:active{transform:translateY(1px)}
-button:disabled{opacity:.42;cursor:default;box-shadow:none;transform:none}
-.primary{background:linear-gradient(180deg,var(--blue),var(--blue-deep));color:#fff;border-color:transparent;box-shadow:0 4px 14px color-mix(in srgb,var(--blue) 35%, transparent)}
-.primary:hover{filter:brightness(1.04);border-color:transparent}
-input,select{outline:none;border:1px solid var(--line);border-radius:999px;background:var(--panel);padding:7px 12px}
-input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 18%, transparent)}
+button:hover{border-color:color-mix(in srgb,var(--blue) 40%, var(--line));background:var(--blue-soft);color:var(--blue)}
+button:active{background:color-mix(in srgb,var(--blue-soft) 70%, var(--panel))}
+button:disabled{opacity:.42;cursor:default}
+.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+.primary:hover{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff}
+input,select{outline:none;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:7px 12px}
+input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 14%, transparent)}
 .muted{color:var(--muted)}
 .hidden{display:none!important}
-.tag{font-size:10px;background:var(--panel-elevated);border:1px solid var(--line);border-radius:999px;padding:3px 8px;white-space:nowrap;font-weight:600}
+.tag{font-size:10px;background:var(--panel-elevated);border:1px solid var(--line);border-radius:10px;padding:3px 8px;white-space:nowrap;font-weight:600}
 .tag.accent{color:var(--blue);background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue) 28%, var(--line))}
 .tag.warn{color:var(--edited);background:color-mix(in srgb,var(--edited) 12%, var(--panel));border-color:color-mix(in srgb,var(--edited) 28%, var(--line))}
 .tag.danger{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%, var(--panel));border-color:color-mix(in srgb,var(--danger) 28%, var(--line))}
-.btn-group{display:inline-flex;align-items:center;gap:6px;padding:4px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel-elevated)}
+.btn-group{display:inline-flex;align-items:center;gap:6px;padding:4px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel-elevated)}
 header{
   display:flex;align-items:center;gap:10px;flex-wrap:nowrap;
   padding:8px 14px;border-bottom:1px solid var(--line);
-  background:linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, transparent), var(--panel));
-  box-shadow:var(--shadow-sm);min-height:48px;
+  background:var(--panel);min-height:48px;
 }
 .brand{display:inline-flex;align-items:center;gap:8px;flex:none}
-.brandMark{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,var(--blue),var(--blue-deep));color:#fff;font-size:10px;font-weight:800}
+.brandMark{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:var(--blue);color:#fff;font-size:10px;font-weight:800}
 .brand h1{margin:0;font-size:15px;font-weight:700;letter-spacing:-.02em}
 #path{flex:1;min-width:80px;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .headerActions{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
 .busyBar{height:3px;background:transparent;overflow:hidden}
 .busyBar>i{display:block;height:100%;width:35%;background:linear-gradient(90deg,transparent,var(--blue),transparent);animation:busy 1s linear infinite}
 @keyframes busy{from{transform:translateX(-120%)}to{transform:translateX(320%)}}
-#workspace{display:flex;flex:1;min-height:0;margin:10px;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden;box-shadow:var(--shadow-md)}
+#workspace{display:flex;flex:1;min-height:0;margin:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
 #filters{
   width:var(--filters);flex:none;overflow:auto;padding:12px 10px 16px;
-  background:linear-gradient(180deg,var(--panel-elevated),var(--bg));
+  background:var(--panel-elevated);
 }
 .section{font-size:10px;color:var(--muted);margin:12px 8px 6px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .section:first-child{margin-top:2px}
@@ -72,12 +68,12 @@ header{
   display:block;width:100%;border:0;text-align:left;background:transparent;padding:7px 10px;margin-bottom:2px;
   white-space:normal;overflow-wrap:anywhere;border-radius:9px;box-shadow:none;font-size:12px;line-height:1.35;
 }
-.filter:hover{background:color-mix(in srgb,var(--selected) 70%, transparent)}
+.filter:hover{background:var(--selected)}
 .filter.active{background:var(--selected);color:var(--blue);font-weight:650;box-shadow:inset 3px 0 var(--blue)}
 .filter .count{float:right;color:var(--muted);font-weight:600;font-size:10px}
 .queryWrap{position:relative;display:flex;align-items:center;margin:0 4px 8px}
-#query{width:100%;padding:7px 30px 7px 10px;border-radius:999px;background:var(--panel);font-size:12px}
-#clearQuery{position:absolute;right:4px;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;box-shadow:none;color:var(--muted);font-size:15px}
+#query{width:100%;padding:7px 30px 7px 10px;border-radius:10px;background:var(--panel);font-size:12px}
+#clearQuery{position:absolute;right:4px;width:24px;height:24px;padding:0;border:0;border-radius:8px;background:transparent;box-shadow:none;color:var(--muted);font-size:15px}
 .chipRow{display:flex;flex-wrap:wrap;gap:4px;margin:0 4px 8px}
 .chipRow button{font-size:11px;padding:4px 9px}
 .chipRow button.active{color:var(--blue);background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue) 40%, var(--line));font-weight:650}
@@ -86,9 +82,9 @@ header{
 .mainCol{flex:1;min-width:0;display:flex;flex-direction:column}
 .listHead{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel-elevated)}
 .list{flex:1;overflow:auto;min-height:0}
-.divider{width:8px;flex:none;cursor:col-resize;background:linear-gradient(90deg,transparent,var(--line-soft));touch-action:none}
+.divider{width:8px;flex:none;cursor:col-resize;background:transparent;touch-action:none}
 .divider:hover,.divider.dragging{background:color-mix(in srgb,var(--blue) 18%, var(--panel-elevated))}
-#detailPane{width:var(--aside);flex:none;overflow:auto;padding:14px 14px 22px;background:linear-gradient(180deg,var(--panel),var(--panel-elevated))}
+#detailPane{width:var(--aside);flex:none;overflow:auto;padding:14px 14px 22px;background:var(--panel)}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 thead th{
   position:sticky;top:0;z-index:1;padding:9px 14px;text-align:left;font-size:12px;font-weight:700;letter-spacing:.04em;
@@ -112,7 +108,7 @@ body.show-keys tbody tr[data-key] td.zh,body.show-keys tbody tr[data-key] td.en{
 .mark{background:color-mix(in srgb,var(--warn) 28%, transparent);border-radius:3px;padding:0 1px}
 .changed{margin-left:6px;font-size:10px;font-weight:700;color:var(--edited)}
 .emptyHint{color:var(--danger);font-style:italic;font-weight:600}
-.pluralBadge{display:inline-block;margin-right:6px;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--panel-elevated);border:1px solid var(--line);color:var(--muted);font-weight:650}
+.pluralBadge{display:inline-block;margin-right:6px;font-size:10px;padding:1px 6px;border-radius:10px;background:var(--panel-elevated);border:1px solid var(--line);color:var(--muted);font-weight:650}
 .empty{padding:64px 24px;text-align:center;color:var(--muted);line-height:1.8}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--line-soft);background:var(--panel-elevated)}
 .detailHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
@@ -154,13 +150,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font:i
 </style></head>
 <body>
 <header>
-  <div class="brand">
-    <span class="brandMark" aria-hidden="true">维</span>
-    <h1>翻译维护</h1>
-    <span class="tag accent">只读</span>
-    <span id="branch" class="tag hidden"></span>
-    <span id="changeSummary" class="tag warn hidden"></span>
-  </div>
+  <span class="tag accent">只读</span>
+  <span id="branch" class="tag hidden"></span>
+  <span id="changeSummary" class="tag warn hidden"></span>
   <button id="choose" class="primary">选择项目</button>
   <button id="refresh">刷新</button>
   <button id="risk">风险检测</button>
@@ -521,11 +513,27 @@ function detail(){
   };
 }
 
+window.__facSetTheme=function(theme){
+  const dark=theme==='dark';
+  S.dark=dark;
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  document.body.classList.toggle('dark',dark);
+};
+window.__facSetAccent=function(hex){
+  const raw=String(hex||'').trim();
+  const h=raw.startsWith('#')?raw:('#'+raw);
+  if(!/^#[0-9a-fA-F]{6}$/.test(h))return;
+  const root=document.documentElement;
+  const soft='color-mix(in srgb, '+h+' 16%, var(--panel))';
+  const deep='color-mix(in srgb, '+h+' 78%, #000)';
+  const set=(k,v)=>root.style.setProperty(k,v);
+  set('--accent',h);set('--blue',h);set('--blue-soft',soft);set('--blue-deep',deep);set('--selected',soft);
+};
 window.translationHost=function(state){
   if((state.revision||0)<(S.revision||0))return;
   S=state;
-  document.documentElement.dataset.theme=S.dark?'dark':'light';
-  document.body.classList.toggle('dark',!!S.dark);
+  window.__facSetTheme(S.dark?'dark':'light');
+  if(S.accent)window.__facSetAccent(S.accent);
   $('busyBar').classList.toggle('hidden',!S.busy);
   $('path').textContent=S.root||'选择包含 L10n 的 Flutter 项目';
   $('path').title=S.root||'';
