@@ -58,7 +58,11 @@ flutter test
 flutter build macos --debug
 ```
 
-分析器页面源码在 `assets/viewer/index.html`。Windows 版需要在 Windows 上构建，并安装 WebView2 运行时。安装器会检测系统级及当前用户的运行库，缺失时引导到微软官网下载 Evergreen Runtime，安装完成后点击 Retry 重新检测；静默安装缺少运行库时会报告前置条件失败，不打开浏览器。直接解压运行或运行库初始化失败时，应用显示原生引导页，提供官方下载、复制地址和重新检测，不加载空白 HTML 页面。离线电脑可使用微软官网的 Evergreen Standalone Installer。
+分析器页面源码在 `assets/viewer/index.html`。Windows 为日志专用版：保留实时日志、本地日志、设备控制、共享和镜像；不创建翻译维护、翻译协作、打包上传页面，也不接受翻译协作邀请。macOS 保留现有全部功能。
+
+Windows 发布请在 PowerShell 执行 `./tool/windows/build.ps1`（需要 Flutter、Visual Studio 2022 C++ 工具及 Inno Setup）。脚本使用 `LOGS_ONLY=true`，临时排除翻译/打包 HTML 和 Excel Python 资源，构建后恢复 `pubspec.yaml`；普通 `flutter build windows` 会隐藏功能，但不负责资源裁剪与运行库交付，不作为发布方式。
+
+安装版携带微软签名的 VC++ x64 和 WebView2 x64 离线安装程序，缺失或过旧时安装，需要管理员授权。失败会阻止继续；需要重启时提示并禁止自动启动。EXE 同目录附带 Visual Studio 可再分发 CRT，避免加载旧 System32 版本；这些本地 DLL 必须随每次发布更新。首次安装无需 Python、Flutter 或联网下载依赖。便携 ZIP 需要先运行 `INSTALL_RUNTIME.cmd`，不宣称解压即用。
 
 翻译提取、同步和 Excel 导出统一使用 UTF-8 子进程输入输出，避免 Windows 系统编码导致中文乱码。Windows 原生安装及 WebView2 交互仍须在 Windows 实机验收；macOS 上的单元测试不替代实机验证。
 
@@ -164,9 +168,8 @@ App 全量迁移后，普通文案按大模块维护，带参数文案位于 `pa
 
 ```bash
 flutter build macos --release
-flutter build windows --release
-# 在 Windows 上，完成 Release 构建后再生成安装器：
-iscc windows/packaging/inno.iss
+# 在 Windows PowerShell 上构建日志专用版及离线安装器：
+./tool/windows/build.ps1
 ```
 
 macOS 应用版本为 `1.2.0`、构建号为 `12`；Windows EXE 数字版本为 `1.2.0.12`，安装器读取同一 EXE 的版本资源。应用内显示 `v1.2.0+12`，后面附加手动构建日期。热重载不能更新原生版本信息；如显式传入 `--build-name` / `--build-number`，以命令参数为准。

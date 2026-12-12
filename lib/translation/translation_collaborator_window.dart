@@ -1,9 +1,10 @@
 import 'dart:io';
+import '../app_features.dart';
 
 /// A second app process uses the real WebSocket invitation flow and its own drafts.
 class TranslationCollaboratorWindow {
   static String? session;
-  static bool get enabled => session != null;
+  static bool get enabled => AppFeatures.workspaceTools && session != null;
 
   static void configure(List<String> arguments, {String? environmentSession}) {
     session = null;

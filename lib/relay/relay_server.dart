@@ -719,7 +719,12 @@ class RelayServer {
         case '/translations':
           final handler = onTranslationRequest;
           if (handler == null) {
-            await _reply(request, HttpStatus.notFound, 'not available');
+            // 未挂载即不提供此接口；不是暂时不可用，返回 404。
+            await _reply(
+              request,
+              HttpStatus.notFound,
+              'translation unavailable',
+            );
           } else {
             await handler(request);
           }

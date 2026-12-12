@@ -7,9 +7,9 @@ import '../console_log/console_log.dart';
 
 /// Windows WebView2 环境：自定义用户数据目录并限制磁盘缓存。
 ///
-/// 默认 UDF 在 exe 旁（`FlutterAppConsole.exe.WebView2`），拖动窗口时
-/// 合成/缓存写盘会在 C 盘空间紧张时把机器拖到转圈。统一落到本机
-/// LOCALAPPDATA，并把 disk cache 压到 32MB。
+/// 用户数据目录统一放在本机 LOCALAPPDATA，避免依赖安装目录写权限。
+/// 32MB 参数仅控制浏览器磁盘缓存，不是整个用户数据目录的容量上限；
+/// 对拖窗性能的影响需要 Windows 实机测量，不能据此判断原生闪退原因。
 class AppWebViewEnvironment {
   AppWebViewEnvironment._();
 

@@ -5,13 +5,16 @@ import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
+import 'app_features.dart';
 import 'console_log/console_log.dart';
 import 'translation/translation_collaborator_window.dart';
 import 'ui/shell_theme.dart';
 import 'webview/app_web_view_environment.dart';
 
 Future<void> main(List<String> arguments) async {
-  TranslationCollaboratorWindow.configure(arguments);
+  if (AppFeatures.workspaceTools) {
+    TranslationCollaboratorWindow.configure(arguments);
+  }
   WidgetsFlutterBinding.ensureInitialized();
   await ConsoleLog.start();
   // macOS Debug/Release 均为非沙箱应用。文件选择插件默认仍检查
@@ -19,7 +22,7 @@ Future<void> main(List<String> arguments) async {
   if (Platform.isMacOS) {
     await FilePicker.skipEntitlementsChecks();
   }
-  // Windows：先固定 WebView2 用户目录与缓存上限，再创建窗口，避免拖动时猛写盘。
+  // Windows：创建窗口前配置 WebView2 用户目录与浏览器磁盘缓存参数。
   await AppWebViewEnvironment.ensureInitialized();
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     await windowManager.ensureInitialized();

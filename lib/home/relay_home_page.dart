@@ -1,3 +1,4 @@
+import '../app_features.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -126,7 +127,8 @@ class _RelayHomePageState extends State<RelayHomePage>
   bool get _started => _server?.lastPort != null;
 
   Future<void>? _serverReady;
-  final _translation = TranslationCollaboration();
+  late final _translation = TranslationCollaboration();
+
   /// 暂时隐藏顶部「翻译协作」入口；改回 true 即可恢复。
   static const _translationNavVisible = false;
   bool _showTranslation = false;
@@ -137,6 +139,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   DateTime? _lastTranslationTitleTap;
 
   void _openTranslation() {
+    if (!AppFeatures.workspaceTools) return;
     final now = DateTime.now();
     setState(() {
       _showTranslation = true;
@@ -191,62 +194,65 @@ class _RelayHomePageState extends State<RelayHomePage>
         if (mounted) setState(() => _isMaximized = value);
       });
     }
-    _showTranslation = TranslationCollaboratorWindow.enabled;
+    _showTranslation =
+        AppFeatures.workspaceTools && TranslationCollaboratorWindow.enabled;
     _loadAppVersion();
-    _translation.onNotice = (msg) {
-      if (msg.contains('失败') || msg.contains('错误')) {
-        ConsoleLog.w('translation', msg);
-      }
-      _notify(msg);
-    };
-    _translation.onInvite = (name, editable) async {
-      if (!mounted) return false;
-      final accepted =
-          await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('翻译协作邀请'),
-              content: SizedBox(
-                width: 340,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('来自：$name'),
-                    const SizedBox(height: 12),
-                    Text(editable ? '权限：编辑翻译并提交主端' : '权限：仅修改审核状态'),
-                    const SizedBox(height: 8),
-                    Text(
-                      '可查看翻译及相关代码片段。',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+    if (AppFeatures.workspaceTools) {
+      _translation.onNotice = (msg) {
+        if (msg.contains('失败') || msg.contains('错误')) {
+          ConsoleLog.w('translation', msg);
+        }
+        _notify(msg);
+      };
+      _translation.onInvite = (name, editable) async {
+        if (!mounted) return false;
+        final accepted =
+            await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('翻译协作邀请'),
+                content: SizedBox(
+                  width: 340,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('来自：$name'),
+                      const SizedBox(height: 12),
+                      Text(editable ? '权限：编辑翻译并提交主端' : '权限：仅修改审核状态'),
+                      const SizedBox(height: 8),
+                      Text(
+                        '可查看翻译及相关代码片段。',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('拒绝'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('接受'),
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('拒绝'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('接受'),
-                ),
-              ],
-            ),
-          ) ??
-          false;
-      if (accepted && mounted) {
-        setState(() {
-          _showPackaging = false;
-          _showMaintenance = false;
-          _showTranslation = true;
-        });
-      }
-      return accepted;
-    };
+            ) ??
+            false;
+        if (accepted && mounted) {
+          setState(() {
+            _showPackaging = false;
+            _showMaintenance = false;
+            _showTranslation = true;
+          });
+        }
+        return accepted;
+      };
+    }
     if (!TranslationCollaboratorWindow.enabled) _refreshAddresses();
     _serverReady = _ensureServer();
   }
@@ -287,7 +293,9 @@ class _RelayHomePageState extends State<RelayHomePage>
         return page.replaceFirst('/* ANALYTICS_DOCUMENT */', docs);
       },
     );
-    server.onTranslationRequest = _translation.accept;
+    if (AppFeatures.workspaceTools) {
+      server.onTranslationRequest = _translation.accept;
+    }
     if (!TranslationCollaboratorWindow.enabled) {
       server.onShareOffer = _confirmShareOffer;
       server.onShareFileReceived = _onShareFileReceived;
@@ -345,7 +353,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (Platform.isWindows || Platform.isLinux) {
       windowManager.removeListener(this);
     }
-    _translation.dispose();
+    if (AppFeatures.workspaceTools) _translation.dispose();
     unawaited(_mirrorClient.dispose());
     _panelWidth.dispose();
     _panelCtrl.dispose();
@@ -1002,10 +1010,15 @@ class _RelayHomePageState extends State<RelayHomePage>
             children: [
               _buildTitleBar(),
               Expanded(
-                child: TranslationCollaboratorWindow.enabled
+                child:
+                    AppFeatures.workspaceTools &&
+                        TranslationCollaboratorWindow.enabled
                     ? TranslationPage(collaboration: _translation)
                     : IndexedStack(
-                        index: _showPackaging
+                        // Windows / LOGS_ONLY 只有日志页；避免误开工具页时索引越界空白。
+                        index: !AppFeatures.workspaceTools
+                            ? 0
+                            : _showPackaging
                             ? 3
                             : _showMaintenance
                             ? 2
@@ -1028,9 +1041,11 @@ class _RelayHomePageState extends State<RelayHomePage>
                               ),
                             ],
                           ),
-                          TranslationPage(collaboration: _translation),
-                          const TranslationMaintenancePage(),
-                          const PackagingPage(),
+                          if (AppFeatures.workspaceTools) ...[
+                            TranslationPage(collaboration: _translation),
+                            const TranslationMaintenancePage(),
+                            const PackagingPage(),
+                          ],
                         ],
                       ),
               ),
@@ -1098,7 +1113,8 @@ class _RelayHomePageState extends State<RelayHomePage>
                   !_showTranslation && !_showMaintenance && !_showPackaging,
               onPressed: _openLogs,
             ),
-          if (!TranslationCollaboratorWindow.enabled)
+          if (AppFeatures.workspaceTools &&
+              !TranslationCollaboratorWindow.enabled)
             _titleNavTab(
               label: '翻译维护',
               selected: _showMaintenance,
@@ -1108,7 +1124,8 @@ class _RelayHomePageState extends State<RelayHomePage>
                 _showTranslation = false;
               }),
             ),
-          if (!TranslationCollaboratorWindow.enabled)
+          if (AppFeatures.workspaceTools &&
+              !TranslationCollaboratorWindow.enabled)
             _titleNavTab(
               label: '打包上传',
               selected: _showPackaging,
@@ -1118,7 +1135,7 @@ class _RelayHomePageState extends State<RelayHomePage>
                 _showTranslation = false;
               }),
             ),
-          if (_translationNavVisible)
+          if (AppFeatures.workspaceTools && _translationNavVisible)
             ListenableBuilder(
               listenable: _translation,
               builder: (context, child) => Badge(
@@ -1130,7 +1147,8 @@ class _RelayHomePageState extends State<RelayHomePage>
                 ),
               ),
             ),
-          if (_translationNavVisible &&
+          if (AppFeatures.workspaceTools &&
+              _translationNavVisible &&
               _showTranslation &&
               !TranslationCollaboratorWindow.enabled)
             Tooltip(
@@ -1430,10 +1448,7 @@ class _RelayHomePageState extends State<RelayHomePage>
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
                           '端口需在 1024–65535 之间',
-                          style: TextStyle(
-                            color: scheme.error,
-                            fontSize: 11.5,
-                          ),
+                          style: TextStyle(color: scheme.error, fontSize: 11.5),
                         ),
                       );
                     },
@@ -2443,6 +2458,14 @@ class _RelayHomePageState extends State<RelayHomePage>
             },
             onLoadStop: (controller, url) async {
               _markViewerReady(port, url);
+              if (Platform.isWindows) {
+                final ready = await controller.evaluateJavascript(
+                  source: "typeof window.liveSet === 'function'",
+                );
+                if (ready == true || ready == 'true') {
+                  ConsoleLog.i('viewer', '日志页面加载完成');
+                }
+              }
               _syncBackState();
               // 页面（重新）加载后告诉它当前是否在监听，监听中才会连接。
               unawaited(_pushLiveState());

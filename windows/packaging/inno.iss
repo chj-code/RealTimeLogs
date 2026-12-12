@@ -1,3 +1,4 @@
+#include "..\..\build\windows\prerequisites\versions.iss"
 #define MyAppName "FlutterAppConsole"
 #define MyAppExeName "FlutterAppConsole.exe"
 ; Flutter writes pubspec.yaml version into the EXE. Always package that version.
@@ -15,7 +16,7 @@ AppVersion={#MyAppVersion}
 VersionInfoVersion={#MyAppFileVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 OutputDir=..\..\build\windows\installer
 OutputBaseFilename=FlutterAppConsole-windows-x64-setup
 SetupIconFile=..\runner\resources\app_icon.ico
@@ -23,7 +24,9 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -32,19 +35,24 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "prerequisites\*,INSTALL_RUNTIME.cmd"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+Source: "..\..\build\windows\prerequisites\vc_redist.x64.exe"; Flags: dontcopy
+Source: "..\..\build\windows\prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: CanLaunchApp
 
 [Code]
 const
   WebView2Key = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
-  WebView2Url = 'https://developer.microsoft.com/microsoft-edge/webview2/#download-section';
+
+var
+  RuntimeRestartRequired: Boolean;
 
 function HasWebView2Version(RootKey: Integer): Boolean;
 var
@@ -61,20 +69,92 @@ begin
   Result := HasWebView2Version(HKLM32) or HasWebView2Version(HKCU);
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function VersionAtLeast(Actual, Required: String): Boolean;
 var
-  ErrorCode: Integer;
+  A, B, I, Dot: Integer;
+  Part: String;
+begin
+  Result := False;
+  for I := 1 to 4 do
+  begin
+    Dot := Pos('.', Actual);
+    if Dot = 0 then Dot := Length(Actual) + 1;
+    Part := Copy(Actual, 1, Dot - 1);
+    A := StrToIntDef(Part, 0);
+    Delete(Actual, 1, Dot);
+    Dot := Pos('.', Required);
+    if Dot = 0 then Dot := Length(Required) + 1;
+    B := StrToIntDef(Copy(Required, 1, Dot - 1), 0);
+    Delete(Required, 1, Dot);
+    if A > B then begin Result := True; Exit; end;
+    if A < B then Exit;
+  end;
+  Result := True;
+end;
+
+function HasVcRuntime: Boolean;
+var
+  Version: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Version', Version) or
+     RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Version', Version) then
+  begin
+    if Copy(Version, 1, 1) = 'v' then Delete(Version, 1, 1);
+    Result := VersionAtLeast(Version, '{#RequiredVcVersion}');
+  end;
+end;
+
+function InstallRuntime(FileName, Arguments: String): String;
+var
+  Code: Integer;
 begin
   Result := '';
-  if HasWebView2 then Exit;
-  Result := 'Microsoft Edge WebView2 Runtime is required. Install the Evergreen Runtime, then click Retry. For offline computers, use the Evergreen Standalone Installer.';
-  { Silent installations must report the missing prerequisite, never open a browser. }
-  if WizardSilent then Exit;
-  if MsgBox(Result + #13#10 + #13#10 + 'Open the official Microsoft download page?',
-      mbConfirmation, MB_YESNO) = IDYES then
+  ExtractTemporaryFile(FileName);
+  if not Exec(ExpandConstant('{tmp}\') + FileName, Arguments, '',
+      SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
-    if not ShellExec('open', WebView2Url, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
-      MsgBox('Could not open the browser. Download WebView2 from:' + #13#10 + WebView2Url,
-          mbError, MB_OK);
+    Result := 'Could not start ' + FileName + '. Error: ' + IntToStr(Code);
+    Exit;
   end;
+  if (Code = 3010) or (Code = 1641) then
+    RuntimeRestartRequired := True
+  else if Code <> 0 then
+    Result := FileName + ' failed (exit ' + IntToStr(Code) + '). Please retry installation.';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not HasVcRuntime then
+  begin
+    Result := InstallRuntime('vc_redist.x64.exe', '/install /quiet /norestart');
+    if Result <> '' then Exit;
+    if not RuntimeRestartRequired and not HasVcRuntime then
+    begin
+      Result := 'VC++ runtime version verification failed. Please repair the runtime and retry.';
+      Exit;
+    end;
+  end;
+  if not HasWebView2 then
+  begin
+    Result := InstallRuntime('MicrosoftEdgeWebView2RuntimeInstallerX64.exe', '/silent /install');
+    if Result <> '' then Exit;
+    if not RuntimeRestartRequired and not HasWebView2 then
+    begin
+      Result := 'WebView2 installation could not be verified. Please retry.';
+      Exit;
+    end;
+  end;
+  { Finish copying the application, then offer restart and suppress auto-launch. }
+end;
+
+function NeedRestart: Boolean;
+begin
+  Result := RuntimeRestartRequired;
+end;
+
+function CanLaunchApp: Boolean;
+begin
+  Result := not RuntimeRestartRequired;
 end;

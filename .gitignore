@@ -75,3 +75,6 @@ app.*.map.json
 !/test/analytics/
 !/test/analytics/analytics_document_test.dart
 !/test/console_log_store_test.dart
+
+# Windows log-only build regression
+!/test/windows_logs_only_test.dart
