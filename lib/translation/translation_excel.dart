@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'translation_python.dart';
 
-/// 生成仅含 key / 中文 / 英文 三列的最小 xlsx（标准库 zipfile，不依赖 openpyxl）。
+/// 翻译 Excel 导入导出；标准库实现，不新增运行时依赖。
 class TranslationExcel {
   TranslationExcel._();
 
@@ -18,6 +18,66 @@ class TranslationExcel {
     final source = await rootBundle.loadString(_assetPath);
     await bundled.writeAsString(source, flush: true);
     return bundled;
+  }
+
+  static Future<Uint8List> buildWorkbook(
+    List<Map<String, dynamic>> sheets, {
+    String python = 'python3',
+  }) async {
+    return _workbookOperation(
+      {'format': 'translation-excel-v1', 'sheets': sheets},
+      null,
+      python,
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> readWorkbook(
+    Uint8List bytes, {
+    String python = 'python3',
+  }) async {
+    final result = await _workbookOperation(null, bytes, python);
+    final decoded = jsonDecode(utf8.decode(result)) as Map;
+    return (decoded['rows'] as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
+  static Future<Uint8List> _workbookOperation(
+    Map<String, dynamic>? data,
+    Uint8List? bytes,
+    String python,
+  ) async {
+    final dir = await Directory.systemTemp.createTemp('fac_translation_excel_');
+    Process? process;
+    try {
+      final script = await _resolveScript(dir);
+      final input = File('${dir.path}/input');
+      final output = File('${dir.path}/output');
+      if (bytes != null) {
+        await input.writeAsBytes(bytes);
+      } else {
+        await input.writeAsString(jsonEncode(data));
+      }
+      final command = await TranslationPython.command(python);
+      process = await Process.start(command.first, [
+        ...command.skip(1),
+        script.path,
+        if (bytes != null) '--import',
+        input.path,
+        output.path,
+      ], environment: TranslationPython.environment);
+      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+      final code = await process.exitCode.timeout(const Duration(seconds: 60));
+      final out = await stdoutFuture, error = await stderrFuture;
+      if (code != 0) {
+        throw FormatException(error.trim().isEmpty ? out : error.trim());
+      }
+      return await output.readAsBytes();
+    } finally {
+      process?.kill();
+      await dir.delete(recursive: true);
+    }
   }
 
   static Future<Uint8List> buildKeyZhEn(

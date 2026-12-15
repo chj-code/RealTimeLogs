@@ -81,7 +81,7 @@ class _TranslationInviteDialogState extends State<TranslationInviteDialog> {
             ),
             SwitchListTile(
               title: const Text('允许编辑并提交译文'),
-              subtitle: const Text('关闭时只能提交审核状态'),
+              subtitle: const Text('关闭时仅可查看翻译及搜索引用'),
               value: editable,
               onChanged: (value) => setState(() => editable = value),
             ),

@@ -187,8 +187,14 @@ class PeerShareClient {
         onTimeout: () => throw TimeoutException('等待对方接收回执超时'),
       );
     } finally {
-      await sub.cancel();
-      await ws.close().catchError((_) {});
+      // 对端回执后常会立刻关连接；此处若同步死等 close，发送端会一直卡在「共享中…」，
+      // 不关本地日志页就无法再次共享（对方也收不到第二次）。
+      try {
+        await sub.cancel().timeout(const Duration(milliseconds: 500));
+      } catch (_) {}
+      try {
+        await ws.close().timeout(const Duration(milliseconds: 500));
+      } catch (_) {}
     }
   }
 }

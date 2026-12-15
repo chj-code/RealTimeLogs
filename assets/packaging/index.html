@@ -10,7 +10,7 @@
   --channel:var(--internal);--channel-soft:#e8f2ff;
   --left:300px;--mid-share:0.5;--shadow:none;
 }
-body.dark{
+:root[data-theme=dark]{
   color-scheme:dark;
   --bg:#12161d;--panel:#1a2029;--panel2:#222a35;--text:#e6ebf2;--muted:#93a0b2;--line:#2e3744;--line-soft:#26303c;
   --accent:#7eb0ff;--accent-bg:#1a2f55;--accent-deep:#5b8fef;
@@ -20,10 +20,10 @@ body.dark{
 }
 body[data-channel="debug"]{--channel:var(--debug);--channel-soft:color-mix(in srgb,var(--debug) 14%, var(--panel))}
 body[data-channel="env"]{--channel:var(--internal);--channel-soft:var(--soft)}
-body.dark[data-channel="env"]{--channel:var(--internal);--channel-soft:var(--soft)}
 body[data-channel="beta"]{--channel:var(--beta);--channel-soft:color-mix(in srgb,var(--beta) 16%, var(--panel))}
 body[data-channel="release"]{--channel:var(--release);--channel-soft:color-mix(in srgb,var(--release) 14%, var(--panel))}
 *{box-sizing:border-box}
+input[type="checkbox"],input[type="radio"]{accent-color:var(--accent)}
 html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{
   font:13px/1.5 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
@@ -53,13 +53,40 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 .toolbar{
   flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);
+  padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);min-height:52px;
+}
+/* 与翻译顶栏对齐：页签/分支 → 项目操作 → 路径 → 右侧状态 */
+.toolbarLead{display:inline-flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}
+.btn-group{display:inline-flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel2)}
+.toolbarProjectOps{flex:none}
+.toolbarProjectOps button{font-size:12px;padding:5px 10px}
+.toolbar .pageTag{
+  font-size:10px;font-weight:600;padding:3px 8px;border-radius:10px;white-space:nowrap;
+  color:var(--accent);background:var(--accent-bg);
+  border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line));
 }
 .toolbar h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.2px}
-.path{overflow-wrap:anywhere;flex:1;min-width:160px}
+.path{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal;
+  flex:1;min-width:160px;font-size:12px;color:var(--muted);
+  padding:6px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line-soft);
+}
+.toolbarTail{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
 .pill{
   display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:10px;
   background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap;
+}
+.pill.branch{
+  flex:none;max-width:min(360px,46vw);
+  color:var(--accent);background:var(--accent-bg);font-size:12px;font-weight:700;
+  border-color:color-mix(in srgb,var(--accent) 40%, var(--line));
+}
+.pill.branch .branch-label{opacity:.72;font-weight:700;font-size:11px;letter-spacing:.04em}
+.pill.branch .branch-name{overflow:hidden;text-overflow:ellipsis}
+.pill.branch .branch-ver{
+  margin-left:2px;padding:1px 7px;border-radius:7px;font-size:12px;font-weight:800;
+  color:var(--accent-deep);background:color-mix(in srgb,var(--accent) 16%, var(--panel));
+  border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line));
 }
 .pill.channel{
   color:var(--channel);background:var(--channel-soft);
@@ -102,19 +129,22 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   margin-bottom:12px;
 }
 .card:last-child{margin-bottom:0}
-.card.accent{border-color:color-mix(in srgb,var(--accent) 40%, var(--line));box-shadow:inset 3px 0 0 var(--accent)}
+.card.accent{
+  border-color:color-mix(in srgb,var(--accent) 28%, var(--line));
+  background:linear-gradient(180deg,var(--accent-bg),var(--panel) 42%);
+}
 .card h3{margin:0 0 10px;font-size:13px}
 .card-head{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   margin:0 0 12px;padding:0 0 10px;
   border-bottom:1px solid var(--line-soft);
 }
+.card.accent .card-head,.card.accent .block-head{
+  border-bottom-color:color-mix(in srgb,var(--accent) 22%, var(--line-soft));
+}
 .card-head h3{
   margin:0;flex:1;min-width:0;
   font-size:15px;font-weight:800;letter-spacing:.2px;line-height:1.25;
-}
-.card-head .head-mark{
-  flex:none;width:4px;height:16px;border-radius:999px;background:var(--accent);
 }
 .card-head .head-kicker{
   display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
@@ -122,13 +152,20 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   color:var(--accent);background:var(--accent-bg);
   border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line));
 }
-.card.notes-card .card-head .head-mark{background:var(--good)}
+.card.notes-card .card-head{
+  border-bottom-color:color-mix(in srgb,var(--good) 22%, var(--line-soft));
+}
 .card.notes-card .card-head .head-kicker{
   color:var(--good);
   background:color-mix(in srgb,var(--good) 12%, var(--panel));
   border-color:color-mix(in srgb,var(--good) 30%, var(--line));
 }
-.card.notes-card{border-color:color-mix(in srgb,var(--good) 28%, var(--line))}
+.card.notes-card{
+  border-color:color-mix(in srgb,var(--good) 28%, var(--line));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--good) 10%, var(--panel)),var(--panel) 42%);
+}
+.block-head h2{color:var(--text)}
+.card.accent .block-head h2{color:var(--accent)}
 .notes-mode{
   display:inline-flex;gap:2px;padding:2px;border-radius:999px;
   background:var(--panel2);border:1px solid var(--line-soft);flex:none;
@@ -205,14 +242,17 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
   border-color:color-mix(in srgb,var(--bad) 45%, var(--line));
   background:linear-gradient(135deg,color-mix(in srgb,var(--bad) 12%, var(--panel)),var(--panel));
 }
-.progress-main{display:flex;align-items:flex-start;gap:12px}
+.progress-main{display:flex;align-items:center;gap:12px}
 .progress-copy{flex:1;min-width:0}
-.status{font-weight:800;font-size:22px;letter-spacing:.2px;line-height:1.2}
+.status-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+.status{font-weight:800;font-size:22px;letter-spacing:.2px;line-height:1.2;flex:none}
 .progress-card[data-tone="ok"] .status{color:var(--good)}
 .progress-card[data-tone="warn"] .status{color:var(--warn)}
 .progress-card[data-tone="bad"] .status{color:var(--bad)}
 .progress-card[data-tone="running"] .status{color:var(--accent)}
-.phase{margin:6px 0 0;font-size:14px;font-weight:650;color:var(--text);line-height:1.45}
+.phase{margin:0;min-width:0;font-size:14px;font-weight:650;color:var(--text);line-height:1.45}
+.phase:empty{display:none}
+.phase:not(:empty)::before{content:'·';margin-right:10px;color:var(--muted);font-weight:700}
 .elapsed-badge{
   flex:none;align-self:center;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:750;
   background:var(--panel);border:1px solid var(--line);color:var(--text);font-variant-numeric:tabular-nums;
@@ -246,9 +286,24 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
   margin:0;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line-soft);
   max-height:220px;overflow:auto;white-space:pre-wrap;
 }
-.spinner{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;flex:none;margin-top:4px}
+.upload-countdown{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:0 0 12px;padding:10px 12px;border-radius:10px;
+  border:1px solid color-mix(in srgb,var(--accent) 35%, var(--line));
+  background:color-mix(in srgb,var(--accent) 10%, var(--panel));
+}
+.upload-countdown.paused{
+  border-color:color-mix(in srgb,var(--warn) 40%, var(--line));
+  background:color-mix(in srgb,var(--warn) 12%, var(--panel));
+}
+.upload-countdown .cd-text{flex:1;min-width:160px;font-size:13px;font-weight:650}
+.upload-countdown .cd-sec{font-variant-numeric:tabular-nums;color:var(--accent);font-size:18px;font-weight:800}
+.upload-countdown.paused .cd-sec{color:var(--warn)}
+.upload-countdown.hidden{display:none}
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 .platform-strip{display:flex;flex-wrap:wrap;gap:8px}
+.platform-strip:empty{display:none}
 .platform-chip{
   display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
   font-size:12px;font-weight:700;border:1px solid var(--line);background:var(--panel);
@@ -281,9 +336,9 @@ summary{cursor:pointer;font-weight:650;color:var(--muted)}
 .history-row:first-child{border-top:0}
 .history-row span{flex:1;overflow-wrap:anywhere}
 #historyList{max-height:min(420px,55vh);overflow:auto}
-#resultDialog{width:min(480px,92vw)}
+#resultDialog{width:min(520px,92vw);background:color-mix(in srgb,var(--panel) 82%, var(--panel2));border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line))}
 #resultDialog .hint{margin:0 0 10px}
-#resultDialog #resultMeta{margin-top:0}
+#resultDialog #resultMeta{margin-top:0;background:var(--panel);border-color:var(--line)}
 #resultArtifacts,#resultReceipts{margin-top:8px}
 .bulk-upload-bar{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -300,10 +355,18 @@ summary{cursor:pointer;font-weight:650;color:var(--muted)}
 .actions .check{font-weight:650;white-space:nowrap}
 dialog{
   width:min(560px,92vw);max-height:min(85vh,900px);overflow:auto;
-  border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);
-  padding:0;box-shadow:0 12px 40px color-mix(in srgb,var(--text) 12%, transparent);
+  border:1px solid color-mix(in srgb,var(--accent) 22%, var(--line));border-radius:14px;
+  background:color-mix(in srgb,var(--panel) 88%, #fff 12%);color:var(--text);padding:0;
+  box-shadow:0 24px 64px color-mix(in srgb,#000 42%, transparent),0 0 0 1px color-mix(in srgb,var(--accent) 18%, transparent);
 }
-dialog::backdrop{background:#12161d73}
+:root[data-theme=dark] dialog{
+  background:color-mix(in srgb,var(--panel2) 78%, #2a3340);
+  border-color:color-mix(in srgb,var(--accent) 32%, var(--line));
+  box-shadow:0 28px 72px #000a,0 0 0 1px color-mix(in srgb,var(--accent) 22%, transparent);
+}
+dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
+:root[data-theme=dark] dialog::backdrop{background:color-mix(in srgb,#000 72%, transparent)}
+:root[data-theme=light] dialog::backdrop{background:color-mix(in srgb,#152033 48%, transparent)}
 #diffDialog,#previewDialog{width:min(720px,94vw)}
 .dialogHead{
   display:flex;align-items:center;gap:10px;
@@ -348,12 +411,22 @@ dialog::backdrop{background:#12161d73}
 @media(max-width:560px){.seg,.env-grid{grid-template-columns:1fr}}
 </style></head><body data-channel="env">
 <header class="toolbar">
-  <button type="button" id="choose">选择项目</button>
-  <button type="button" id="refresh">刷新状态</button>
-  <button type="button" id="openHistory">历史任务</button>
-  <span class="path muted" id="root">选择包含 iot 打包工具的 Flutter 项目</span>
-  <span class="pill" id="branch">未连接</span>
-  <span class="pill channel" id="channelBadge"><span class="dot"></span><span id="channelBadgeText">内测包 · prod</span></span>
+  <div class="toolbarLead">
+    <span class="pageTag">打包上传</span>
+    <span class="pill branch" id="branch" title="当前 Git 分支与 App 版本">
+      <span class="branch-label">分支</span>
+      <span class="branch-name" id="branchName">未连接</span>
+    </span>
+  </div>
+  <div class="btn-group toolbarProjectOps">
+    <button type="button" id="choose" class="primary">选择项目</button>
+    <button type="button" id="refresh">刷新</button>
+    <button type="button" id="openHistory">历史任务</button>
+  </div>
+  <span class="path" id="root" title="">选择包含 iot 打包工具的 Flutter 项目</span>
+  <div class="toolbarTail">
+    <span class="pill channel" id="channelBadge"><span class="dot"></span><span id="channelBadgeText">内测包 · prod</span></span>
+  </div>
 </header>
 
 <div id="split">
@@ -402,7 +475,7 @@ dialog::backdrop{background:#12161d73}
             <option value="aab">仅 Android AAB</option>
           </select>
         </label>
-        <label class="check" id="aabField"><input type="checkbox" id="includeAab">同时生成 AAB</label>
+<label class="check" id="aabField"><input type="checkbox" id="includeAab">同时生成 AAB</label>
         <label class="field" id="iosField">内测 iOS 导出
           <select id="iosMethod">
             <option value="development">Development</option>
@@ -425,9 +498,9 @@ dialog::backdrop{background:#12161d73}
               </select>
             </label>
           </div>
-        </details>
+</details>
       </div>
-    </section>
+</section>
 
     <details class="card tools"><summary>工具配置</summary>
       <div class="stack" style="margin-top:10px">
@@ -462,7 +535,6 @@ dialog::backdrop{background:#12161d73}
 
     <section class="card notes-card">
       <div class="card-head">
-        <span class="head-mark" aria-hidden="true"></span>
         <span class="head-kicker">上传</span>
         <h3>更新说明</h3>
         <div class="notes-mode" role="radiogroup" aria-label="更新说明模式">
@@ -492,11 +564,10 @@ dialog::backdrop{background:#12161d73}
         <option value="shared" selected>共用</option>
         <option value="split">独立</option>
       </select>
-    </section>
+</section>
 
     <section class="card" id="sessionResultCard">
       <div class="card-head">
-        <span class="head-mark" aria-hidden="true"></span>
         <span class="head-kicker">本次</span>
         <h3>本次产物与结果</h3>
         <button type="button" id="openResult" class="primary">打开结果</button>
@@ -513,7 +584,6 @@ dialog::backdrop{background:#12161d73}
 
     <section class="card" id="historyCard">
       <div class="card-head">
-        <span class="head-mark" aria-hidden="true"></span>
         <span class="head-kicker">历史</span>
         <h3>历史打包</h3>
       </div>
@@ -528,7 +598,6 @@ dialog::backdrop{background:#12161d73}
   <aside id="logPane" aria-label="打包日志">
     <section class="card accent progress-card" id="progressCard" data-tone="idle">
       <div class="card-head">
-        <span class="head-mark" aria-hidden="true"></span>
         <span class="head-kicker">日志</span>
         <h3>打包进度与日志</h3>
         <button type="button" id="cancel" class="danger">取消任务</button>
@@ -538,8 +607,10 @@ dialog::backdrop{background:#12161d73}
         <div class="progress-main">
           <span id="spinner" class="spinner hidden" aria-hidden="true"></span>
           <div class="progress-copy">
-            <div id="state" class="status">尚未开始</div>
-            <p id="phase" class="phase">先选择左侧环境配置，再开始构建。</p>
+            <div class="status-row">
+              <div id="state" class="status">尚未开始</div>
+              <p id="phase" class="phase">先选择左侧环境配置，再开始构建。</p>
+            </div>
           </div>
           <span class="elapsed-badge" id="elapsed"></span>
         </div>
@@ -555,7 +626,7 @@ dialog::backdrop{background:#12161d73}
 
 <div class="actions">
   <span class="muted" id="buildSummary"></span>
-  <label class="check"><input type="checkbox" id="upload">构建完成后上传内测分发平台</label>
+  <label class="check"><input type="checkbox" id="upload">构建完成后上传内测分发平台<span class="muted small">（完成后先预览，可倒计时自动上传）</span></label>
   <button type="button" id="preview">预览命令</button>
   <button type="button" id="build" class="primary">开始构建</button>
 </div>
@@ -589,11 +660,15 @@ dialog::backdrop{background:#12161d73}
 </dialog>
 <dialog id="uploadConfirm">
   <div class="dialogHead">
-    <h3>确认上传产物</h3>
+    <h3 id="uploadConfirmTitle">确认上传产物</h3>
     <button type="button" class="dialog-close" id="closeUpload" aria-label="关闭" title="关闭">×</button>
   </div>
   <div class="dialog-body">
-    <p class="hint">请核对包信息与更新说明，确认无误后再开始上传。</p>
+    <p class="hint" id="uploadConfirmHint">请核对包信息与更新说明，确认无误后再开始上传。</p>
+    <div id="uploadCountdownBar" class="upload-countdown hidden" aria-live="polite">
+      <span class="cd-text" id="uploadCountdownText">将在 <span class="cd-sec" id="uploadCountdownSec">30</span> 秒后自动上传</span>
+      <button type="button" id="pauseUploadCountdown">暂停倒计时</button>
+    </div>
     <div id="uploadMeta" class="upload-meta"></div>
     <label class="field">更新说明预览
       <pre id="uploadNotesPreview"></pre>
@@ -602,7 +677,7 @@ dialog::backdrop{background:#12161d73}
   </div>
   <div class="dialog-actions">
     <button type="button" id="declineUpload">取消</button>
-    <button type="button" id="approveUpload" class="primary">确认并开始上传</button>
+    <button type="button" id="approveUpload" class="primary">确认并立即上传</button>
   </div>
 </dialog>
 <dialog id="diffDialog">
@@ -634,6 +709,9 @@ dialog::backdrop{background:#12161d73}
 const $=id=>document.getElementById(id);
 let S={},draftLoaded=false,saveTimer=null,localBusy=false,uploadIndex=null,uploadNotes='',uploadBatch=null,changeArgs={},lastChanges={};
 let wasRunning=false,lastAutoResult='',expectingPreview=false,localStartAt=null;
+let pendingAutoUpload=false,uploadConfirmAuto=false;
+const UPLOAD_COUNTDOWN_SEC=30;
+let uploadCountdown={timer:null,left:UPLOAD_COUNTDOWN_SEC,paused:false,active:false};
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node};
 const fields=['channel','environment','artifact','includeAab','iosMethod','exportOptionsPlist','obfuscate','upload','email','notes','notesMode','notesIos','notesAndroid'];
 let debugDefaults=null;
@@ -752,7 +830,9 @@ function formRules(){
 
 function args(preview=false){
   const d=draft();
-  const a={artifact:d.artifact,internal:['env','debug'].includes(d.channel),beta:d.channel==='beta',upload:d.upload,dry_run:preview};
+  // 正式构建不把 upload 交给 MCP 自动跑；勾选后由桌面端在完成后弹预览+倒计时再上传。
+  // 预览仍带上 upload，便于命令预览展示上传相关参数。
+  const a={artifact:d.artifact,internal:['env','debug'].includes(d.channel),beta:d.channel==='beta',upload:!!(preview&&d.upload),dry_run:preview};
   if(d.channel==='debug')a.debug=true;
   if(a.internal||a.beta){
     a.environment=d.environment;
@@ -831,6 +911,7 @@ function busy(){
   $('approveUpload').disabled=locked||!!S.running;
   $('declineUpload').disabled=locked;
   $('closeUpload').disabled=locked;
+  if($('pauseUploadCountdown'))$('pauseUploadCountdown').disabled=locked||!!S.running||!uploadCountdown.active;
   for(const button of document.querySelectorAll('#historyList button, #artifacts button, #receipts button, #resultArtifacts button, #resultReceipts button')){
     button.disabled=locked||!!S.running;
   }
@@ -903,8 +984,12 @@ function refreshElapsed(){
   const end=asEpochSeconds(job.finished_at||build.finished_at);
   const live=isLiveClock(job)&&end==null;
   $('elapsed').textContent=start?formatDuration(start,live?null:end):'';
-  // 构建静默期 host 不一定推送；进行中每秒重算「耗时」行
-  if(live&&start&&!$('timing').classList.contains('hidden'))fillMetaBox($('timing'),job,build);
+  // 构建静默期 host 不一定推送；进行中每秒重算可见的那块元信息
+  if(live&&start){
+    const box=!$('packageInfo').classList.contains('hidden')?$('packageInfo')
+      :!$('timing').classList.contains('hidden')?$('timing'):null;
+    if(box)fillMetaBox(box,job,build);
+  }
 }
 function shortSha(value){
   const text=String(value||'');
@@ -913,25 +998,86 @@ function shortSha(value){
 function artifactKind(path){
   return /\.ipa$/i.test(path||'')?'iOS IPA':/\.aab$/i.test(path||'')?'Android AAB':'Android APK';
 }
+const ARTIFACT_PLATFORM_LABEL={
+  all:'iOS + Android APK',
+  ipa:'仅 iOS IPA',
+  apk:'仅 Android APK',
+  aab:'仅 Android AAB',
+};
+function platformTokenLabel(token){
+  const key=String(token||'').trim().toLowerCase();
+  if(!key)return '';
+  if(key==='ipa'||key==='ios')return 'iOS IPA';
+  if(key==='apk'||key==='android')return 'Android APK';
+  if(key==='aab')return 'Android AAB';
+  return key.toUpperCase();
+}
+/** 展示当前/本次打包平台，不夹带完成状态。 */
+function packagingPlatformLabel(job,source={}){
+  const artifact=source.artifact||job.artifact||S.draft?.artifact||$('artifact')?.value||'';
+  const includeAab=!!(source.include_aab??source.includeAab??job.include_aab??($('includeAab')?.checked));
+  if(artifact==='all'&&includeAab)return 'iOS + Android APK + AAB';
+  if(ARTIFACT_PLATFORM_LABEL[artifact])return ARTIFACT_PLATFORM_LABEL[artifact];
+  const labels=[],seen=new Set();
+  const add=(token)=>{
+    const label=platformTokenLabel(token);
+    if(!label||seen.has(label))return;
+    seen.add(label);labels.push(label);
+  };
+  for(const p of (job.platform_results||source.platform_results||[]))add(p.platform);
+  for(const p of (source.platforms||job.platforms||[]))add(p);
+  if(!labels.length){
+    for(const a of (source.artifacts||job.artifacts||currentArtifacts()||[])){
+      const path=a?.path||'';
+      if(/\.ipa$/i.test(path))add('ipa');
+      else if(/\.aab$/i.test(path))add('aab');
+      else if(/\.apk$/i.test(path))add('apk');
+    }
+  }
+  return labels.length?labels.join(' + '):'—';
+}
 function appInfoLines(info){
   if(!info||typeof info!=='object')return[];
   const version=info.version||info.versionName||info.build_name||'';
   const build=info.buildNumber||info.build_number||info.versionCode||'';
   const lines=[];
-  if(version||build){
-    lines.push(['版本号',version||'—']);
-    lines.push(['编译号',build||'—']);
-    if(version&&build)lines.push(['完整版本',version+'+'+build]);
-  }
+  if(version&&build)lines.push(['版本号',version+'+'+build]);
+  else if(version||build)lines.push(['版本号',version||build]);
   const buildId=info.internalBuildId||info.internal_build_id||'';
   const git=info.gitCommitShort||info.gitCommit||info.commit||'';
   const stamp=info.buildStamp||info.build_time||'';
   if(buildId)lines.push(['构建编号',buildId]);
   if(git)lines.push(['Git 提交',git]);
   if(stamp)lines.push(['构建时间',stamp]);
-  if(info.appName)lines.push(['应用名',info.appName]);
   if(info.packageId)lines.push(['包名',info.packageId]);
   return lines;
+}
+/** 顶栏左侧：分支名 + App 版本，强调色高亮。 */
+function appVersionLabel(info){
+  if(!info||typeof info!=='object')return'';
+  const version=info.version||info.versionName||info.build_name||'';
+  const build=info.buildNumber||info.build_number||info.versionCode||'';
+  if(version&&build)return version+'+'+build;
+  return version||build||'';
+}
+function paintBranchVersion(){
+  const pill=$('branch'),name=$('branchName');
+  if(!pill||!name)return;
+  const branch=S.status?.branch||'未连接';
+  name.textContent=branch;
+  let ver=pill.querySelector('.branch-ver');
+  const label=appVersionLabel(S.appInfo||(S.buildJob||{}).app_info||{});
+  if(label){
+    if(!ver){
+      ver=el('span');
+      ver.className='branch-ver';
+      pill.append(ver);
+    }
+    ver.textContent=label;
+  }else if(ver){
+    ver.remove();
+  }
+  pill.title=label?`当前分支 ${branch} · 版本 ${label}`:`当前分支 ${branch}`;
 }
 function fillMetaBox(box,job,build){
   box.replaceChildren();
@@ -944,9 +1090,7 @@ function fillMetaBox(box,job,build){
   const finished=formatTime(end);
   const duration=formatDuration(start,live?null:end);
   const env=source.environment||job.environment||'—';
-  const platforms=(job.platform_results||source.platform_results||[])
-    .map(p=>String(p.platform||'').toUpperCase()+(p.complete?'✓':'…'))
-    .join(' · ')||((source.platforms||[]).join(' · ')||'—');
+  const platforms=packagingPlatformLabel(job,source);
   const info=S.appInfo||source.app_info||source.appInfo||job.app_info||{};
   const lines=[
     ...appInfoLines(info),
@@ -986,14 +1130,71 @@ function fillUploadMeta(rows){
     meta.append(line);
   }
 }
-function openUploadConfirm(a,index){
+function stopUploadCountdown(){
+  if(uploadCountdown.timer){clearInterval(uploadCountdown.timer);uploadCountdown.timer=null}
+  uploadCountdown.active=false;
+  uploadCountdown.paused=false;
+  uploadCountdown.left=UPLOAD_COUNTDOWN_SEC;
+  const bar=$('uploadCountdownBar');
+  if(bar){bar.classList.add('hidden');bar.classList.remove('paused')}
+}
+function syncUploadCountdownUi(){
+  const bar=$('uploadCountdownBar'),sec=$('uploadCountdownSec'),text=$('uploadCountdownText'),btn=$('pauseUploadCountdown');
+  if(!bar||!uploadCountdown.active){bar?.classList.add('hidden');return}
+  bar.classList.remove('hidden');
+  bar.classList.toggle('paused',uploadCountdown.paused);
+  if(sec)sec.textContent=String(Math.max(0,uploadCountdown.left));
+  if(text){
+    text.replaceChildren();
+    if(uploadCountdown.paused){
+      text.append(document.createTextNode('倒计时已暂停（剩余 '),Object.assign(el('span'),{className:'cd-sec',id:'uploadCountdownSec',textContent:String(uploadCountdown.left)}),document.createTextNode(' 秒）'));
+    }else{
+      text.append(document.createTextNode('将在 '),Object.assign(el('span'),{className:'cd-sec',id:'uploadCountdownSec',textContent:String(uploadCountdown.left)}),document.createTextNode(' 秒后自动上传'));
+    }
+  }
+  if(btn)btn.textContent=uploadCountdown.paused?'继续倒计时':'暂停倒计时';
+}
+function startUploadCountdown(){
+  stopUploadCountdown();
+  uploadCountdown={timer:null,left:UPLOAD_COUNTDOWN_SEC,paused:false,active:true};
+  syncUploadCountdownUi();
+  uploadCountdown.timer=setInterval(()=>{
+    if(!uploadCountdown.active||uploadCountdown.paused)return;
+    uploadCountdown.left-=1;
+    if(uploadCountdown.left<=0){
+      stopUploadCountdown();
+      if($('uploadConfirm').open&&!$('approveUpload').disabled) $('approveUpload').click();
+      return;
+    }
+    syncUploadCountdownUi();
+  },1000);
+}
+function toggleUploadCountdownPause(){
+  if(!uploadCountdown.active)return;
+  uploadCountdown.paused=!uploadCountdown.paused;
+  syncUploadCountdownUi();
+}
+function prepareUploadConfirmUi(auto){
+  uploadConfirmAuto=!!auto;
+  stopUploadCountdown();
+  $('uploadError').textContent='';$('uploadError').classList.add('hidden');
+  $('uploadConfirmTitle').textContent=auto?'上传信息预览 · 即将自动上传':'确认上传产物';
+  $('uploadConfirmHint').textContent=auto
+    ?'打包已完成。请核对下方上传信息；可立即上传，或等待倒计时结束后自动上传。取消后可在结果页手动上传。'
+    :'请核对包信息与更新说明，确认无误后再开始上传。';
+  if(auto) startUploadCountdown();
+  else{
+    $('uploadCountdownBar').classList.add('hidden');
+  }
+}
+function openUploadConfirm(a,index,opts={}){
   const notes=notesForPath(a.path);
-  if(!notes){alert('上传前请填写本次更新说明');return}
+  if(!notes){alert('上传前请填写本次更新说明');return false}
   uploadBatch=null;
   uploadIndex=index;
   uploadNotes=notes;
-  $('uploadError').textContent='';$('uploadError').classList.add('hidden');
-  $('approveUpload').textContent='确认并开始上传';
+  prepareUploadConfirmUi(!!opts.auto);
+  $('approveUpload').textContent=opts.auto?'确认并立即上传':'确认并开始上传';
   const label=notesMode()==='shared'
     ?'共用更新说明（iOS / Android）'
     :(/\.ipa$/i.test(a.path)?'iOS 更新说明':'Android 更新说明');
@@ -1009,24 +1210,28 @@ function openUploadConfirm(a,index){
     ['说明类型',label],
   ]);
   $('uploadNotesPreview').textContent=notes;
+  if($('resultDialog').open)$('resultDialog').close();
   $('uploadConfirm').showModal();
+  return true;
 }
-function openBulkUploadConfirm(){
+function openBulkUploadConfirm(opts={}){
   const items=uploadableEntries();
-  if(items.length<2){alert('至少需要两个可上传的包');return}
+  if(items.length<2){alert('至少需要两个可上传的包');return false}
   for(const {a} of items){
     if(!notesForPath(a.path)){
       alert(notesMode()==='split'
         ?'独立模式下请先填写 iOS / Android 各自的更新说明'
         :'上传前请填写本次更新说明');
-      return;
+      return false;
     }
   }
   uploadIndex=null;
   uploadNotes='';
   uploadBatch=items.map(({a,index})=>({index,notes:notesForPath(a.path),path:a.path,kind:artifactKind(a.path),label:a.label||a.path?.split(/[\\/]/).pop()||'产物'}));
-  $('uploadError').textContent='';$('uploadError').classList.add('hidden');
-  $('approveUpload').textContent=uploadBatch.length===2?'确认并依次上传两个包':`确认并依次上传 ${uploadBatch.length} 个包`;
+  prepareUploadConfirmUi(!!opts.auto);
+  $('approveUpload').textContent=opts.auto
+    ?(uploadBatch.length===2?'确认并立即依次上传两个包':`确认并立即依次上传 ${uploadBatch.length} 个包`)
+    :(uploadBatch.length===2?'确认并依次上传两个包':`确认并依次上传 ${uploadBatch.length} 个包`);
   const env=((S.buildJob||S.job)?.environment)||'prod';
   fillUploadMeta([
     ...appInfoLines(S.appInfo||(S.buildJob||{}).app_info||{}),
@@ -1041,7 +1246,25 @@ function openBulkUploadConfirm(){
   }else{
     $('uploadNotesPreview').textContent=uploadBatch.map(item=>`【${item.kind}】\n${item.notes}`).join('\n\n');
   }
+  if($('resultDialog').open)$('resultDialog').close();
   $('uploadConfirm').showModal();
+  return true;
+}
+/** 勾选「构建完成后上传」且构建成功后，弹出预览+倒计时。 */
+function maybeOfferAutoUpload(job){
+  if(!pendingAutoUpload)return false;
+  pendingAutoUpload=false;
+  if(!['succeeded','partial'].includes(job.state))return false;
+  const items=uploadableEntries();
+  if(!items.length)return false;
+  for(const {a} of items){
+    if(!notesForPath(a.path)){
+      alert('已勾选自动上传，但更新说明为空，请补全后在结果页手动上传');
+      return false;
+    }
+  }
+  if(items.length>=2) return openBulkUploadConfirm({auto:true});
+  return openUploadConfirm(items[0].a,items[0].index,{auto:true});
 }
 
 function paintArtifacts(box,receiptsBox){
@@ -1146,10 +1369,13 @@ function renderTimingAndPackage(job,useJobStatus){
   const timing=$('timing'),info=$('packageInfo');
   const finished=['succeeded','failed','partial','cancelled'].includes(job.state);
   const show=useJobStatus&&(S.running||finished||job.started_at);
-  timing.classList.toggle('hidden',!show);
-  info.classList.toggle('hidden',!(useJobStatus&&finished&&currentArtifacts().length));
-  if(show)fillMetaBox(timing,job,S.buildJob||{});
-  if(!info.classList.contains('hidden'))fillMetaBox(info,job,S.buildJob||{});
+  // 完成后若有产物，只显示 packageInfo；进行中只显示 timing，避免两块相同内容。
+  const showInfo=!!(useJobStatus&&finished&&currentArtifacts().length);
+  const showTiming=!!(show&&!showInfo);
+  timing.classList.toggle('hidden',!showTiming);
+  info.classList.toggle('hidden',!showInfo);
+  if(showTiming)fillMetaBox(timing,job,S.buildJob||{});
+  if(showInfo)fillMetaBox(info,job,S.buildJob||{});
 }
 
 function progressTone(job,useJobStatus,showingPreview){
@@ -1160,6 +1386,49 @@ function progressTone(job,useJobStatus,showingPreview){
   if(job.state==='partial'||job.state==='uncertain')return 'warn';
   if(job.state==='failed'||job.state==='cancelled'||job.state==='unavailable')return 'bad';
   return 'idle';
+}
+/** 从构建日志提取关键进度，按最后出现的匹配作为当前智能状态。 */
+const PHASE_PATTERNS=[
+  [/本轮已生成的安装包/, '本轮安装包已生成'],
+  [/已恢复开发入口/, '已恢复开发入口'],
+  [/已恢复构建前 Firebase/, '已恢复 Firebase 配置'],
+  [/构建成功[^\n]*apk|产物位置[：:][^\n]*\.apk/i, 'Android APK 构建成功'],
+  [/构建成功[^\n]*ipa|✓ Built IPA|Built IPA to /i, 'iOS IPA 构建成功'],
+  [/构建成功[^\n]*aab|✓ Built[^\n]*\.aab/i, 'Android AAB 构建成功'],
+  [/Firebase 产物核验通过[^\n]*ipa/i, 'IPA Firebase 核验通过'],
+  [/Firebase 产物核验通过[^\n]*apk/i, 'APK Firebase 核验通过'],
+  [/Firebase 产物核验/, 'Firebase 产物核验中'],
+  [/IPA 导出核对/, 'IPA 导出核对中'],
+  [/✓ Built build\/app\/outputs\/flutter-apk|✓ Built[^\n]*app-release\.apk/i, 'Android APK 已产出'],
+  [/Running Gradle task/, 'Android Gradle 构建中'],
+  [/Building debugging IPA|Building App Store IPA|Building.*IPA/i, '正在导出 IPA'],
+  [/Xcode archive done|✓ Built build\/ios\/archive/i, 'iOS Archive 完成'],
+  [/Running Xcode build|Archiving /i, 'Xcode 归档中'],
+  [/Automatically signing iOS/, '配置 iOS 签名'],
+  [/Got dependencies!/, '依赖已就绪'],
+  [/Downloading packages/, '下载依赖包'],
+  [/Resolving dependencies/, '解析 Flutter 依赖'],
+  [/执行命令：flutter build appbundle/, '开始构建 AAB'],
+  [/执行命令：flutter build apk/, '开始构建 APK'],
+  [/执行命令：flutter build ipa/, '开始构建 IPA'],
+  [/字体检查通过/, '字体检查通过'],
+  [/模式切换完成/, '同步环境配置'],
+  [/一键打包顺序/, '准备打包流程'],
+  [/上游 .+ 有 .+ 未合入/, '检测到远端未合入提交'],
+  [/失败|Error:|BUILD FAILED|Gradle build failed/i, '构建出现错误'],
+];
+function smartPhaseFromLog(log){
+  const text=String(log||'');
+  if(!text.trim())return '';
+  const slice=text.length>20000?text.slice(-20000):text;
+  let bestPos=-1,best='';
+  for(const [re,label] of PHASE_PATTERNS){
+    const r=new RegExp(re.source, re.flags.includes('g')?re.flags:`${re.flags}g`);
+    let m,last=null;
+    while((m=r.exec(slice)))last=m;
+    if(last&&last.index>=bestPos){bestPos=last.index;best=label}
+  }
+  return best;
 }
 
 window.__facSetTheme=function(theme){
@@ -1178,10 +1447,7 @@ window.__facSetAccent=function(hex){
   const set=(k,v)=>root.style.setProperty(k,v);
   set('--accent',h);set('--blue',h);set('--send',h);set('--internal',h);
   set('--soft',soft);set('--accent-bg',soft);set('--accent-deep',deep);
-  // 内测包类型跟主题色；其它包类型仍用各自语义色。
-  if(document.body.dataset.channel==='env'||!document.body.dataset.channel){
-    set('--channel',h);set('--channel-soft',soft);
-  }
+  // 渠道色由 body[data-channel] 决定，内测引用 --internal 跟随主题。
 };
 window.translationHost=function(state){
   if((state.revision||0)<(S.revision||0))return;
@@ -1204,8 +1470,9 @@ window.translationHost=function(state){
   }
   for(const o of $('artifact').options)if(['all','ipa'].includes(o.value))o.disabled=!S.mac;
   $('root').textContent=S.root||'选择包含 iot 打包工具的 Flutter 项目';
+  $('root').title=$('root').textContent;
   $('choose').textContent=S.root?'更改项目':'选择项目';
-  $('branch').textContent=S.status?.branch||'未连接';
+  paintBranchVersion();
   $('workspace').textContent=S.status?.working_tree||'工作区无未提交改动（远端情况在构建前检查）';
   $('tools').textContent=Object.entries(S.status?.tools||{}).map(([k,v])=>k+': '+(v||'未找到')).join('\n');
   if(S.error){$('errorText').textContent=S.error;$('error').classList.remove('hidden')}
@@ -1218,20 +1485,21 @@ window.translationHost=function(state){
   const useJobStatus=true;
   const stateLabel=S.flow?'处理中':(names[job.state]||'尚未开始');
   $('state').textContent=stateLabel;
-  $('phase').textContent=S.flow
+  // 进度说明跟在状态后同一行；执行中优先用日志智能摘要。
+  const smart=S.running||job.state==='running'?smartPhaseFromLog(S.log):'';
+  const phaseText=S.flow
     ||job.error
     ||(job.state==='running'&&job.managed_here===false?'此任务由其它服务启动或服务曾中断，状态待核对；可刷新查询，不能在此取消。'
     :job.state==='unavailable'?'请重试查询或从「历史任务」选择其它记录。'
     :job.state==='querying'?(S.historyBrowse?'正在读取历史任务详情…':'正在读取任务…')
-    :S.running?(job.progress?.message||'脚本执行中，请稍候…')
-    :job.state==='succeeded'?(S.historyBrowse?'历史任务已完成。':'打包完成，可查看产物基本信息或手动上传。')
-    :job.state==='partial'?'部分完成：请在结果中核对产物与上传状态。'
-    :job.state==='failed'?'打包失败，请查看下方日志后重试。'
+    :S.running||job.state==='running'?(smart||job.progress?.message||'脚本执行中，请稍候…')
+    :job.state==='succeeded'?(S.historyBrowse?'历史任务已完成。':(smartPhaseFromLog(S.log)||'打包完成，可查看产物基本信息或手动上传。'))
+    :job.state==='partial'?(smartPhaseFromLog(S.log)||'部分完成：请在结果中核对产物与上传状态。')
+    :job.state==='failed'?(smartPhaseFromLog(S.log)||'打包失败，请查看下方日志后重试。')
     :job.state==='cancelled'?'任务已取消。若上传已发出，请核对服务端。'
     :job.state?'任务已结束。':'等待开始构建；命令预览请点「预览命令」弹窗查看');
-  const flow=$('flowBanner');
-  if(S.flow){flow.textContent=S.flow;flow.classList.remove('hidden')}
-  else flow.classList.add('hidden');
+  $('phase').textContent=phaseText===stateLabel?'':phaseText;
+  $('flowBanner').classList.add('hidden');
   $('historyBanner').classList.toggle('hidden',!S.historyBrowse);
   $('progressCard').dataset.tone=progressTone(job,useJobStatus,false);
   $('spinner').classList.toggle('hidden',!(S.flow||S.busy||S.running||job.state==='running'||job.state==='cancelling'||job.state==='querying'));
@@ -1253,12 +1521,8 @@ window.translationHost=function(state){
   for(const p of job.platform_results||[]){
     const chip=el('span');
     chip.className='platform-chip '+(p.complete?'ok':'bad');
-    chip.textContent=String(p.platform||'').toUpperCase()+' · '+(p.complete?'完成':'未完成');
-    platforms.append(chip);
-  }
-  if((S.running||S.flow)&&!(job.platform_results||[]).length){
-    const chip=el('span');chip.className='platform-chip idle';
-    chip.textContent=S.flow||job.progress?.message||'任务进行中';
+    chip.textContent=platformTokenLabel(p.platform)||String(p.platform||'').toUpperCase();
+    chip.textContent+=' · '+(p.complete?'完成':'未完成');
     platforms.append(chip);
   }
   renderTimingAndPackage(job,useJobStatus);
@@ -1277,7 +1541,7 @@ window.translationHost=function(state){
     const key=`${job.job_id||''}|${job.state}|${currentArtifacts().length}|${currentReceipts().length}`;
     if(key!==lastAutoResult){
       lastAutoResult=key;
-      openResultDialog();
+      if(!maybeOfferAutoUpload(job)) openResultDialog();
     }
   }
 
@@ -1289,7 +1553,7 @@ window.translationHost=function(state){
         (()=>{const t=asEpochSeconds(h.started_at);return t?new Date(t*1000).toLocaleString():''})(),
         (()=>{const t=asEpochSeconds(h.finished_at);return t?('至 '+new Date(t*1000).toLocaleTimeString()):''})(),
         h.operation==='upload'?'上传':h.debug?'Debug 构建':'Release 构建',
-        (h.platforms||[]).join('+'),
+        packagingPlatformLabel(h,h),
         h.environment||'正式渠道',
         names[h.state]||h.state,
       ].filter(Boolean).join(' · ')
@@ -1357,18 +1621,22 @@ $('leaveHistory').onclick=async()=>{
 };
 for(const [id,preview] of [['build',false],['preview',true]]){
   $(id).onclick=async()=>{
+    const wantUpload=!!$('upload').checked;
     const a=args(preview);
-    if(a.upload&&notesMode()==='split'&&a.artifact==='all'){
+    if(wantUpload&&notesMode()==='split'&&a.artifact==='all'){
       alert('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
       return;
     }
-    if(a.upload&&!a.notes){alert('请先填写本次更新说明');return}
+    if(wantUpload&&!notesForArtifact(a.artifact)){alert('请先填写本次更新说明');return}
     if(S.historyBrowse&&!preview){
       if($('resultDialog').open)$('resultDialog').close();
       await operation('clearSession');
     }
     // 预览只看命令，不落盘草稿；真正构建前再保存。
-    if(!preview)await send('saveDraft',{draft:draft()});
+    if(!preview){
+      pendingAutoUpload=wantUpload;
+      await send('saveDraft',{draft:draft()});
+    }
     if(preview){
       expectingPreview=true;
       $('previewBody').textContent='正在生成预览…';
@@ -1383,11 +1651,29 @@ $('closeConfirm').onclick=()=>operation('declineBuild');
 $('confirm').oncancel=e=>{e.preventDefault();operation('declineBuild')};
 $('cancel').onclick=()=>{if(confirm('确定取消当前任务？若上传已发送，需核对服务端结果。'))operation('cancel')};
 $('viewHistory').onclick=()=>{if($('history').value)operation('history',{jobId:$('history').value})};
-const dismissUpload=()=>{if(localBusy||S.busy)return;uploadBatch=null;$('uploadConfirm').close()};
+const dismissUpload=()=>{
+  if(localBusy||S.busy)return;
+  const wasAuto=uploadConfirmAuto;
+  stopUploadCountdown();
+  uploadConfirmAuto=false;
+  uploadBatch=null;
+  $('uploadConfirm').close();
+  if(wasAuto) openResultDialog();
+};
 $('declineUpload').onclick=dismissUpload;
 $('closeUpload').onclick=dismissUpload;
-$('uploadConfirm').oncancel=e=>{if(localBusy||S.busy)e.preventDefault()};
+$('pauseUploadCountdown').onclick=()=>toggleUploadCountdownPause();
+$('uploadConfirm').oncancel=e=>{
+  if(localBusy||S.busy){e.preventDefault();return}
+  const wasAuto=uploadConfirmAuto;
+  stopUploadCountdown();
+  uploadConfirmAuto=false;
+  uploadBatch=null;
+  if(wasAuto) setTimeout(()=>openResultDialog(),0);
+};
 $('approveUpload').onclick=async()=>{
+  stopUploadCountdown();
+  uploadConfirmAuto=false;
   $('uploadError').classList.add('hidden');
   const email=$('email').value.trim();
   if(uploadBatch?.length){

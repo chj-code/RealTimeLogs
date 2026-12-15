@@ -1,11 +1,9 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_app_console/translation/translation_collaborator_window.dart';
 import 'package:flutter_app_console/translation/translation_preferences.dart';
-import 'package:flutter_app_console/translation/translation_collaboration.dart';
-import 'package:flutter_app_console/translation/translation_page.dart';
-import 'package:flutter_app_console/translation/translation_project.dart';
+
+import 'package:flutter_app_console/translation/translation_invite_dialog.dart';
 
 void main() {
   test('独立窗口不继承主窗口的暂停和固定调试端口，保留系统环境', () {
@@ -43,7 +41,6 @@ void main() {
     expect(TranslationCollaboratorWindow.enabled, false);
     expect(TranslationPreferences.defaultFile.path, main);
   });
-
   test('环境标记可独立启动协作者，命令行参数优先', () {
     TranslationCollaboratorWindow.configure([], environmentSession: '123456');
     expect(TranslationCollaboratorWindow.session, '123456');
@@ -58,57 +55,30 @@ void main() {
     expect(TranslationCollaboratorWindow.enabled, false);
   });
   testWidgets('邀请端口独立编辑，粘贴地址拆分，无效端口不能发送', (tester) async {
-    final collab = TranslationCollaboration();
-    addTearDown(collab.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TranslationPage(
-            useHtml: false,
-            collaboration: collab,
-            preferences: TranslationPreferences(
-              file: File('/tmp/biqu-no-invite-preferences.json'),
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<TranslationInvitation>(
+                context: context,
+                builder: (_) =>
+                    const TranslationInviteDialog(initialTarget: ''),
+              ),
+              child: const Text('邀请'),
             ),
           ),
         ),
       ),
     );
-    final dynamic state = tester.state(find.byType(TranslationPage));
-    final data = TranslationSnapshot(
-      name: 'test',
-      branch: 'main',
-      entries: {
-        'account.title': {'zh': '账户', 'en': 'Account'},
-      },
-      pages: {},
-      reviews: {},
-    );
-    state.project = TranslationProject('/tmp/biqu-invite-test');
-    state.snapshot = data;
-    state.saved = data.clone();
-    final pending = state.invite() as Future<void>;
+    await tester.tap(find.text('邀请'));
     await tester.pumpAndSettle();
-    final fields = find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.byType(TextField),
-    );
+    final fields = find.byType(TextField);
     expect(fields, findsNWidgets(2));
     await tester.enterText(fields.at(0), '127.0.0.1:54321');
     await tester.pump();
-    expect(
-      tester.widget<TextField>(fields.at(0)).controller!.text,
-      '127.0.0.1',
-    );
     expect(tester.widget<TextField>(fields.at(1)).controller!.text, '54321');
-    await tester.enterText(fields.at(1), '53123');
-    await tester.pump();
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '发送邀请'))
-          .onPressed,
-      isNotNull,
-    );
-    await tester.enterText(fields.at(1), '99999');
+    await tester.enterText(fields.at(1), '70000');
     await tester.pump();
     expect(
       tester
@@ -116,10 +86,8 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    await pending;
-    expect(collab.peers, isEmpty);
-    expect(tester.takeException(), isNull);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }

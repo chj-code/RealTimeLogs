@@ -1,17 +1,16 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_app_console/translation/translation_project.dart';
+import 'package:flutter_app_console/translation/reference_scanner.dart';
 import 'package:flutter_app_console/translation/reference_search.dart';
 
 void main() {
-  test('未引用扫描覆盖访问器、字符串、旧 Key、转义和 test，排除注释和生成定义', () async {
+  test('未引用扫描覆盖访问器、字符串、转义和 test，排除注释和生成定义', () async {
     final dir = await Directory.systemTemp.createTemp('translation-unused');
     addTearDown(() => dir.delete(recursive: true));
     final entries = <String, dynamic>{
       for (final name in [
         'accessor',
         'quoted',
-        'legacy',
         'escaped',
         'tested',
         'method',
@@ -24,14 +23,12 @@ void main() {
       ])
         'account.$name': {'zh': name, 'en': name},
     };
-    entries['account.legacy']['legacyKey'] = '旧文案';
     await Directory('${dir.path}/lib/generated').create(recursive: true);
     await Directory('${dir.path}/lib/lang').create(recursive: true);
     await Directory('${dir.path}/test').create();
     await File('${dir.path}/lib/page.dart').writeAsString(r'''
 L10n.account.accessor;
 'account.quoted'.tr;
-'旧文案'.tr;
 'account.\u0065scaped'.tr;
 L10n.account.method.trim();
 L10n
@@ -50,7 +47,7 @@ L10n.account.prefixExtra;
     await File(
       '${dir.path}/lib/lang/definitions.dart',
     ).writeAsString('"account.generated";');
-    final result = await TranslationProject(
+    final result = await ReferenceScanner(
       dir.path,
     ).scanUnusedTranslations(entries);
     expect(result.map((row) => row['key']).toSet(), {

@@ -1,18 +1,20 @@
 import 'dart:async';
 import 'dart:isolate';
-import 'translation_project.dart';
+import 'reference_scanner.dart';
 
 /// 一个可终止的搜索任务；扫描和字符串处理不占用 Flutter UI isolate。
 class ReferenceSearch {
   final _port = ReceivePort();
   final _result = Completer<List<Map<String, dynamic>>>();
   Isolate? _isolate;
-  bool _cancelled = false;
-  Future<List<Map<String, dynamic>>> start(
-    String root,
-    String key,
-    String? legacy,
-  ) => _start([root, key, legacy]);
+  bool _disposed = false;
+  bool _userCancelled = false;
+
+  /// True when [cancel] was called before a normal result arrived.
+  bool get wasCancelled => _userCancelled;
+
+  Future<List<Map<String, dynamic>>> start(String root, String key) =>
+      _start([root, key]);
 
   Future<List<Map<String, dynamic>>> startUnused(
     String root,
@@ -29,25 +31,36 @@ class ReferenceSearch {
       } else {
         _result.complete([]);
       }
-      cancel();
+      _dispose();
     });
     Isolate.spawn(_scan, [_port.sendPort, ...arguments], onExit: _port.sendPort)
         .then((worker) {
           _isolate = worker;
-          if (_cancelled) worker.kill(priority: Isolate.immediate);
+          if (_userCancelled || _disposed) {
+            worker.kill(priority: Isolate.immediate);
+          }
         })
         .catchError((Object error) {
           if (!_result.isCompleted) _result.completeError(error);
-          cancel();
+          _dispose();
         });
     return _result.future;
   }
 
   void cancel() {
-    _cancelled = true;
+    _userCancelled = true;
+    _dispose(completeEmpty: true);
+  }
+
+  void _dispose({bool completeEmpty = false}) {
+    if (_disposed) {
+      if (completeEmpty && !_result.isCompleted) _result.complete([]);
+      return;
+    }
+    _disposed = true;
     _isolate?.kill(priority: Isolate.immediate);
     _port.close();
-    if (!_result.isCompleted) _result.complete([]);
+    if (completeEmpty && !_result.isCompleted) _result.complete([]);
   }
 
   static Future<void> _scan(List<dynamic> args) async {
@@ -55,14 +68,12 @@ class ReferenceSearch {
     try {
       port.send(
         args[2] is Map
-            ? await TranslationProject(
-                args[1] as String,
-              ).scanUnusedTranslations(
+            ? await ReferenceScanner(args[1] as String).scanUnusedTranslations(
                 Map<String, dynamic>.from(args[2] as Map),
               )
-            : await TranslationProject(
+            : await ReferenceScanner(
                 args[1] as String,
-              ).scanReferences(args[2] as String, args[3] as String?),
+              ).scanReferences(args[2] as String),
       );
     } catch (e) {
       port.send('$e');

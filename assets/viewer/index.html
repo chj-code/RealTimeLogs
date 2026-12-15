@@ -25,6 +25,7 @@
 })();
 </script>
 <style>
+input[type="checkbox"],input[type="radio"]{accent-color:var(--accent)}
 :root[data-theme=light]{
   --bg:#f4f7fb;--panel:#ffffff;--panel2:#eef3f9;--panel-elevated:#f7f9fc;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
   --accent:#2f7cf6;--accent-bg:#e8f2ff;--accent-deep:#1f5fd0;--info:#3b8bf5;--warning:#d4890a;--error:#e5484d;
@@ -44,9 +45,9 @@
   --jk:#7cc4ff;--js:#7ee2a8;--jn:#ffb86b;--jb:#9db8ff;--jz:#8b94a1;--jp:#9aa3af;--send:#5b8fef;--radius:10px;--radius-sm:8px;
   color-scheme:dark;
 }
-/* 列表配色：时间与各日志类型分色，主色走天蓝系。 */
-:root[data-theme=light]{--t-time:#2b5fa8;--t-app:#3d6b8a;--t-http:#0b77b8;--t-socket:#15803d;--t-analytics:#b45309;--t-route:#475569;--t-nfc:#be185d;--t-discover:#0f766e;--t-other:#6b7380}
-:root,:root[data-theme=dark]{--t-time:#8ab4ff;--t-app:#a9bfd9;--t-http:#67c1ee;--t-socket:#6fdc9a;--t-analytics:#f5c05c;--t-route:#aab4c3;--t-nfc:#f48fb1;--t-discover:#5fd3c4;--t-other:#9aa3af}
+/* 列表配色：时间与各日志类型分色，主色走天蓝系；HTTP 起止时间分色同字号。 */
+:root[data-theme=light]{--t-time:#2b5fa8;--t-http-start:#1d4ed8;--t-http-end:#0f766e;--t-app:#3d6b8a;--t-http:#0b77b8;--t-socket:#15803d;--t-analytics:#b45309;--t-route:#475569;--t-nfc:#be185d;--t-discover:#0f766e;--t-other:#6b7380}
+:root,:root[data-theme=dark]{--t-time:#8ab4ff;--t-http-start:#93c5fd;--t-http-end:#5eead4;--t-app:#a9bfd9;--t-http:#67c1ee;--t-socket:#6fdc9a;--t-analytics:#f5c05c;--t-route:#aab4c3;--t-nfc:#f48fb1;--t-discover:#5fd3c4;--t-other:#9aa3af}
 *{box-sizing:border-box}
 /* 只在页面根上禁止回弹；不能用 * 通配：内部 overflow 容器（如行、代码块）设置后会截断滚轮冒泡，导致列表无法滚动。 */
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
@@ -92,7 +93,7 @@ main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0;
 .rail:hover{color:var(--accent);background:var(--panel2)}
 .rail .vt{writing-mode:vertical-rl;letter-spacing:2px;font-weight:600}
 .pane.collapsed{flex:0 0 30px!important;min-width:30px!important;max-width:30px}
-.pane.collapsed .ph,.pane.collapsed .pb{display:none}
+.pane.collapsed .ph,.pane.collapsed .pb,.pane.collapsed .side-tools{display:none}
 .pane.collapsed .rail{display:flex}
 #side{border-right:1px solid var(--line-soft)}
 #detail{border-left:1px solid var(--line-soft)}
@@ -113,6 +114,19 @@ main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0;
 .view.on{display:block}
 #view-logs{padding:0;display:none;flex-direction:column}
 #view-logs.on{display:flex}
+.side-tools{
+  flex:none;display:flex;flex-direction:column;gap:8px;
+  padding:10px 14px 12px;border-top:1px solid var(--line-soft);
+  background:var(--panel-elevated);
+}
+.side-tools .btn{
+  width:100%;justify-content:center;font-weight:650;padding:8px 10px;
+}
+.side-tools .btn.on{
+  color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%, var(--line));
+  background:var(--accent-bg);
+}
+.pane.collapsed .side-tools{display:none}
 .card{background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:14px;margin-bottom:14px}
 .card h3{margin:0 0 10px;font-size:13px;font-weight:650}
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:14px}
@@ -204,14 +218,18 @@ main{flex:4 1 0;min-width:360px;display:flex;flex-direction:column;min-height:0;
 .bars .tr i{display:block;height:100%;background:var(--accent);border-radius:3px}
 .bars .v{min-width:84px;white-space:nowrap;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{color:var(--muted);font-weight:500;white-space:nowrap;position:sticky;top:0;background:var(--panel)}
 th.s{cursor:pointer}
 th.s:hover{color:var(--accent)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 tr.click{cursor:pointer}
 tr.click:hover td{background:var(--panel2)}
+tr.click.on td{background:var(--accent-bg)}
 td.wrap{word-break:break-all}
+.fav-toolbar{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.fav-toolbar .muted{flex:1;min-width:0}
+button.fav-on{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%, var(--line));background:var(--accent-bg)}
 .muted{color:var(--muted)}
 .lv{display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:0 6px;font-size:11px;color:#fff}
 .lv-info{background:var(--info)}.lv-warning{background:var(--warning)}.lv-error{background:var(--error)}
@@ -219,7 +237,7 @@ td.wrap{word-break:break-all}
 
 /* ---------- 日志视图工具栏 ---------- */
 .bar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line-soft);flex-wrap:wrap;flex:none}
-.bar .info{color:var(--muted);font-variant-numeric:tabular-nums}
+.bar .info{color:var(--muted);font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:12px;white-space:nowrap}
 .fbar{background:var(--panel);border-bottom:1px solid var(--line-soft);flex:none}
 .fbar[hidden]{display:none}
 .fbar-h{display:flex;align-items:center;gap:8px;padding:6px 14px;cursor:pointer;user-select:none;font-size:12px;color:var(--muted)}
@@ -258,10 +276,13 @@ td.wrap{word-break:break-all}
 .emptyhint{padding:72px 20px;text-align:center;color:var(--muted);line-height:1.8}
 
 /* 列表行：级别用整行颜色表达（错误红 / 警告橙），时间 + 模块 + 内容 */
-.lr{position:absolute;left:0;right:0;display:flex;align-items:flex-start;gap:var(--col-gap,6px);padding:6px 14px 6px 11px;border-bottom:1px solid var(--line-soft);border-left:3px solid transparent;cursor:pointer;overflow:hidden;transition:background .12s}
+.lr{position:absolute;left:0;right:0;display:flex;align-items:center;gap:var(--col-gap,6px);padding:6px 14px 6px 11px;border-bottom:1px solid var(--line-soft);border-left:3px solid transparent;cursor:pointer;overflow:hidden;transition:background .12s}
 .lr:hover{background:var(--panel2)}
 .lr.sel{background:var(--accent-bg)}
-.lr .tm{width:var(--col-tm,128px);flex:none;color:var(--t-time);font:12px/18px var(--mono)}
+.lr .tm{width:var(--col-tm,92px);flex:none;color:var(--t-time);font:12px/18px var(--mono);white-space:nowrap}
+.lr .tm.http-tm{color:var(--t-http-start,var(--t-time))}
+.lr .tm-end{flex:none;align-self:center;margin-left:8px;color:var(--t-http-end);font:12px/18px var(--mono);white-space:nowrap;font-variant-numeric:tabular-nums}
+.lr .tm-end.pending{color:var(--muted);font-variant-numeric:normal}
 .lr .md{width:var(--col-md,56px);flex:none;color:var(--tc,var(--t-other));font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .lr.t-app{--tc:var(--t-app)}.lr.t-http{--tc:var(--t-http)}.lr.t-socket{--tc:var(--t-socket)}
 .lr.t-analytics{--tc:var(--t-analytics)}.lr.t-route{--tc:var(--t-route)}.lr.t-nfc{--tc:var(--t-nfc)}.lr.t-discover{--tc:var(--t-discover)}
@@ -269,24 +290,36 @@ td.wrap{word-break:break-all}
 .lr .ms{flex:1;min-width:0;font:12px/18px var(--mono)}
 .lr .dim{color:var(--muted)}
 .ev-name{font-weight:700;color:var(--t-analytics)}
-.lr .ms .ev-res,.lr .ms .ev-page,.lr .ms .ev-dur{margin-left:8px}
+.lr .ms .ev-res,.lr .ms .ev-page,.lr .ms .ev-dur,.lr .ms .hp{margin-left:8px}
 .ev-res{display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;vertical-align:1px}
 .ev-res.ok{color:var(--js);background:color-mix(in srgb,var(--js) 16%,transparent)}
 .ev-res.bad{color:var(--error);background:var(--error-bg)}
 .ev-res.mid{color:var(--warning);background:var(--warning-bg)}
 .lr .ms .ev-page{color:var(--text)}
-.lr .ms .ev-dur{color:var(--muted)}
+.lr .ms .ev-dur{color:var(--muted);font-variant-numeric:tabular-nums;min-width:3.6em}
+.lr .ms .hdur,.hdur{display:inline-block;box-sizing:border-box;width:4.1em;min-width:4.1em;padding:0 4px;border-radius:4px;text-align:right;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;font-weight:600;vertical-align:1px}
+.hdur.fast{color:var(--js);background:color-mix(in srgb,var(--js) 16%,transparent)}
+.hdur.ok{color:color-mix(in srgb,var(--t-http) 78%,var(--muted));background:color-mix(in srgb,var(--t-http) 14%,transparent)}
+.hdur.slow{color:var(--warning);background:var(--warning-bg)}
+.hdur.heavy{color:var(--error);background:var(--error-bg)}
+.hdur.na{color:var(--muted);font-weight:500;background:var(--panel2);opacity:.85}
+.http-bits{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;vertical-align:top;flex-wrap:nowrap}
+.http-bits .hm,.http-bits .ev-res,.http-bits .hdur{flex:none;margin-left:0}
+.http-bits .hp{flex:1 1 auto;min-width:0;margin-left:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.http-bits .hp .hq{color:var(--muted)}
+.http-bits .dim{flex:none;margin-left:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:28%}
+.lm0 .http-bits .hp{white-space:normal;overflow:visible;text-overflow:clip;word-break:break-all}
 .ev-grid{display:grid;grid-template-columns:108px 1fr;gap:4px 12px;margin-top:4px}
 .ev-k{color:var(--muted)}
 .ev-v{word-break:break-all;font-family:var(--mono)}
 .ev-title{font:15px/1.3 var(--mono);font-weight:700;color:var(--t-analytics)}
-.hm{display:inline-block;min-width:52px;padding:0 5px;border-radius:4px;font-size:11px;font-weight:700;line-height:16px;text-align:center;vertical-align:1px}
+.hm{display:inline-block;min-width:3.2em;padding:0 5px;border-radius:4px;font-size:11px;font-weight:700;line-height:16px;text-align:center;vertical-align:1px}
 .hm-get{color:var(--t-http);background:color-mix(in srgb,var(--t-http) 16%,transparent)}
 .hm-post{color:var(--js);background:color-mix(in srgb,var(--js) 16%,transparent)}
 .hm-put,.hm-patch{color:var(--warning);background:var(--warning-bg)}
 .hm-delete{color:var(--error);background:var(--error-bg)}
 .hm-other{color:var(--muted);background:var(--panel2)}
-.hp{margin-left:8px;color:var(--text);font-weight:600}
+.hp{color:var(--text);font-weight:600}
 .hq{color:var(--muted)}
 .lr.l-error{color:var(--error);background:var(--error-bg);border-left-color:var(--error)}
 .lr.l-warning{color:var(--warning);background:var(--warning-bg);border-left-color:var(--warning)}
@@ -372,6 +405,13 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .blk.fold .jsonly{display:none}
 .blk .bbody{padding:0 8px 8px}
 .blk.fold .bbody{display:none}
+.http-reqline{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:6px 2px 2px;font:13px/1.55 var(--mono);word-break:break-all}
+.http-reqline .hr-url{min-width:0;flex:1 1 12em}
+.http-reqline .hr-proto{color:var(--muted)}
+.http-reqline .hr-host{color:var(--t-http)}
+.http-reqline .hr-path{color:var(--text);font-weight:650}
+.http-reqline .hr-query{color:var(--muted)}
+.http-reqline .hr-rest{display:block;width:100%;margin-top:4px;color:var(--muted);white-space:pre-wrap}
 .blk pre,.blk .jtree{border-radius:6px;max-height:max(760px,82vh)}
 .ev-sub{margin:12px 0 4px;font-weight:600}
 pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;max-height:420px;overflow:auto;font:12px/1.5 var(--mono)}
@@ -401,9 +441,10 @@ svg text{fill:var(--muted);font-size:10px}
     <button id="btnAnalyticsDoc">导入埋点表</button>
     <button id="btnClearAnalyticsDoc" hidden>清除埋点表</button>
     <button id="btnImport" class="primary">导入日志</button>
-    <button id="btnCopyView" disabled title="复制当前筛选结果为 JSONL 文本到剪贴板">复制筛选结果</button>
-    <button id="btnJsonl" disabled>导出筛选结果 (JSONL)</button>
-    <button id="btnIssue">导出问题报告</button><button id="btnCsv" disabled>导出筛选结果 (CSV)</button>
+    <button id="btnShareView" disabled title="把当前来源的全部日志共享给局域网内其他桌面端">共享当前日志</button>
+    <button id="btnFilterJsonl" disabled title="导出当前列表筛选结果为 JSONL">导出筛选 (JSONL)</button>
+    <button id="btnJsonl" disabled title="导出当前来源的全部日志为 JSONL（不受筛选影响）">导出全部日志 (JSONL)</button>
+    <button id="btnIssue">导出问题报告</button>
     <button id="btnClear" disabled>清空</button>
     <input id="file" type="file" multiple accept=".jsonl,.json,.log,.txt" hidden>
   </header>
@@ -413,6 +454,10 @@ svg text{fill:var(--muted);font-size:10px}
       <div class="ph"><span>筛选</span><div class="spacer"></div>
         <button class="cb" data-act="fold" data-p="side" title="折叠筛选栏">«</button></div>
       <div class="pb" id="sideBody"></div>
+      <div class="side-tools" id="sideTools">
+        <button type="button" class="btn" data-act="tab" data-v="http" title="查看 HTTP 请求排行与耗时分析">HTTP 分析</button>
+        <button type="button" class="btn" data-act="tab" data-v="favorites" title="查看历史收藏的日志快照">收藏列表</button>
+      </div>
       <div class="rail" data-act="fold" data-p="side" title="展开筛选栏"><span>»</span><span class="vt">筛选</span></div>
     </aside>
     <div class="splitter" id="splitL" data-split="side" title="拖动调整宽度，双击恢复默认"></div>
@@ -434,7 +479,6 @@ svg text{fill:var(--muted);font-size:10px}
             <button class="ib" data-act="toTop" title="回到顶部">⤒</button>
             <button class="ib" data-act="toEnd" title="跳到底部">⤓</button>
             <div class="spacer"></div>
-            <span class="info" id="listInfo"></span>
           </div>
           <div class="fbar" id="logFilterBar" hidden></div>
           <div id="listWrap">
@@ -443,6 +487,8 @@ svg text{fill:var(--muted);font-size:10px}
             <div class="colgrip" id="gripMd" data-col="md" title="拖动调整类型列宽度，双击恢复默认"></div>
           </div>
         </div>
+        <div class="view" id="view-http"></div>
+        <div class="view" id="view-favorites"></div>
       </div>
     </main>
     <div class="splitter" id="splitR" data-split="detail" title="拖动调整宽度，双击恢复默认"></div>
@@ -465,7 +511,19 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':
 const enc = encodeURIComponent, dec = decodeURIComponent;
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 const fmtNum = (n) => Number(n).toLocaleString('zh-CN');
+const fmtBytes = (n) => n < 1024 ? `${Math.round(n)} B`
+  : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB`
+  : `${(n / (1024 * 1024)).toFixed(1)} MB`;
 const fmtMs = (ms) => ms == null ? '-' : ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' s';
+/** HTTP 列表耗时：统一秒、两位小数、固定列宽着色。 */
+const fmtHttpSec = (ms) => (ms == null || !Number.isFinite(ms)) ? '—' : (ms / 1000).toFixed(2) + 's';
+const httpDurTone = (ms) => {
+  if (ms == null || !Number.isFinite(ms)) return 'na';
+  if (ms < 300) return 'fast';
+  if (ms < 1000) return 'ok';
+  if (ms < 3000) return 'slow';
+  return 'heavy';
+};
 const fmtDur = (ms) => {
   if (ms < 1000) return Math.round(ms) + ' 毫秒';
   const s = ms / 1000;
@@ -503,6 +561,7 @@ function minMax(list) {
   for (const e of list) { if (e.t < lo) lo = e.t; if (e.t > hi) hi = e.t; }
   return [lo, hi];
 }
+/** App 启动横幅标题行（==== … ====），不算进列表起止时间。 */
 /** 实时 / 镜像来源：结束时间用「--」；历史导入：起止都取当前日志范围。 */
 function isLiveSource() {
   if (S.source === 'live') return true;
@@ -587,7 +646,9 @@ try {
   U.exactMatch = !!U.exactMatch;
 } catch (_) {}
 const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(U)); } catch (_) {} };
-const DETAIL_TABS = ['logs', 'http'];   // 只有这两个页签会展示右侧详情
+const DETAIL_TABS = ['logs', 'http', 'favorites'];   // 这些页签会展示右侧详情
+const FAV_KEY = 'flutter-app-console-favorites';
+const FAV_MAX = 80;
 
 const THEME_LABEL = { dark: '🌙 深色', light: '☀️ 浅色' };
 function notifyHostTheme() {
@@ -647,8 +708,8 @@ if (!STANDALONE) {
 const FACETS = [
   { k: 'levels',  title: '级别', get: (e) => e.level },
   { k: 'types',   title: '类型', get: (e) => e.type },
-  // 实时多设备：按 session（e.run）筛选；固定单选，仅实时来源展示。
-  { k: 'devices', title: '设备', get: (e) => e.run, single: true, liveOnly: true },
+  // 实时多设备：按 session（e.run）筛选；支持多选并看，仅实时来源展示。
+  { k: 'devices', title: '设备', get: (e) => e.run, liveOnly: true },
 ];
 const LEVELS = ['error', 'warning', 'info'];
 const LEVEL_TEXT = { error: '错误', warning: '警告', info: '信息' };
@@ -664,6 +725,9 @@ const S = {
   tab: 'logs',
   sort: 'asc',
   sel: null,           // 当前在右侧查看详情的记录
+  favorites: [],       // 历史收藏：[{id,favoritedAt,source,sourceLabel,label,entry}]
+  compare: { a: '', b: '' }, // 概览两次运行对比
+  alert: { window: [], lastToast: 0 }, // 实时错误突增告警
   f: { types: new Set(), levels: new Set(), devices: new Set(),
        q: '', from: '', to: '', extras: [] },
   qInput: '',          // 关键词输入框草稿；点「搜索」后才写入 f.q
@@ -671,6 +735,10 @@ const S = {
   eventFilter: new Set(), // 埋点事件名；空=不限（仅「单选埋点」时生效）
   eventFacets: new Map(), // 事件名 → 条数
   knownEvents: new Set(), // 会话内出现过的埋点事件名；清空后计数归零仍保留
+  // HTTP 顶栏筛选（仅「类型=HTTP」时生效）；空集合=不限。
+  httpFilter: { tab: 'method', method: new Set(), status: new Set(), path: new Set(), prefix: new Set() },
+  httpFacets: { method: new Map(), status: new Map(), path: new Map(), prefix: new Map() },
+  knownHttp: { method: new Set(), status: new Set(), path: new Set(), prefix: new Set() },
   facetQ: {},          // 筛选分组里的“在列表中查找”
   facetCounts: {},
   // 会话内出现过的级别/类型/设备；清空数据后级别类型仍保留，设备按连接情况重建。
@@ -729,7 +797,13 @@ async function parseFile(name, text) {
     if (line) {
       try {
         const e = toEntry(JSON.parse(line), run);
-        if (e) { e._bytes = utf8Len(line); merged.set(e.id, e); } else run.skipped++;
+        if (e) {
+          e._bytes = utf8Len(line);
+          const prev = merged.get(e.id);
+          // HTTP 同 id 多行：保留最早上传时间作为真实开始时间。
+          e._httpStart = prev ? Math.min(prev._httpStart ?? prev.t, e.t) : e.t;
+          merged.set(e.id, e);
+        } else run.skipped++;
       } catch (_) { run.skipped++; }
     }
     if (i % 500 === 499 && performance.now() - lastYield > 40) { await tick(); lastYield = performance.now(); }
@@ -910,11 +984,13 @@ window.__appendMirrorEntries = (id, session, entries) => {
     if (old) {
       const keepI = old.i;
       const bytes = old._bytes;
-      Object.assign(old, e, { i: keepI, _bytes: bytes, _key: key });
+      const httpStart = Math.min(old._httpStart ?? old.t, e.t);
+      Object.assign(old, e, { i: keepI, _bytes: bytes, _key: key, _httpStart: httpStart });
       accountReplace(old, utf8Len(JSON.stringify(j)));
       delete old._h; delete old._hi; delete old._rp; delete old._pj; delete old._jl; delete old._mh; delete old._mw; delete old._sm;
       continue;
     }
+    e._httpStart = e.t;
     accountNew(e, utf8Len(JSON.stringify(j)));
     bag.map.set(key, e);
     const last = bag.entries[bag.entries.length - 1];
@@ -1026,6 +1102,13 @@ function applyFilters() {
     for (const v of S.eventFilter) if (!counts.has(v)) counts.set(v, 0);
     S.eventFacets = counts;
   }
+  // 「类型=HTTP」时按方法/状态码段/接口/前缀二次过滤。
+  if (httpTypeFocus()) {
+    rebuildHttpFacets(S.view);
+    if (httpFilterActive()) S.view = S.view.filter(passHttpFilter);
+  } else {
+    rebuildHttpFacets([]);
+  }
   if (S.sort === 'desc') S.view = S.view.slice().reverse();
   S.pos = new Map();
   S.view.forEach((e, i) => S.pos.set(e.i, i));
@@ -1065,10 +1148,14 @@ function deviceLabel(session) {
 function analyticsTypeFocus() {
   return !U.typeExclude && S.f.types.size === 1 && S.f.types.has('analytics');
 }
+/** 左侧类型恰好只选 HTTP（包含模式）时，列表顶栏提供请求筛选。 */
+function httpTypeFocus() {
+  return !U.typeExclude && S.f.types.size === 1 && S.f.types.has('http');
+}
 
 /* ===================== HTTP 与错误的派生信息 ===================== */
 function httpInfo(e) {
-  if (e._hi) return e._hi;
+  if (e._hi && e._hi.prefix != null) return e._hi;
   const first = e.message.split('\n')[0];
   const m = /^(\S+)\s+(\S+)/.exec(first);
   const method = m ? m[1] : '?';
@@ -1078,14 +1165,61 @@ function httpInfo(e) {
   catch (_) { const q = url.indexOf('?'); path = q >= 0 ? url.slice(0, q) : url; query = q >= 0 ? url.slice(q) : ''; }
   const norm = path.split('/').map((s) =>
     /^\d+$/.test(s) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(s) || /^[0-9a-f]{24,}$/i.test(s) ? ':id' : s).join('/');
+  const segs = path.split('/').filter(Boolean);
+  const prefix = segs.length ? '/' + segs[0] : '/';
   const sm = /^(Pending|Completed|Failed)(?:\s*·\s*(\d{3}|-))?(?:\s*·\s*(\d+)\s*ms)?/.exec(e.http.status || '');
   const state = sm ? sm[1] : 'Pending';
   const code = sm && sm[2] && sm[2] !== '-' ? Number(sm[2]) : null;
   const ms = sm && sm[3] ? Number(sm[3]) : null;
   const failed = state === 'Failed' || (code != null && code >= 400);
-  return (e._hi = { method, url, path, host, query, norm, endpoint: `${method} ${norm}`, state, code, ms, failed });
+  const band = httpStatusBand({ state, code });
+  return (e._hi = { method, url, path, host, query, norm, prefix, band, endpoint: `${method} ${norm}`, state, code, ms, failed });
+}
+/**
+ * HTTP 起止时间：App 上传的 `time` 是请求开始；
+ * Pending→Completed 同 id 合并时保留首次开始时间；结束 = 开始 + status 耗时。
+ */
+function httpTimeRange(e) {
+  const h = httpInfo(e);
+  const start = e._httpStart ?? e.t;
+  if (h.ms == null || !Number.isFinite(h.ms) || h.ms < 0) return { start, end: null };
+  return { start, end: start + h.ms };
+}
+function listTimeHtml(e) {
+  // 列表只显示时分秒；完整月日放在 title 悬停查看。
+  // HTTP：左侧只放开始时间，结束时间在行尾（listEndTimeHtml）。
+  if (e.type !== 'http') {
+    return `<span class="tm" title="${esc(fmtFull(e.t))}">${fmtClock(e.t)}</span>`;
+  }
+  const { start } = httpTimeRange(e);
+  return `<span class="tm http-tm" title="请求开始 ${esc(fmtFull(start))}">${fmtClock(start)}</span>`;
+}
+function listEndTimeHtml(e) {
+  if (e.type !== 'http') return '';
+  const { end } = httpTimeRange(e);
+  if (end != null) {
+    return `<span class="tm-end" title="请求结束 ${esc(fmtFull(end))}">${fmtClock(end)}</span>`;
+  }
+  if (httpInfo(e).state === 'Pending') {
+    return `<span class="tm-end pending" title="请求尚未结束">正在请求中</span>`;
+  }
+  return '';
 }
 const HTTP_METHOD_CLASS = { GET: 'get', POST: 'post', PUT: 'put', PATCH: 'patch', DELETE: 'delete', HEAD: 'other', OPTIONS: 'other' };
+const HTTP_FILTER_TABS = [
+  { k: 'method', label: '请求类型' },
+  { k: 'status', label: '状态码段' },
+  { k: 'path', label: '接口名' },
+  { k: 'prefix', label: '接口前缀' },
+];
+function httpStatusBand(h) {
+  if (h.state === 'Pending') return '进行中';
+  if (h.code == null) return '无响应';
+  if (h.code < 300) return '2xx';
+  if (h.code < 400) return '3xx';
+  if (h.code < 500) return '4xx';
+  return '5xx';
+}
 function httpStatusView(h) {
   if (h.state === 'Pending') return { text: '进行中', cls: 'mid' };
   if (h.code != null && h.code < 300) return { text: String(h.code), cls: 'ok' };
@@ -1102,32 +1236,74 @@ function httpHint(e, h, mode) {
 }
 function httpQueryText(h, mode) {
   const q = h.query || '';
+  if (!q) return '';
   const n = mode === 0 ? 180 : 64;
   return q.length > n ? q.slice(0, n) + '…' : q;
 }
-/** 列表只保留方法、路径、状态和耗时；响应体留在右侧详情。 */
+/** 列表顺序：请求类型、状态、耗时、接口+参数（按需）；不展示域名。 */
 function httpListParts(e, mode) {
   const h = httpInfo(e), st = httpStatusView(h);
-  const dur = h.ms != null ? fmtMs(h.ms) : '';
+  const dur = fmtHttpSec(h.ms);
+  const path = `${h.path || h.url}${httpQueryText(h, mode)}`;
   const hint = httpHint(e, h, mode);
   return {
-    main: `${h.method} ${h.path}${httpQueryText(h, mode)}`,
-    extra: [st.text, dur, h.host, hint].filter(Boolean).join(' '),
+    main: [h.method, st.text, dur, path].filter(Boolean).join(' '),
+    extra: hint,
   };
 }
 function httpRowHtml(e, mode) {
   const h = httpInfo(e), st = httpStatusView(h);
-  const dur = h.ms != null ? fmtMs(h.ms) : '';
+  const dur = fmtHttpSec(h.ms);
   const q = httpQueryText(h, mode);
   const hint = httpHint(e, h, mode);
   const mc = HTTP_METHOD_CLASS[h.method] || 'other';
-  return `<span class="hm hm-${mc}">${hl(h.method)}</span>`
-    + `<span class="hp">${hl(h.path || h.url)}</span>`
-    + (q ? `<span class="hq">${hl(q)}</span>` : '')
+  // 路径与 Query 放同一节点，避免 flex 换行时路径/参数分两行。
+  const pathHtml = `<span class="hp">${hl(h.path || h.url)}${q ? `<span class="hq">${hl(q)}</span>` : ''}</span>`;
+  return `<span class="http-bits"><span class="hm hm-${mc}">${hl(h.method)}</span>`
     + `<span class="ev-res ${st.cls}">${hl(st.text)}</span>`
-    + (dur ? `<span class="ev-dur">${hl(dur)}</span>` : '')
-    + (h.host ? `<span class="dim"> ${hl(h.host)}</span>` : '')
-    + (hint ? `<span class="dim"> ${hl(hint)}</span>` : '');
+    + `<span class="hdur ${httpDurTone(h.ms)}" title="${h.ms != null ? Math.round(h.ms) + ' ms' : '无耗时'}">${hl(dur)}</span>`
+    + pathHtml
+    + (hint ? `<span class="dim">${hl(hint)}</span>` : '')
+    + `</span>`;
+}
+function httpFilterKeys(h) {
+  return {
+    method: h.method || '?',
+    status: h.band || httpStatusBand(h),
+    path: h.norm || h.path || h.url || '?',
+    prefix: h.prefix || '/',
+  };
+}
+function httpFilterActive() {
+  const f = S.httpFilter;
+  return f.method.size + f.status.size + f.path.size + f.prefix.size;
+}
+function passHttpFilter(e) {
+  if (!httpFilterActive()) return true;
+  const keys = httpFilterKeys(httpInfo(e));
+  const f = S.httpFilter;
+  return (!f.method.size || f.method.has(keys.method))
+    && (!f.status.size || f.status.has(keys.status))
+    && (!f.path.size || f.path.has(keys.path))
+    && (!f.prefix.size || f.prefix.has(keys.prefix));
+}
+function rebuildHttpFacets(list) {
+  const counts = {
+    method: new Map(), status: new Map(), path: new Map(), prefix: new Map(),
+  };
+  for (const e of list) {
+    if (e.type !== 'http') continue;
+    const keys = httpFilterKeys(httpInfo(e));
+    for (const k of Object.keys(counts)) {
+      S.knownHttp[k].add(keys[k]);
+      counts[k].set(keys[k], (counts[k].get(keys[k]) || 0) + 1);
+    }
+  }
+  for (const k of Object.keys(counts)) {
+    for (const v of S.knownHttp[k]) if (!counts[k].has(v)) counts[k].set(v, 0);
+    for (const v of S.httpFilter[k]) if (!counts[k].has(v)) counts[k].set(v, 0);
+  }
+  S.httpFacets = counts;
 }
 function errorKey(e) {
   if (e.type === 'http') { const h = httpInfo(e); return `HTTP ${h.endpoint} → ${h.code ?? '无响应'}`; }
@@ -1173,7 +1349,7 @@ function renderSide() {
         </div>`).join('') : '<div class="fitem muted">无数据</div>'}</div></div>`;
   }).join('');
   const timeCustom = !!(f.from || f.to);
-  const hasFilter = FACETS.some((x) => f[x.k].size) || f.q || f.extras.length || S.eventFilter.size || timeCustom;
+  const hasFilter = FACETS.some((x) => f[x.k].size) || f.q || f.extras.length || S.eventFilter.size || httpFilterActive() || timeCustom;
   const qPending = S.qInput !== f.q;
   box.innerHTML = `
     <div class="modebar"><span class="seg"><button data-act="mode" data-v="multi" class="${U.single ? '' : 'on'}">多选</button><button data-act="mode" data-v="single" class="${U.single ? 'on' : ''}">单选</button></span>
@@ -1194,11 +1370,13 @@ function renderSide() {
     </div>
     ${qPending ? '<div class="muted" style="font-size:11px;margin-top:4px">已修改，点击搜索后生效</div>' : ''}
     <div class="fh">时间范围<span style="display:inline-flex;gap:6px;align-items:center"><span class="link" data-act="clearTime">重置</span><button class="btn" style="padding:2px 8px;font-size:11px;line-height:1.4" data-act="applyTime">确认</button></span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px">
+      <button type="button" class="btn sm" data-act="timeQuick" data-v="run">本次运行</button>
+    </div>
     <div class="time-row"><span>起</span><input type="time" step="1" id="tf" value="${esc(fromClock)}"></div>
     <div class="time-row"><span>止</span>
       <input type="time" step="1" id="tt" value="${esc(toClock)}" title="${liveTime && !toClock ? '留空表示不限制结束时间' : ''}">
     </div>
-    <div class="muted" style="font-size:11px;margin:-2px 0 8px">只调时分秒；日期取当前日志范围${S.timeBound.fromDay ? `（${esc(S.timeBound.fromDay)}${!S.timeBound.toDay || S.timeBound.toDay === S.timeBound.fromDay ? '' : ' ~ ' + esc(S.timeBound.toDay)}）` : ''}${liveTime ? '；结束时间留空表示不限' : ''}</div>
     ${f.extras.length ? `<div class="chips">${f.extras.map((x, i) => `<span class="chip" data-act="extraDel" data-i="${i}" title="${esc(x.label)}">${esc(x.label.length > 26 ? x.label.slice(0, 26) + '…' : x.label)}</span>`).join('')}</div>` : ''}
     ${facets}`;
   box.querySelectorAll('.flist[data-f]').forEach((el) => { if (keep[el.dataset.f]) el.scrollTop = keep[el.dataset.f]; });
@@ -1259,6 +1437,7 @@ function timeline(list) {
 }
 function renderOverview() {
   const v = S.view, el = $('#view-overview');
+  if (!el) return;
   if (!currentLogs().length) {
     el.innerHTML = `<div id="welcome"><h2>${S.source === 'live' ? '实时日志会显示在这里' : '这份导入没有日志'}</h2>
       <p>导入的文件各自单独打开，不和实时日志混在一起。一次选多个文件时，每一份都是独立列表。</p>
@@ -1313,7 +1492,9 @@ function renderOverview() {
       </tbody></table></div>
     ${sockets.length ? `<div class="grid2">
       <div class="card"><h3>Socket 消息类型（共 ${fmtNum(sockets.length)} 条）</h3>${bars(top(sockType, 12), null, 0)}</div>
-      <div class="card"><h3>Socket 设备（前 12）</h3>${bars(top(sockDev, 12), null, 0)}</div></div>` : ''}`;
+      <div class="card"><h3>Socket 设备（前 12）</h3>${bars(top(sockDev, 12), null, 0)}</div></div>` : ''}
+    ${runRows.length >= 2 ? runCompareHtml(runRows) : ''}
+    ${sessionTimelineHtml(v)}`;
 }
 
 /* ===================== 虚拟滚动（行高可变） ===================== */
@@ -1519,12 +1700,16 @@ const CAPS = { 1: [500, 300], 3: [900, 500], 0: [3000, 1500] };   // [正文, �
 /** 一行要显示的内容：正文 + 附带数据（Socket/应用的 data，HTTP 的状态），尽量完整。 */
 function rowParts(e, mode) {
   const c = e._rp || (e._rp = {});
+  if (e.type === 'http') {
+    const key = 'http3_' + mode;
+    if (c[key]) return c[key];
+    return (c[key] = httpListParts(e, mode));
+  }
   if (c[mode]) return c[mode];
   if (e.type === 'analytics') {
     const info = analyticsInfo(e);
     return (c[mode] = { main: info.name, extra: analyticsExtraText(info, mode) });
   }
-  if (e.type === 'http') return (c[mode] = httpListParts(e, mode));
   const [cm, cx] = CAPS[mode];
   let main = e.message.length > cm ? e.message.slice(0, cm) + '…' : e.message;
   // 多行消息：缩进格式的 JSON 在括号、逗号处的换行直接并成空格，其余换行用 ⏎ 标出。
@@ -1536,10 +1721,14 @@ function rowParts(e, mode) {
 function listHeights() {
   const mode = U.wrap, box = $('#listBox');
   // 行内可用宽度 = 容器 - 滚动条预留 - 左右内边距/边框 - 时间列 - 模块列 - 列间距
-  const avail = Math.max(120, (box.clientWidth - 17 - 28 - 3 - colW('tm') - colW('md') - COL_GAP * 2) * 0.96);
+  const base = box.clientWidth - 17 - 28 - 3 - colW('tm') - colW('md') - COL_GAP * 2;
   return (i) => {
+    const e = S.view[i];
     if (mode === 1) return LINE + ROW_PAD;
-    const p = rowParts(S.view[i], mode);
+    // HTTP 行尾结束时间或「正在请求中」约 80–100px。
+    const reserve = e.type === 'http' && (httpTimeRange(e).end != null || httpInfo(e).state === 'Pending') ? 100 : 0;
+    const avail = Math.max(120, (base - reserve) * 0.96);
+    const p = rowParts(e, mode);
     let lines;
     if (mode === 0) {
       lines = 0;
@@ -1560,7 +1749,7 @@ function drawListRow(i, top, h) {
   const tip = mode === 0 ? '' : ` title="${esc(e.message.slice(0, 800))}"`;
   const tc = TYPE_TEXT[e.type] ? e.type : 'other';   // 只允许已知类型作为 class 名，避免原始数据注入
   return `<div class="lr l-${e.level} t-${tc}${S.sel && S.sel.i === e.i ? ' sel' : ''}" style="top:${top}px;height:${h}px" data-act="open" data-i="${e.i}">
-    <span class="tm">${fmtShort(e.t)}</span><span class="md" title="${esc(e.module)}">${esc(e.module)}</span><span class="ms"${tip}>${body}</span></div>`;
+    ${listTimeHtml(e)}<span class="md" title="${esc(e.module)}">${esc(e.module)}</span><span class="ms"${tip}>${body}</span>${listEndTimeHtml(e)}</div>`;
 }
 
 /* ===================== 渲染：Socket 对话 ===================== */
@@ -1751,6 +1940,47 @@ function renderLogFilterBar() {
       </div>`;
     return;
   }
+  // 列表模式：仅「类型=HTTP」时显示请求筛选。
+  if (httpTypeFocus()) {
+    const hf = S.httpFilter;
+    const facets = S.httpFacets || {};
+    const folded = !!U.fold.httpFilter;
+    const active = httpFilterActive();
+    const sumParts = [];
+    for (const t of HTTP_FILTER_TABS) {
+      if (hf[t.k].size) sumParts.push(`${t.label} ${hf[t.k].size}`);
+    }
+    const curMap = facets[hf.tab] || new Map();
+    const curItems = [...curMap.entries()].sort((a, b) => {
+      if (hf.tab === 'status') {
+        const order = ['进行中', '2xx', '3xx', '4xx', '5xx', '无响应'];
+        return (order.indexOf(a[0]) - order.indexOf(b[0])) || (b[1] - a[1]);
+      }
+      if (hf.tab === 'method') {
+        const order = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+        const ia = order.indexOf(a[0]), ib = order.indexOf(b[0]);
+        if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (b[1] - a[1]);
+      }
+      return b[1] - a[1] || (a[0] < b[0] ? -1 : 1);
+    });
+    bar.hidden = false;
+    bar.className = 'fbar' + (folded ? ' fold' : '');
+    bar.innerHTML = `<div class="fbar-h" data-act="logFilterFold" data-k="httpFilter"><span class="car">▾</span>
+        <span class="title">HTTP 筛选</span>
+        <span class="sum">${esc(sumParts.length ? sumParts.join(' · ') : '按请求类型 / 状态码段 / 接口 / 前缀过滤')}</span>
+        ${active ? '<span class="link" data-act="httpFilterClear">清除</span>' : ''}</div>
+      <div class="fbar-b">
+        <div class="ftabs">${HTTP_FILTER_TABS.map((t) => {
+          const picked = hf[t.k].size, total = (facets[t.k] || new Map()).size;
+          return `<button class="ftab${hf.tab === t.k ? ' on' : ''}" data-act="httpFilterTab" data-v="${t.k}">${t.label}<span class="n">${picked ? `${picked}/` : ''}${total}</span></button>`;
+        }).join('')}</div>
+        <div class="fchips">${curItems.length ? curItems.map(([v, c]) =>
+          `<button class="fchip${hf[hf.tab].has(v) ? ' on' : ''}" data-act="httpFilterPick" data-k="${hf.tab}" data-v="${enc(v)}" title="${esc(v)}">
+            <span class="t">${esc(v)}</span><span class="c">${fmtNum(c)}</span></button>`).join('')
+          : '<span class="muted small">当前没有可筛选的 ' + esc(HTTP_FILTER_TABS.find((t) => t.k === hf.tab)?.label || '') + '</span>'}</div>
+      </div>`;
+    return;
+  }
   // 列表模式：仅「类型=埋点」时显示事件过滤。
   if (!analyticsTypeFocus()) {
     bar.hidden = true;
@@ -1803,16 +2033,12 @@ function renderLogs(o = {}) {
     const c = S.chat;
     vlSet(c.items.length, chatHeights(), drawChat,
       '<div class="emptyhint">没有符合条件的 Socket 日志</div>', o.anchor);
-    $('#listInfo').textContent = c.items.length
-      ? `发送 ${fmtNum(c.stat.send)} · 收到 ${fmtNum(c.stat.recv)}${U.chatNotes ? ` · 其它 ${fmtNum(c.stat.note)}` : ''}`
-      : '';
   } else {
     const emptyMsg = STANDALONE && !S.imports.length
       ? `<div class="emptyhint"><div>拖入 <code>.jsonl</code> / <code>.log</code> 日志文件到窗口，或点击下方按钮导入</div>
          <div style="margin-top:12px"><button class="primary" data-act="pickFile">导入日志文件</button></div></div>`
       : '<div class="emptyhint">没有符合条件的日志</div>';
     vlSet(n, listHeights(), drawListRow, emptyMsg, o.anchor);
-    $('#listInfo').textContent = n ? `${fmtNum(n)} 条` : '';
   }
   if (o.bottom) box.scrollTop = box.scrollHeight;
   else if (o.top) box.scrollTop = 0;
@@ -1821,6 +2047,7 @@ function renderLogs(o = {}) {
 /* ===================== 渲染：HTTP ===================== */
 function renderHttp() {
   const el = $('#view-http');
+  if (!el) return;
   const list = S.view.filter((e) => e.type === 'http');
   if (!list.length) { el.innerHTML = '<div class="muted">当前筛选下没有 HTTP 日志。</div>'; return; }
   const infos = list.map((e) => ({ e, h: httpInfo(e) }));
@@ -1845,17 +2072,17 @@ function renderHttp() {
   const th = (key, text, num) => `<th class="s ${num ? 'num' : ''}" data-act="httpSort" data-k="${key}">${text}${k === key ? (dir > 0 ? ' ↑' : ' ↓') : ''}</th>`;
   const listRows = (arr) => arr.map((x) => `<tr class="click" data-act="open" data-i="${x.e.i}">
       <td>${fmtShort(x.e.t)}</td><td class="wrap">${esc(x.h.method)} ${esc(x.h.path)}</td>
-      <td class="num" style="${x.h.failed ? 'color:var(--error)' : ''}">${x.h.code ?? x.h.state}</td><td class="num">${fmtMs(x.h.ms)}</td></tr>`).join('');
+      <td class="num" style="${x.h.failed ? 'color:var(--error)' : ''}">${x.h.code ?? x.h.state}</td><td class="num hdur ${httpDurTone(x.h.ms)}">${fmtHttpSec(x.h.ms)}</td></tr>`).join('');
   const head = '<thead><tr><th>时间</th><th>请求</th><th class="num">状态</th><th class="num">耗时</th></tr></thead>';
   el.innerHTML = `
     <div class="kpis">
       <div class="kpi"><b>${fmtNum(list.length)}</b><span>请求数</span></div>
       <div class="kpi ${failed.length ? 'bad' : ''}"><b>${fmtNum(failed.length)}</b><span>失败（${pct(failed.length, list.length)}）</span></div>
       <div class="kpi"><b>${fmtNum(pending.length)}</b><span>未完成（只有请求没有响应）</span></div>
-      <div class="kpi"><b>${fmtMs(avg)}</b><span>平均耗时</span></div>
-      <div class="kpi"><b>${fmtMs(percentile(durs, 0.5))}</b><span>P50</span></div>
-      <div class="kpi"><b>${fmtMs(percentile(durs, 0.95))}</b><span>P95</span></div>
-      <div class="kpi"><b>${fmtMs(durs.length ? durs[durs.length - 1] : null)}</b><span>最慢</span></div>
+      <div class="kpi"><b class="hdur ${httpDurTone(avg)}">${fmtHttpSec(avg)}</b><span>平均耗时</span></div>
+      <div class="kpi"><b class="hdur ${httpDurTone(percentile(durs, 0.5))}">${fmtHttpSec(percentile(durs, 0.5))}</b><span>P50</span></div>
+      <div class="kpi"><b class="hdur ${httpDurTone(percentile(durs, 0.95))}">${fmtHttpSec(percentile(durs, 0.95))}</b><span>P95</span></div>
+      <div class="kpi"><b class="hdur ${httpDurTone(durs.length ? durs[durs.length - 1] : null)}">${fmtHttpSec(durs.length ? durs[durs.length - 1] : null)}</b><span>最慢</span></div>
     </div>
     <div class="grid2">
       <div class="card"><h3>状态码分布</h3>${bars(codes, null, list.length)}</div>
@@ -1865,7 +2092,7 @@ function renderHttp() {
       <table><thead><tr>${th('endpoint', '接口')}${th('count', '次数', 1)}${th('fail', '失败', 1)}${th('rate', '失败率', 1)}${th('avg', '平均', 1)}${th('p95', 'P95', 1)}${th('max', '最慢', 1)}</tr></thead><tbody>
       ${rows.map((r) => `<tr class="click" data-act="endpoint" data-v="${enc(r.endpoint)}"><td class="wrap">${esc(r.endpoint)}</td><td class="num">${r.count}</td>
         <td class="num" style="${r.fail ? 'color:var(--error)' : ''}">${r.fail}</td><td class="num">${pct(r.fail, r.count)}</td>
-        <td class="num">${r.avg < 0 ? '-' : fmtMs(r.avg)}</td><td class="num">${r.p95 < 0 ? '-' : fmtMs(r.p95)}</td><td class="num">${r.max < 0 ? '-' : fmtMs(r.max)}</td></tr>`).join('')}
+        <td class="num hdur ${r.avg < 0 ? 'na' : httpDurTone(r.avg)}">${r.avg < 0 ? '—' : fmtHttpSec(r.avg)}</td><td class="num hdur ${r.p95 < 0 ? 'na' : httpDurTone(r.p95)}">${r.p95 < 0 ? '—' : fmtHttpSec(r.p95)}</td><td class="num hdur ${r.max < 0 ? 'na' : httpDurTone(r.max)}">${r.max < 0 ? '—' : fmtHttpSec(r.max)}</td></tr>`).join('')}
       </tbody></table></div>
     ${failed.length ? `<div class="card"><h3>失败的请求（最近 50 条）</h3><table>${head}<tbody>${listRows(failed.slice().sort((a, b) => b.e.t - a.e.t).slice(0, 50))}</tbody></table></div>` : ''}`;
 }
@@ -1873,6 +2100,7 @@ function renderHttp() {
 /* ===================== 渲染：错误聚合 ===================== */
 function renderErrors() {
   const el = $('#view-errors');
+  if (!el) return;
   const incWarn = !!S.includeWarn;
   const list = S.view.filter((e) => e.level === 'error' || (incWarn && e.level === 'warning'));
   const groups = new Map();
@@ -1901,12 +2129,12 @@ function pretty(text) {
   if (t && (t[0] === '{' || t[0] === '[')) { try { return JSON.stringify(JSON.parse(t), null, 2); } catch (_) {} }
   return text;
 }
-/** 网络请求各段的标题。请求参数和响应默认展开，其余整段收起。 */
+/** 网络请求各段的标题。请求行、请求参数和响应默认展开，其余整段收起。 */
 const HTTP_SECTION_TITLE = {
   request: '请求行', status: '状态', query: '请求参数 · Query', requestHeaders: '请求头',
   requestBody: '请求参数 · Body', responseHeaders: '响应头', responseBody: '响应', error: '错误',
 };
-const HTTP_SECTION_OPEN = new Set(['query', 'requestBody', 'responseBody']);
+const HTTP_SECTION_OPEN = new Set(['request', 'query', 'requestBody', 'responseBody']);
 function httpSectionTitle(key) { return HTTP_SECTION_TITLE[key] || key; }
 function blankPayload(text) {
   const t = String(text).trim();
@@ -1914,8 +2142,37 @@ function blankPayload(text) {
 }
 function httpSectionOpen(key, text) {
   if (!HTTP_SECTION_OPEN.has(key)) return false;
+  if (key === 'request') return !!String(text || '').trim();
   if (key !== 'responseBody' && blankPayload(text)) return false;
   return true;
+}
+/** 详情里高亮 METHOD / 协议 / 域名 / 路径 / Query。 */
+function httpRequestLineHtml(text) {
+  const raw = String(text || '');
+  const t = raw.trim();
+  if (!t) return `<pre>${esc(raw)}</pre>`;
+  const m = /^(\S+)(?:\s+(\S+))?(?:\s+([\s\S]*))?$/.exec(t);
+  if (!m) return `<pre>${esc(raw)}</pre>`;
+  const method = m[1], url = m[2] || '', rest = (m[3] || '').trim();
+  const mc = HTTP_METHOD_CLASS[method.toUpperCase()] || 'other';
+  let proto = '', host = '', path = url, query = '';
+  if (url) {
+    try {
+      const u = new URL(url);
+      proto = u.protocol + '//';
+      host = u.host;
+      path = u.pathname || '/';
+      query = u.search + (u.hash || '');
+    } catch (_) {
+      const qi = url.indexOf('?');
+      if (qi >= 0) { path = url.slice(0, qi); query = url.slice(qi); }
+    }
+  }
+  return `<div class="http-reqline">`
+    + `<span class="hm hm-${mc}">${esc(method)}</span>`
+    + (url ? `<span class="hr-url">${proto ? `<span class="hr-proto">${esc(proto)}</span>` : ''}${host ? `<span class="hr-host">${esc(host)}</span>` : ''}<span class="hr-path">${esc(path)}</span>${query ? `<span class="hr-query">${esc(query)}</span>` : ''}</span>` : '')
+    + (rest ? `<span class="hr-rest">${esc(rest)}</span>` : '')
+    + `</div>`;
 }
 function syncDetailTime(e) {
   const t = $('#detailTime');
@@ -1936,10 +2193,10 @@ function renderDetail() {
     return;
   }
   const blocks = [];
-  const add = (title, text, open = true) => {
+  const add = (title, text, open = true, html = null) => {
     if (!text) return;
-    const pj = parseJson(text);
-    const b = { title, text: pretty(text), open };
+    const pj = html ? null : parseJson(text);
+    const b = { title, text: pretty(text), open, html };
     if (pj) { b.json = pj.v; b.st = { def: 99, ov: new Map() }; b.lines = jsonLines(b.json, b.st, 20000); }
     blocks.push(b);
   };
@@ -1951,10 +2208,20 @@ function renderDetail() {
   for (const [k, v] of Object.entries(e.sections)) add(k, v, !httpLog);
   const order = ['request', 'status', 'query', 'requestHeaders', 'requestBody', 'responseHeaders', 'responseBody', 'error'];
   const hk = Object.keys(e.http).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
-  for (const k of hk) add(httpSectionTitle(k), e.http[k], httpSectionOpen(k, e.http[k]));
+  for (const k of hk) {
+    const text = e.http[k];
+    if (k === 'request') add(httpSectionTitle(k), text, httpSectionOpen(k, text), httpRequestLineHtml(text));
+    else add(httpSectionTitle(k), text, httpSectionOpen(k, text));
+  }
   const tags = Object.entries(e.tags).filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(', ')}`).join('\n');
   const src = esc(e.source) || '-';
   const code = e.prefix ? esc(e.prefix) : '';
+  const blockBody = (b, i) => {
+    if (b.html) return b.html;
+    if (b.json) return `<div class="jtree" data-jt="b:${i}">${jTreeHtml(b.lines, 'b:' + i)}</div>`;
+    const shown = b.text.length > 300000 ? b.text.slice(0, 300000) + '\n…（太长，已省略，复制按钮仍复制完整内容）' : b.text;
+    return `<pre>${esc(shown)}</pre>`;
+  };
   el.innerHTML = `
     <div class="dbody">
       <div class="dmeta dsrc">
@@ -1965,6 +2232,10 @@ function renderDetail() {
         <button id="dPrev" data-act="prev">上一条</button>
         <button id="dNext" data-act="next">下一条</button>
         <button data-act="copyJson" title="复制整条日志 JSON">复制 JSON</button>
+        ${(() => {
+          const on = isFavorite(e);
+          return `<button class="${on ? 'fav-on' : ''}" data-act="toggleFavorite" title="${on ? '取消收藏' : '收藏本条日志，可在「收藏」页查看'}">${on ? '已收藏' : '收藏'}</button>`;
+        })()}
       </div>
       ${tags ? `<div class="dmeta"><b>标签</b><span style="white-space:pre-wrap">${esc(tags)}</span></div>` : ''}
       ${e.truncated ? '<div class="dmeta"><b>提示</b>内容在写入前已被截断</div>' : ''}
@@ -1972,8 +2243,7 @@ function renderDetail() {
       ${analytic && !analytic.parsed ? analyticsDocumentationHtml(e) : ''}
       ${blocks.map((b, i) => `<div class="blk${b.open ? '' : ' fold'}"><div class="bh" data-act="blkFold"><span class="car">▾</span><span class="bt">${esc(b.title)}</span>
         <span class="tools">${b.json ? `<button class="jsonly" data-act="jall" data-i="${i}" data-v="fold">折叠 JSON</button><button class="jsonly" data-act="jall" data-i="${i}" data-v="open">展开 JSON</button>` : ''}<button data-act="copyBlock" data-i="${i}">复制</button></span></div>
-        <div class="bbody">${b.json ? `<div class="jtree" data-jt="b:${i}">${jTreeHtml(b.lines, 'b:' + i)}</div>`
-          : `<pre>${esc(b.text.length > 300000 ? b.text.slice(0, 300000) + '\n…（太长，已省略，复制按钮仍复制完整内容）' : b.text)}</pre>`}</div></div>${analytic && b.title === '原始参数' ? analyticsDocumentationHtml(e) : ''}`).join('')}
+        <div class="bbody">${blockBody(b, i)}</div></div>${analytic && b.title === '原始参数' ? analyticsDocumentationHtml(e) : ''}`).join('')}
     </div>`;
   S._blocks = blocks;
   el.scrollTop = 0;
@@ -1987,8 +2257,13 @@ function reRenderBlock(i) {
   box.innerHTML = jTreeHtml(b.lines, 'b:' + i);
   box.scrollTop = top;
 }
-/** 上一条 / 下一条在当前页签里的顺序：列表模式用筛选结果，对话模式用对话里的日志。 */
+/** 上一条 / 下一条在当前页签里的顺序：列表模式用筛选结果，对话模式用对话里的日志，收藏页用历史收藏。 */
 function navCtx() {
+  if (S.tab === 'favorites') {
+    const list = S.favorites.map((f) => f.entry);
+    const pos = new Map(list.map((e, i) => [e.i, i]));
+    return { list, pos };
+  }
   if (S.tab !== 'logs') return null;
   return U.logMode === 'chat' ? { list: S.chat.entries, pos: S.chat.epos } : { list: S.view, pos: S.pos };
 }
@@ -2005,12 +2280,14 @@ function selectEntry(e, scroll) {
   selectAnalyticsDocumentation(e);
   renderDetail();
   if (S.tab === 'logs') { vlRender(); if (scroll) scrollToSel(); }
+  if (S.tab === 'favorites') renderFavorites();
 }
 function clearSel() {
   if (!S.sel) return;
   S.sel = null;
   renderDetail();
   if (S.tab === 'logs') vlRender();
+  if (S.tab === 'favorites') renderFavorites();
 }
 function stepSel(d) {
   const nav = navCtx();
@@ -2030,8 +2307,9 @@ function scrollToSel() {
 
 /* ===================== 列表列宽：默认更紧，分隔线可拖，双击恢复 ===================== */
 const COL_GAP = 6;
-const COL_DEF = { tm: 128, md: 56 };
-const COL_LIM = { tm: [118, 220], md: [40, 280] };
+// 列表时间只显示时分秒（含毫秒），默认固定约容纳 `HH:mm:ss.mmm`。
+const COL_DEF = { tm: 92, md: 56 };
+const COL_LIM = { tm: [80, 140], md: [40, 280] };
 const COL_PAD = 14;   // 行左边框 3 + 左内边距 11，分隔线按这个起点对齐
 function colW(k) {
   const [min, max] = COL_LIM[k];
@@ -2043,7 +2321,7 @@ function applyCols() {
   box.style.setProperty('--col-tm', colW('tm') + 'px');
   box.style.setProperty('--col-md', colW('md') + 'px');
   box.style.setProperty('--col-gap', COL_GAP + 'px');
-  const show = U.logMode !== 'chat';
+  const show = S.tab === 'logs' && U.logMode !== 'chat';
   const tm = colW('tm'), md = colW('md');
   const g1 = $('#gripTm'), g2 = $('#gripMd');
   g1.style.display = g2.style.display = show ? '' : 'none';
@@ -2154,6 +2432,7 @@ function forgetEntry(e, map) {
 /** 超出 512MB 时先丢最旧的实时日志，再从最早的导入里丢。 */
 function trimLogs() {
   if (logBytes <= LOG_MAX_BYTES) return;
+  const before = logBytes;
   let drop = 0;
   while (drop < S.all.length && logBytes > LOG_MAX_BYTES) {
     const old = S.all[drop++];
@@ -2185,6 +2464,9 @@ function trimLogs() {
   }
   if (S.source !== 'live' && !S.imports.some((b) => b.id === S.source)) S.source = 'live';
   syncLogBytes();
+  if (logBytes < before) {
+    toast(`内存缓存已满，已丢弃约 ${fmtBytes(before - logBytes)} 旧日志`, 4200);
+  }
 }
 const LIVE_MS_LOGS = 200;   // 日志页刷新间隔
 const LIVE_MS_OTHER = 1000; // 其它页签刷新间隔，减少概览等重绘开销
@@ -2288,11 +2570,13 @@ function liveFrame(frame) {
       // HTTP 响应会以同一 id 再推一次：原地替换，保持列表位置和选中状态。
       const keepI = old.i;
       const bytes = old._bytes;
-      Object.assign(old, e, { i: keepI, _bytes: bytes, _key: key });
+      const httpStart = Math.min(old._httpStart ?? old.t, e.t);
+      Object.assign(old, e, { i: keepI, _bytes: bytes, _key: key, _httpStart: httpStart });
       accountReplace(old, utf8Len(JSON.stringify(j)));
       delete old._h; delete old._hi; delete old._rp; delete old._pj; delete old._jl; delete old._mh; delete old._mw; delete old._sm;
       continue;
     }
+    e._httpStart = e.t;
     accountNew(e, utf8Len(JSON.stringify(j)));
     LIVE.map.set(key, e);
     LIVE.pending.push(e);
@@ -2323,6 +2607,7 @@ function liveFlush() {
       merged.forEach((entry, index) => { entry.i = index; });
       S.all = merged;
     }
+    noteLiveErrorBurst(batch);
   }
   const before = S.all.length;
   const mayTrimOtherSources = logBytes > LOG_MAX_BYTES;
@@ -2370,14 +2655,43 @@ function liveReset() {
 }
 
 /* ===================== 刷新与交互 ===================== */
+function syncSideTools() {
+  const tools = $('#sideTools');
+  if (!tools) return;
+  const favN = S.favorites.length;
+  tools.querySelectorAll('button[data-act="tab"]').forEach((b) => {
+    const on = b.dataset.v === S.tab;
+    b.classList.toggle('on', on);
+    if (b.dataset.v === 'http') {
+      b.textContent = on ? 'HTTP 分析 · 返回日志' : 'HTTP 分析';
+      b.title = on ? '返回日志列表' : '查看 HTTP 请求排行与耗时分析';
+    } else if (b.dataset.v === 'favorites') {
+      b.textContent = on
+        ? (favN ? `收藏列表 (${favN}) · 返回` : '收藏列表 · 返回日志')
+        : (favN ? `收藏列表 (${favN})` : '收藏列表');
+      b.title = on ? '返回日志列表' : '查看历史收藏的日志快照';
+    }
+  });
+}
+function renderActiveTab(o = {}) {
+  if (S.tab === 'http') renderHttp();
+  else if (S.tab === 'favorites') renderFavorites();
+  else renderLogs(o);
+}
 function renderAll(o = {}) {
   renderSources();
   const has = currentLogs().length > 0;
-  $('#btnIssue').disabled = $('#btnCopyView').disabled = $('#btnJsonl').disabled = $('#btnCsv').disabled = $('#btnClear').disabled = !has;
+  const btnFilter = $('#btnFilterJsonl');
+  const btnShare = $('#btnShareView');
+  $('#btnIssue').disabled = $('#btnJsonl').disabled = $('#btnClear').disabled = !has;
+  if (btnFilter) btnFilter.disabled = !has;
+  if (btnShare) btnShare.disabled = !has || STANDALONE;
   if (!o.noSide) renderSide();
   applyLayout();
-  S.tab = 'logs';
-  renderLogs(o);
+  if (!['logs', 'http', 'favorites'].includes(S.tab)) S.tab = 'logs';
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${S.tab}`));
+  syncSideTools();
+  renderActiveTab(o);
   syncDetailNav();
 }
 function refresh() {
@@ -2385,13 +2699,22 @@ function refresh() {
   if (U.logMode === 'chat') buildChat();
   // 重新导入后旧记录已不存在，右侧回到提示；仅仅被筛掉的记录继续保留详情。
   if (S.sel && !selStillThere()) { S.sel = null; renderDetail(); }
-  renderAll({ top: S.tab === 'logs' && U.logMode === 'list', bottom: S.tab === 'logs' && U.logMode === 'chat' });
+  const followLive = S.follow && LIVE.received && S.source === 'live' && S.tab === 'logs';
+  renderAll(followLive ? followTarget() : {
+    top: S.tab === 'logs' && U.logMode === 'list',
+    bottom: S.tab === 'logs' && U.logMode === 'chat',
+  });
 }
-function setTab() {
-  S.tab = 'logs';
-  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'view-logs'));
-  const followLive = S.follow && LIVE.received && S.source === 'live';
-  renderAll(followLive ? followTarget() : { top: U.logMode === 'list', bottom: U.logMode === 'chat' });
+function setTab(tab) {
+  if (!['logs', 'http', 'favorites'].includes(tab)) tab = 'logs';
+  S.tab = tab;
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${tab}`));
+  syncSideTools();
+  const followLive = S.follow && LIVE.received && S.source === 'live' && tab === 'logs';
+  renderAll(followLive ? followTarget() : {
+    top: tab === 'logs' && U.logMode === 'list',
+    bottom: tab === 'logs' && U.logMode === 'chat',
+  });
 }
 function toggleFacet(k, v) {
   const s = S.f[k];
@@ -2414,6 +2737,9 @@ function clearFilters() {
   S.chatFilter.type.clear(); S.chatFilter.topic.clear(); S.chatFilter.device.clear();
   S.eventFilter.clear();
   S.eventFacets = new Map();
+  S.httpFilter.method.clear(); S.httpFilter.status.clear();
+  S.httpFilter.path.clear(); S.httpFilter.prefix.clear();
+  S.httpFacets = { method: new Map(), status: new Map(), path: new Map(), prefix: new Map() };
   S.facetQ = {};
   S.qInput = '';
   S.qBad = false;
@@ -2435,22 +2761,257 @@ function clearQuery() {
   refresh();
 }
 function resetAll() { clearFilters(); refresh(); }
-/** 当前筛选结果按时间正序序列化；与 App 磁盘 jsonl 同格式，可再导入。 */
-function filteredRowsText(kind) {
-  const rows = S.view.slice().sort((a, b) => a.t - b.t || a.id - b.id);
-  if (!rows.length) return { rows, text: '' };
-  if (kind === 'jsonl') {
-    const text = rows.map((e) => JSON.stringify({
-      id: e.id, time: e.time || fmtFull(e.t), type: e.type, level: e.level, module: e.module,
-      message: e.message, source: e.source, prefix: e.prefix, data: e.data || undefined,
-      sections: e.sections, http: e.http, tags: e.tags, truncated: e.truncated || undefined,
-    })).join('\n') + '\n';
-    return { rows, text };
+/** 序列化为 JSONL；与 App 磁盘 jsonl 同格式，可再导入。 */
+function rowsToJsonl(rows) {
+  const ordered = rows.slice().sort((a, b) => a.t - b.t || a.id - b.id);
+  if (!ordered.length) return { rows: ordered, text: '' };
+  const text = ordered.map((e) => JSON.stringify({
+    id: e.id, time: e.time || fmtFull(e.t), type: e.type, level: e.level, module: e.module,
+    message: e.message, source: e.source, prefix: e.prefix, data: e.data || undefined,
+    sections: e.sections, http: e.http, tags: e.tags, truncated: e.truncated || undefined,
+  })).join('\n') + '\n';
+  return { rows: ordered, text };
+}
+function applyTimeQuick(kind) {
+  if (kind !== 'run') return;
+  const all = currentLogs();
+  if (!all.length) return toast('当前没有日志');
+  if (!S.timeBound.ready) syncTimeDefaults();
+  const runs = [...new Set(all.map((e) => e.run))];
+  const latest = runs.sort((a, b) => String(b).localeCompare(String(a)))[0];
+  const list = all.filter((e) => e.run === latest);
+  const [fromMs, toMs] = minMax(list);
+  S.timeBound.fromDay = dayOf(new Date(fromMs));
+  S.timeBound.toDay = dayOf(new Date(toMs));
+  S.timeBound.ready = true;
+  S.f.from = toInput(fromMs);
+  S.f.to = toInput(toMs);
+  refresh();
+}
+
+/* ===================== 收藏：快照历史，独立页签可回看 ===================== */
+function sourceLabelOf(source = S.source) {
+  if (source === 'live') return '实时';
+  const bag = S.imports.find((b) => b.id === source);
+  return bag ? bag.label : String(source || '未知');
+}
+function favoriteKey(e, source = e?._favSource || S.source) {
+  if (!e) return '';
+  return `${source}|${e.run || ''}|${e.id}|${e.t}`;
+}
+function cloneFavoriteEntry(e) {
+  return JSON.parse(JSON.stringify(e, (k, v) => (k.startsWith('_') || k === 'i' ? undefined : v)));
+}
+function loadFavorites() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((f) => f && typeof f === 'object' && f.entry && typeof f.entry === 'object'
+      && typeof f.id === 'string' && Number.isFinite(f.favoritedAt))
+      .slice(0, FAV_MAX)
+      .map((f, i) => {
+        const entry = f.entry;
+        entry.i = i;
+        entry._favId = f.id;
+        entry._favSource = f.source || '';
+        return {
+          id: f.id,
+          favoritedAt: f.favoritedAt,
+          source: String(f.source || ''),
+          sourceLabel: String(f.sourceLabel || ''),
+          label: String(f.label || ''),
+          entry,
+        };
+      });
+  } catch (_) { return []; }
+}
+function saveFavorites() {
+  try {
+    const payload = S.favorites.map(({ id, favoritedAt, source, sourceLabel, label, entry }) => ({
+      id, favoritedAt, source, sourceLabel, label,
+      entry: cloneFavoriteEntry(entry),
+    }));
+    localStorage.setItem(FAV_KEY, JSON.stringify(payload));
+  } catch (_) {
+    toast('收藏保存失败（可能超出本地存储上限）', 5000);
   }
-  const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
-  const text = '\ufeff时间,运行,级别,类型,模块,消息,来源\n' + rows.map((e) =>
-    [fmtFull(e.t), e.runLabel, e.level, e.type, e.module, e.message, e.source].map(q).join(',')).join('\n');
-  return { rows, text };
+}
+function reindexFavorites() {
+  S.favorites.forEach((f, i) => {
+    f.entry.i = i;
+    f.entry._favId = f.id;
+    f.entry._favSource = f.source;
+  });
+}
+function isFavorite(e) {
+  if (!e) return false;
+  if (e._favId && S.favorites.some((f) => f.id === e._favId)) return true;
+  const key = favoriteKey(e);
+  return S.favorites.some((f) => f.id === key);
+}
+function toggleFavorite(e) {
+  if (!e) return toast('请先选中一条日志');
+  const existing = e._favId
+    ? S.favorites.findIndex((f) => f.id === e._favId)
+    : S.favorites.findIndex((f) => f.id === favoriteKey(e));
+  if (existing >= 0) {
+    const removed = S.favorites.splice(existing, 1)[0];
+    reindexFavorites();
+    saveFavorites();
+    const wasSel = S.sel && (S.sel === removed.entry || S.sel._favId === removed.id || favoriteKey(S.sel) === removed.id);
+    if (wasSel && S.tab === 'favorites') {
+      S.sel = S.favorites[Math.min(existing, S.favorites.length - 1)]?.entry || null;
+      renderDetail();
+    }
+    toast('已取消收藏');
+    return;
+  }
+  const source = e._favSource || S.source;
+  const id = favoriteKey(e, source);
+  if (S.favorites.some((f) => f.id === id)) return toast('已在收藏中');
+  const snap = cloneFavoriteEntry(e);
+  const label = `${fmtClock(e.t)} ${TYPE_TEXT[e.type] || e.type || ''} ${String(e.message || '').slice(0, 24)}`.trim();
+  S.favorites.unshift({
+    id,
+    favoritedAt: Date.now(),
+    source,
+    sourceLabel: sourceLabelOf(source),
+    label: label.slice(0, 48),
+    entry: snap,
+  });
+  if (S.favorites.length > FAV_MAX) S.favorites.length = FAV_MAX;
+  reindexFavorites();
+  saveFavorites();
+  toast('已收藏，可在左侧「收藏列表」查看');
+}
+function clearFavorites() {
+  if (!S.favorites.length) return toast('暂无收藏');
+  if (!confirm(`清除全部 ${S.favorites.length} 条收藏？`)) return;
+  S.favorites = [];
+  saveFavorites();
+  if (S.tab === 'favorites') { S.sel = null; renderDetail(); }
+  toast('已清空收藏');
+  renderFavorites();
+  syncSideTools();
+}
+function renderFavorites() {
+  const el = $('#view-favorites');
+  if (!el) return;
+  reindexFavorites();
+  const rows = S.favorites;
+  const selId = S.sel?._favId || (S.sel ? favoriteKey(S.sel) : '');
+  el.innerHTML = `
+    <div class="card">
+      <div class="fav-toolbar">
+        <span class="muted">本地历史收藏（最多 ${FAV_MAX} 条），点击一行在右侧查看快照；与当前筛选无关。</span>
+        <button type="button" class="btn sm" data-act="clearFavorites" ${rows.length ? '' : 'disabled'}>清空</button>
+      </div>
+      ${rows.length ? `<table><thead><tr><th>收藏时间</th><th>日志时间</th><th>类型</th><th>级别</th><th>来源</th><th>内容</th><th></th></tr></thead><tbody>
+      ${rows.map((f, i) => {
+        const e = f.entry;
+        const on = selId && (e._favId === selId || f.id === selId);
+        const msg = String(e.message || e.module || '').trim() || '（无消息）';
+        return `<tr class="click${on ? ' on' : ''}" data-act="openFavorite" data-i="${i}">
+          <td>${esc(fmtShort(f.favoritedAt))}</td>
+          <td>${esc(fmtShort(e.t))}</td>
+          <td>${esc(TYPE_TEXT[e.type] || e.type || '-')}</td>
+          <td><span class="lv lv-${esc(e.level || 'info')}">${esc(LEVEL_TEXT[e.level] || e.level || '')}</span></td>
+          <td class="wrap">${esc(f.sourceLabel || f.source || '-')}</td>
+          <td class="wrap">${esc(msg.length > 80 ? msg.slice(0, 80) + '…' : msg)}</td>
+          <td><button type="button" class="btn sm" data-act="removeFavorite" data-i="${i}">移除</button></td>
+        </tr>`;
+      }).join('')}
+      </tbody></table>` : '<div class="muted">还没有收藏。在日志详情里点「收藏」即可加入。</div>'}
+    </div>`;
+}
+S.favorites = loadFavorites();
+async function shareCurrentSource() {
+  if (STANDALONE) return toast('独立看板不支持共享');
+  const { rows, text } = allRowsText();
+  if (!rows.length) return toast('当前没有可共享的日志');
+  const host = window.flutter_inappwebview;
+  if (!host || typeof host.callHandler !== 'function') return toast('当前环境不支持共享');
+  const name = S.source === 'live'
+    ? `live_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.jsonl`
+    : `${(S.imports.find((b) => b.id === S.source)?.name || 'shared')}.jsonl`;
+  try {
+    const r = await host.callHandler('facShare', name, text);
+    if (r && r.canceled) return;
+    if (r && r.ok) toast(`已共享 ${fmtNum(rows.length)} 条至 ${r.target || '对方'}`);
+    else toast(r?.error ? `共享失败：${r.error}` : '共享失败');
+  } catch (error) {
+    toast(`共享失败：${error.message || error}`);
+  }
+}
+/** 供本机 AI API 拉取当前工作台日志（source=viewer）。 */
+window.__exportApiLogs = (mode) => {
+  const rows = mode === 'view'
+    ? (S.tab === 'logs' && U.logMode === 'chat' ? S.chat.entries : S.view)
+    : currentLogs();
+  return rowsToJsonl(rows).text;
+};
+function runCompareHtml(allRuns) {
+  const a = S.compare.a || (allRuns[0]?.label || '');
+  const b = S.compare.b || (allRuns[1]?.label || '');
+  if (!S.compare.a && a) S.compare.a = a;
+  if (!S.compare.b && b) S.compare.b = b;
+  const ra = allRuns.find((r) => r.label === S.compare.a);
+  const rb = allRuns.find((r) => r.label === S.compare.b);
+  let body = '<div class="muted">请选择两次运行进行对比。</div>';
+  if (ra && rb && ra.label !== rb.label) {
+    const errDelta = rb.err - ra.err;
+    const warnDelta = rb.warn - ra.warn;
+    const nDelta = rb.n - ra.n;
+    const durA = ra.t1 - ra.t0, durB = rb.t1 - rb.t0;
+    body = `<table><thead><tr><th>指标</th><th>${esc(ra.label)}</th><th>${esc(rb.label)}</th><th>差值</th></tr></thead><tbody>
+      <tr><td>日志条数</td><td class="num">${fmtNum(ra.n)}</td><td class="num">${fmtNum(rb.n)}</td><td class="num">${nDelta >= 0 ? '+' : ''}${fmtNum(nDelta)}</td></tr>
+      <tr><td>错误</td><td class="num">${fmtNum(ra.err)}</td><td class="num">${fmtNum(rb.err)}</td><td class="num" style="${errDelta > 0 ? 'color:var(--error)' : ''}">${errDelta >= 0 ? '+' : ''}${fmtNum(errDelta)}</td></tr>
+      <tr><td>警告</td><td class="num">${fmtNum(ra.warn)}</td><td class="num">${fmtNum(rb.warn)}</td><td class="num">${warnDelta >= 0 ? '+' : ''}${fmtNum(warnDelta)}</td></tr>
+      <tr><td>时长</td><td class="num">${fmtDur(durA)}</td><td class="num">${fmtDur(durB)}</td><td class="num">${fmtDur(durB - durA)}</td></tr>
+    </tbody></table>`;
+  }
+  return `<div class="card"><h3>两次运行对比</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <label>A <select data-act="compareRun" data-k="a">${allRuns.map((r) => `<option value="${enc(r.label)}" ${r.label === S.compare.a ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></label>
+      <label>B <select data-act="compareRun" data-k="b">${allRuns.map((r) => `<option value="${enc(r.label)}" ${r.label === S.compare.b ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></label>
+    </div>${body}</div>`;
+}
+function sessionTimelineHtml(list) {
+  const marks = [];
+  for (const e of list) {
+    const msg = String(e.message || '');
+    if (e.type === 'app' && /APP MAIN START/i.test(msg)) marks.push({ t: e.t, label: '启动', e });
+    else if (e.type === 'route') marks.push({ t: e.t, label: `路由 ${msg.slice(0, 40)}`, e });
+    else if (e.type === 'app' && /login|登录/i.test(msg)) marks.push({ t: e.t, label: '登录相关', e });
+    if (marks.length >= 40) break;
+  }
+  if (!marks.length) return '';
+  return `<div class="card"><h3>会话时间线（关键节点）</h3>
+    <div style="display:flex;flex-direction:column;gap:6px">${marks.map((m) =>
+      `<div class="click" data-act="open" data-i="${m.e.i}" style="display:flex;gap:10px;align-items:baseline">
+        <span class="muted" style="font-family:var(--mono);min-width:96px">${fmtClock(m.t)}</span>
+        <span>${esc(m.label)}</span></div>`).join('')}</div></div>`;
+}
+function noteLiveErrorBurst(batch) {
+  if (S.source !== 'live' || !batch?.length) return;
+  const now = Date.now();
+  for (const e of batch) {
+    if (e.level === 'error') S.alert.window.push(e.t || now);
+  }
+  S.alert.window = S.alert.window.filter((t) => now - t < 15000);
+  if (S.alert.window.length >= 8 && now - (S.alert.lastToast || 0) > 20000) {
+    S.alert.lastToast = now;
+    toast(`实时错误突增：近 15 秒约 ${S.alert.window.length} 条`, 4200);
+  }
+}
+/** 当前列表筛选结果。 */
+function filteredRowsText() {
+  const rows = S.tab === 'logs' && U.logMode === 'chat' ? S.chat.entries : S.view;
+  return rowsToJsonl(rows);
+}
+/** 当前来源的全部日志（不受列表筛选影响）。 */
+function allRowsText() {
+  return rowsToJsonl(currentLogs());
 }
 function issueReportText(){
  const rows = S.tab === 'logs' && U.logMode === 'chat' ? S.chat.entries : S.view;
@@ -2459,24 +3020,25 @@ function issueReportText(){
  const ordered=rows.slice().sort((a,b)=>a.t-b.t||a.id-b.id);
  const lines=[];let bytes=0;
  for(const e of ordered){const line=JSON.stringify({id:e.id,time:e.time,session:e.run,type:e.type,level:e.level,module:e.module,message:e.message,data:e.data,source:e.source,sections:e.sections,http:e.http,tags:e.tags,truncated:e.truncated});bytes+=utf8Len(line);if(bytes>16*1024*1024)throw Error('报告超过 16 MB，请缩小筛选范围');lines.push(line)}
- const filters={source:S.source,query:S.f.q,exactMatch:!!U.exactMatch,types:[...S.f.types],levels:[...S.f.levels],devices:[...S.f.devices],from:S.f.from,to:S.f.to,extra:S.f.extras.map(e=>e.label),events:[...S.eventFilter],eventExclude:!!U.eventExclude,socket:Object.fromEntries(['type','topic','device'].map(k=>[k,[...S.chatFilter[k]]]))};
+ const filters={source:S.source,query:S.f.q,exactMatch:!!U.exactMatch,types:[...S.f.types],levels:[...S.f.levels],devices:[...S.f.devices],from:S.f.from,to:S.f.to,extra:S.f.extras.map(e=>e.label),events:[...S.eventFilter],eventExclude:!!U.eventExclude,http:Object.fromEntries(['method','status','path','prefix'].map(k=>[k,[...S.httpFilter[k]]])),socket:Object.fromEntries(['type','topic','device'].map(k=>[k,[...S.chatFilter[k]]]))};
  return '# FlutterAppConsole 问题报告\n\n导出时间：'+new Date().toISOString()+'\n\n请补充：复现步骤 / 预期结果 / 实际结果。\n\n日志条数：'+rows.length+'\n\n时间范围：'+ordered[0].time+' — '+ordered.at(-1).time+'\n\n筛选条件：\n\n```json\n'+JSON.stringify(filters,null,2)+'\n```\n\n完整日志（JSONL）：\n\n```jsonl\n'+lines.join('\n')+'\n```\n';
 }
 async function exportIssueReport(){try{const report=issueReportText();const saved=await saveExport('问题报告_'+new Date().toISOString().replace(/[:.]/g,'-')+'.md',report,'text/markdown');if(saved==='fail')throw Error('保存失败，请重试');if(saved!=='cancel')toast('问题报告已导出')}catch(error){toast(error.message)}}
-async function copyFilteredRows() {
-  const { rows, text } = filteredRowsText('jsonl');
-  if (!rows.length) return toast('当前没有可复制的日志');
-  await copyText(text, `已复制 ${fmtNum(rows.length)} 条筛选结果`);
+async function exportFilteredRowsJsonl() {
+  const { rows, text } = filteredRowsText();
+  if (!rows.length) return toast('当前筛选没有可导出的日志');
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const saved = await saveExport(`筛选日志_${stamp}.jsonl`, text, 'application/x-ndjson');
+  if (saved === 'cancel') return;
+  toast(saved === 'fail' ? '保存失败，请重试' : `已导出筛选 ${fmtNum(rows.length)} 条${typeof saved === 'string' && saved !== 'ok' ? '：' + saved : ''}`, 3600);
 }
-async function exportRows(kind) {
-  const { rows, text } = filteredRowsText(kind);
+async function exportAllRowsJsonl() {
+  const { rows, text } = allRowsText();
   if (!rows.length) return toast('当前没有可导出的日志');
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  const name = kind === 'jsonl' ? `筛选日志_${stamp}.jsonl` : `筛选日志_${stamp}.csv`;
-  const mime = kind === 'jsonl' ? 'application/x-ndjson' : 'text/csv';
-  const saved = await saveExport(name, text, mime);
+  const saved = await saveExport(`全部日志_${stamp}.jsonl`, text, 'application/x-ndjson');
   if (saved === 'cancel') return;
-  toast(saved === 'fail' ? '保存失败，请重试' : `已导出 ${fmtNum(rows.length)} 条${typeof saved === 'string' && saved !== 'ok' ? '：' + saved : ''}`, 3600);
+  toast(saved === 'fail' ? '保存失败，请重试' : `已导出全部 ${fmtNum(rows.length)} 条${typeof saved === 'string' && saved !== 'ok' ? '：' + saved : ''}`, 3600);
 }
 /** 桌面端内嵌时交给原生保存对话框写入本地磁盘；普通浏览器仍用下载。返回 'ok' | 路径 | 'cancel' | 'fail'。 */
 async function saveExport(name, text, mime) {
@@ -2525,6 +3087,19 @@ document.addEventListener('click', (ev) => {
       S.chatFilter.type.clear(); S.chatFilter.topic.clear(); S.chatFilter.device.clear();
       U.chatNotes = true; saveUI();
       buildChat(); renderLogs({ bottom: true }); syncDetailNav(); break;
+    case 'httpFilterTab':
+      if (!HTTP_FILTER_TABS.some((t) => t.k === d.v)) break;
+      S.httpFilter.tab = d.v; renderLogFilterBar(); break;
+    case 'httpFilterPick': {
+      const v = dec(d.v), s = S.httpFilter[d.k];
+      if (!(s instanceof Set)) break;
+      s.has(v) ? s.delete(v) : s.add(v);
+      refresh(); break;
+    }
+    case 'httpFilterClear':
+      S.httpFilter.method.clear(); S.httpFilter.status.clear();
+      S.httpFilter.path.clear(); S.httpFilter.prefix.clear();
+      refresh(); break;
     case 'eventMode': {
       ev.stopPropagation();
       const next = d.v === 'exclude';
@@ -2577,6 +3152,43 @@ document.addEventListener('click', (ev) => {
       syncTimeDefaults();
       refresh();
       break;
+    case 'timeQuick': {
+      applyTimeQuick(d.v);
+      break;
+    }
+    case 'toggleFavorite':
+      toggleFavorite(S.sel);
+      renderDetail();
+      if (S.tab === 'favorites') renderFavorites();
+      syncSideTools();
+      syncDetailNav();
+      break;
+    case 'openFavorite': {
+      const f = S.favorites[Number(d.i)];
+      if (!f) break;
+      selectEntry(f.entry, false);
+      break;
+    }
+    case 'removeFavorite': {
+      const f = S.favorites[Number(d.i)];
+      if (!f) break;
+      toggleFavorite(f.entry);
+      if (S.tab === 'favorites') renderFavorites();
+      else renderDetail();
+      syncSideTools();
+      syncDetailNav();
+      break;
+    }
+    case 'clearFavorites':
+      clearFavorites();
+      break;
+    case 'compareRun': {
+      if (d.k === 'a' || d.k === 'b') {
+        S.compare[d.k] = dec(d.v || '');
+        if (S.tab === 'overview') renderOverview();
+      }
+      break;
+    }
     case 'applyQuery':
       applyQueryFromInput();
       break;
@@ -2595,7 +3207,13 @@ document.addEventListener('click', (ev) => {
       clearQuery();
       break;
     case 'bucket': S.f.from = toInput(Number(d.a)); S.f.to = toInput(Number(d.b)); refresh(); break;
-    case 'open': selectEntry(currentLogs()[Number(d.i)], false); break;
+    case 'open': {
+      const entry = currentLogs()[Number(d.i)];
+      if (!entry) break;
+      if (S.tab !== 'logs' && S.tab !== 'http') setTab('logs');
+      selectEntry(entry, false);
+      break;
+    }
     case 'source':
       if (d.v !== S.source) {
         S.source = d.v === 'live' || S.imports.some((b) => b.id === d.v) ? d.v : 'live';
@@ -2611,6 +3229,12 @@ document.addEventListener('click', (ev) => {
     case 'next': stepSel(1); break;
     case 'fold': U[d.p].c = !U[d.p].c; saveUI(); applyLayout(); relayout(); break;
     case 'resetLayout': U.side = { w: null, c: false }; U.detail = { w: null, c: false }; U.colTm = null; U.colMd = null; saveUI(); applyLayout(); applyCols(); relayout(); toast('已恢复默认布局 1 : 4 : 1.5'); break;
+    case 'tab': {
+      // 筛选栏底部入口：再次点击当前页则回到日志列表。
+      const next = d.v === S.tab ? 'logs' : d.v;
+      setTab(next);
+      break;
+    }
     case 'logMode':
       U.logMode = d.v; saveUI();
       if (U.logMode === 'chat') buildChat();
@@ -2668,6 +3292,10 @@ document.addEventListener('change', (ev) => {
   else if (t.id === 'wrapSel') { U.wrap = Number(t.value); saveUI(); renderLogs({ anchor: true }); }
   else if (t.id === 'followChk') { S.follow = t.checked; if (t.checked) liveRefresh(); }
   else if (t.id === 'exNotesChk') { U.chatNotes = !t.checked; saveUI(); buildChat(); renderLogs({ bottom: true }); syncDetailNav(); }
+  else if (t.dataset && t.dataset.act === 'compareRun') {
+    S.compare[t.dataset.k] = dec(t.value || '');
+    if (S.tab === 'overview') renderOverview();
+  }
 });
 document.addEventListener('input', (ev) => {
   const el = ev.target;
@@ -2715,10 +3343,17 @@ document.addEventListener('keydown', (ev) => {
 });
 $('#btnImport').onclick = () => $('#file').click();
 $('#file').onchange = async (ev) => { await importFiles(ev.target.files); ev.target.value = ''; };
-$('#btnCopyView').onclick = () => copyFilteredRows();
-$('#btnJsonl').onclick = () => exportRows('jsonl');
+$('#btnShareView').onclick = () => shareCurrentSource();
+$('#btnFilterJsonl').onclick = () => exportFilteredRowsJsonl();
+$('#btnJsonl').onclick = () => exportAllRowsJsonl();
 $('#btnIssue').onclick=exportIssueReport;
-$('#btnCsv').onclick = () => exportRows('csv');
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  if (ev.target && ev.target.id === 'q') {
+    applyQueryFromInput();
+    ev.preventDefault();
+  }
+}, true);
 $('#btnClear').onclick = () => {
   if (S.source !== 'live') {
     const bag = S.imports.find((b) => b.id === S.source);

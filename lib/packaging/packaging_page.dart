@@ -415,6 +415,8 @@ class _PackagingPageState extends State<PackagingPage> {
     bool preserveBuild = false,
     bool persist = true,
     bool historyBrowse = false,
+    bool waitUntilDone = false,
+    Map<String, dynamic>? launchArgs,
   }) async {
     _persistJob = persist;
     _historyBrowse = historyBrowse;
@@ -427,9 +429,19 @@ class _PackagingPageState extends State<PackagingPage> {
       // 等产物侧车/探测完成再填，避免先显示当前工程版本。
       _buildAppInfo = null;
     }
+    final seed = <String, dynamic>{
+      if (launchArgs?['artifact'] != null) 'artifact': launchArgs!['artifact'],
+      if (launchArgs?['include_aab'] != null)
+        'include_aab': launchArgs!['include_aab'],
+      if (launchArgs?['environment'] != null)
+        'environment': launchArgs!['environment'],
+    };
+    if (seed.isNotEmpty) {
+      _buildJob = {..._buildJob, ...seed};
+    }
     _cursor = 0;
     _log = '';
-    _job = {'job_id': id, 'state': 'querying'};
+    _job = {'job_id': id, 'state': 'querying', ...seed};
     if (persist) {
       _status['recent_jobs'] = <String>{
         id,
@@ -437,6 +449,20 @@ class _PackagingPageState extends State<PackagingPage> {
       }.take(20).toList();
     }
     await _poll(force: true);
+    if (waitUntilDone) {
+      final deadline = DateTime.now().add(const Duration(minutes: 30));
+      while (mounted &&
+          DateTime.now().isBefore(deadline) &&
+          (_running ||
+              _job['state'] == 'querying' ||
+              _job['has_more'] == true)) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _poll(force: true);
+      }
+      if (_running) {
+        throw StateError('等待上传结束超时，请稍后在历史任务中核对');
+      }
+    }
     if (persist) await _save();
   }
 
@@ -479,11 +505,25 @@ class _PackagingPageState extends State<PackagingPage> {
             '[界面仅保留最近日志，完整日志见项目 build/iot-mcp]\n${_log.substring(_log.length - 220000)}';
       }
       final previousState = _job['state'];
-      _job = next;
+      final keptArtifact = _job['artifact'] ?? _buildJob['artifact'];
+      final keptIncludeAab = _job['include_aab'] ?? _buildJob['include_aab'];
+      _job = {
+        ...next,
+        if (next['artifact'] == null && keptArtifact != null)
+          'artifact': keptArtifact,
+        if (next['include_aab'] == null && keptIncludeAab != null)
+          'include_aab': keptIncludeAab,
+      };
       var historyDirty = false;
       var shouldRefreshAppInfo = false;
       if (next['operation'] == 'build' && _persistJob) {
         _buildJob = Map<String, dynamic>.from(next)..remove('log');
+        if (_buildJob['artifact'] == null && keptArtifact != null) {
+          _buildJob['artifact'] = keptArtifact;
+        }
+        if (_buildJob['include_aab'] == null && keptIncludeAab != null) {
+          _buildJob['include_aab'] = keptIncludeAab;
+        }
         historyDirty = _rememberHistoryArtifacts(
           id as String?,
           next['artifacts'],
@@ -520,8 +560,14 @@ class _PackagingPageState extends State<PackagingPage> {
             'started_at',
             'finished_at',
             'state',
+            'artifact',
+            'include_aab',
           ])
-            key: next[key],
+            if (next[key] != null) key: next[key],
+          if ((_job['artifact'] ?? _buildJob['artifact']) != null)
+            'artifact': _job['artifact'] ?? _buildJob['artifact'],
+          if ((_job['include_aab'] ?? _buildJob['include_aab']) != null)
+            'include_aab': _job['include_aab'] ?? _buildJob['include_aab'],
           if (next['platform_results'] is List)
             'platforms': (next['platform_results'] as List)
                 .map((p) => p['platform'])
@@ -664,10 +710,14 @@ class _PackagingPageState extends State<PackagingPage> {
               _flow = '等待确认工作区状态…';
             } else {
               _confirmation = null;
+              final launchArgs = Map<String, dynamic>.from(args);
               _pendingBuild = null;
               _flow = '打包任务已启动，正在同步进度…';
               _publish();
-              await _watch(result['job_id'] as String);
+              await _watch(
+                result['job_id'] as String,
+                launchArgs: launchArgs,
+              );
             }
           }
         } else if (action == 'declineBuild') {
@@ -705,6 +755,7 @@ class _PackagingPageState extends State<PackagingPage> {
             result['job_id'] as String,
             preserveBuild: true,
             historyBrowse: _historyBrowse,
+            waitUntilDone: true,
           );
         } else if (action == 'openArtifact') {
           final artifacts = _buildJob['artifacts'] as List? ?? [];

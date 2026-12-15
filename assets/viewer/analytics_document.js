@@ -15,8 +15,11 @@ function parseAnalyticsWorkbook(files, name) {
     .filter(n => n.getAttribute('TargetMode') !== 'External')
     .map(n => [n.getAttribute('Id'), n.getAttribute('Target')]));
   const strings = files['xl/sharedStrings.xml'] ? xmlNodes(workbookXml(files['xl/sharedStrings.xml']), 'si').map(workbookText) : [];
+  // 事件名以第 2、3 表为准：业务埋点参数定义、清单外-补充埋点。
+  // 事件汇总等其它表仅作补充说明，不作为导入成败条件。
   const allowed = new Map([
-    ['事件汇总', 'event'], ['业务埋点参数定义', 'scenario'], ['清单外-补充埋点', 'scenario'],
+    ['业务埋点参数定义', 'scenario'], ['清单外-补充埋点', 'scenario'],
+    ['事件汇总', 'event'],
     ['参数汇总', 'parameter'], ['action 注册表', 'action'], ['错误码字典', 'error']
   ]);
   const rows = [];
@@ -57,8 +60,23 @@ function parseAnalyticsWorkbook(files, name) {
       rows.push({kind, keys, fields, sheet:sheetName, row:Number(row.getAttribute('r'))});
     }
   }
-  if (!rows.some(r => r.kind === 'event')) throw Error('未找到“事件汇总”的有效事件，请使用项目 docs/埋点文档.xlsx');
+  if (!rows.some(r => r.kind === 'scenario' && r.keys.length)) {
+    throw Error('未在「业务埋点参数定义 / 清单外-补充埋点」中解析到事件名，请使用项目 docs/埋点文档.xlsx');
+  }
   return {version:1, name, importedAt:new Date().toISOString(), rows};
+}
+/** 事件名目录：优先取业务埋点参数定义、清单外-补充埋点。 */
+function analyticsEventKeys(doc = analyticsDocument) {
+  if (!doc?.rows?.length) return new Set();
+  const keys = new Set();
+  for (const r of doc.rows) {
+    if (r.kind === 'scenario') for (const k of r.keys) keys.add(k);
+  }
+  if (keys.size) return keys;
+  for (const r of doc.rows) {
+    if (r.kind === 'event') for (const k of r.keys) keys.add(k);
+  }
+  return keys;
 }
 function validateAnalyticsDocument(doc) {
   if (!doc || doc.version !== 1 || typeof doc.name !== 'string' || !Array.isArray(doc.rows) || doc.rows.length > 10000) throw Error('埋点文档快照无效，请重新导入');
@@ -74,7 +92,7 @@ async function analyticsDocumentCall(action, document) {
 function updateAnalyticsDocumentUi() {
   const status = $('#analyticsDocStatus');
   status.hidden = !analyticsDocument;
-  status.textContent = analyticsDocument ? `埋点文档：${analyticsDocument.name} · ${new Set(analyticsDocument.rows.filter(r=>r.kind==='event').flatMap(r=>r.keys)).size} 个事件 · ${new Date(analyticsDocument.importedAt).toLocaleString()} 导入` : '';
+  status.textContent = analyticsDocument ? `埋点文档：${analyticsDocument.name} · ${analyticsEventKeys().size} 个事件 · ${new Date(analyticsDocument.importedAt).toLocaleString()} 导入` : '';
   $('#btnAnalyticsDoc').textContent = analyticsDocumentBusy ? '处理中…' : analyticsDocument ? '重新导入埋点表' : '导入埋点表';
   $('#btnAnalyticsDoc').disabled = analyticsDocumentBusy;
   $('#btnClearAnalyticsDoc').hidden = !analyticsDocument;
@@ -142,6 +160,7 @@ function queryAnalyticsDocumentation(e) {
   const name = analyticsInfo(e).name;
   let payload = {}; try { payload = JSON.parse(e.data || '{}'); } catch (_) {}
   const rows = analyticsDocument.rows;
+  // 事件名目录以业务埋点参数定义 / 清单外-补充埋点为主；事件汇总仅作可选补充说明。
   const events = rows.filter(r => r.kind === 'event' && r.keys.includes(name));
   const click = name === 'ui_click';
   const action = typeof payload.action === 'string' ? payload.action.trim() : '';
@@ -192,5 +211,9 @@ function queryAnalyticsDocumentation(e) {
     }
     return `<details class="analytics-doc-row" ${open?'open':''}><summary>${esc(title)}</summary>${brief.length?`<div class="analytics-doc-meta">${brief.join('')}</div>`:''}${dates.length?`<div class="analytics-doc-dates">${dates.join('')}</div>`:''}${body.length?`<dl>${body.join('')}</dl>`:''}<div class="analytics-doc-source">${esc(r.sheet)} · 第 ${r.row} 行</div></details>`;
   };
-  return `<section class="blk analytics-document"><div class="bh" data-act="blkFold"><span class="car">▾</span><span class="bt">埋点文档说明</span></div><div class="bbody"><div class="muted">${esc(analyticsDocument.name)} · 文档注释，非实际上报参数</div>${click ? `<div class="analytics-doc-meta"><span>ui_click</span><span>action：${esc(action || '未携带')}</span></div>` : ''}${events.map(r=>card(r,!click)).join('')}${!events.length?'<p class="muted">事件汇总中未找到此事件。</p>':''}${scenarios.length?`<h4>相关场景（${scenarios.length}）</h4><p class="muted">${click ? '仅展示当前 action，按页面、来源排序。' : '按 action、页面、来源的相符程度排序。'}</p>${scenarios.map(r=>card(r,click && scenarios.length <= 3)).join('')}`:''}${click && !scenarios.length ? `<p class="muted">${action ? '文档中未找到此 action 的场景说明。' : '本条日志未携带 action，无法定位具体点击场景。'}</p>` : ''}${params.length?`<h4>本条日志参数释义</h4>${params.map(r=>card(r)).join('')}`:''}${extra.map(r=>card(r)).join('')}</div></section>`;
+  const known = analyticsEventKeys().has(name);
+  const missEvent = !scenarios.length && !events.length
+    ? `<p class="muted">${known ? '未匹配到此事件的场景说明。' : '「业务埋点参数定义 / 清单外-补充埋点」中未找到此事件。'}</p>`
+    : '';
+  return `<section class="blk analytics-document"><div class="bh" data-act="blkFold"><span class="car">▾</span><span class="bt">埋点文档说明</span></div><div class="bbody"><div class="muted">${esc(analyticsDocument.name)} · 文档注释，非实际上报参数</div>${click ? `<div class="analytics-doc-meta"><span>ui_click</span><span>action：${esc(action || '未携带')}</span></div>` : ''}${scenarios.length?`<h4>相关场景（${scenarios.length}）</h4><p class="muted">${click ? '仅展示当前 action，按页面、来源排序。' : '来自业务埋点参数定义 / 清单外-补充埋点；按相符程度排序。'}</p>${scenarios.map(r=>card(r,click && scenarios.length <= 3)).join('')}`:''}${click && !scenarios.length ? `<p class="muted">${action ? '文档中未找到此 action 的场景说明。' : '本条日志未携带 action，无法定位具体点击场景。'}</p>` : ''}${missEvent}${events.length?`<h4>事件汇总补充（${events.length}）</h4>${events.map(r=>card(r,false)).join('')}`:''}${params.length?`<h4>本条日志参数释义</h4>${params.map(r=>card(r)).join('')}`:''}${extra.map(r=>card(r)).join('')}</div></section>`;
 }

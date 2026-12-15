@@ -1,4 +1,4 @@
-# Windows x64 log-only release. Run from PowerShell on Windows with Flutter + VS2022.
+# Windows x64 logs + translation collaboration release. Run from PowerShell on Windows with Flutter + VS2022.
 # Restores pubspec.yaml even if compilation fails; macOS's asset set is untouched.
 [CmdletBinding()]
 param([switch]$SkipSmokeTest)
@@ -10,11 +10,11 @@ $manifest = Join-Path $root 'pubspec.yaml'
 $original = [IO.File]::ReadAllBytes($manifest)
 try {
     $text = [IO.File]::ReadAllText($manifest)
-    $text = $text -replace '(?m)^\s*- (assets/translation/[^\r\n]+|assets/packaging/[^\r\n]+|tool/export_translation_xlsx.py)\r?\n', ''
+    $text = $text -replace '(?m)^\s*- (assets/packaging/[^\r\n]+|tool/export_translation_xlsx.py|tool/translation_edit/[^\r\n]+)\r?\n', ''
     [IO.File]::WriteAllText($manifest, $text, [Text.UTF8Encoding]::new($false))
     flutter pub get
     if ($LASTEXITCODE -ne 0) { throw 'flutter pub get failed' }
-    flutter build windows --release --dart-define=LOGS_ONLY=true
+    flutter build windows --release --dart-define=WORKSPACE_TOOLS_DISABLED=true
     if ($LASTEXITCODE -ne 0) { throw 'Windows compilation failed' }
 } finally {
     [IO.File]::WriteAllBytes($manifest, $original)
@@ -66,11 +66,12 @@ Copy-Item "$crt/*.dll" $release -Force
 foreach ($name in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
     if (!(Test-Path "$release/$name")) { throw "Missing $name" }
 }
-foreach ($relative in @('assets/translation', 'assets/packaging', 'tool/export_translation_xlsx.py')) {
+foreach ($relative in @('assets/packaging', 'tool/export_translation_xlsx.py', 'tool/translation_edit')) {
     if (Test-Path "$release/data/flutter_assets/$relative") { throw "Unexpected full-feature asset: $relative" }
 }
+if (!(Test-Path "$release/data/flutter_assets/assets/translation/maintenance.html")) { throw 'Missing collaboration editor asset' }
 $metadata = [ordered]@{
-    mode = 'windows-logs-only'; commit = (git -C $root rev-parse HEAD)
+    mode = 'windows-logs-collaboration'; commit = (git -C $root rev-parse HEAD)
     minimumVcRuntime = "$minimum"; bundledCrt = "$crtVersion"
     vcInstaller = "$redistVersion"; builtAt = (Get-Date).ToString('o')
     files = @(Get-ChildItem $prereqs -File | ForEach-Object {

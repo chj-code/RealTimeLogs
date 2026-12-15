@@ -8,6 +8,17 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 checks = r'''<script>
 try {
+ for(const mode of ['light','dark']){
+   window.__facSetTheme(mode);
+   for(const accent of ['#14b8a6','#ec4899']){
+     window.__facSetAccent(accent);
+     if(getComputedStyle(document.body).getPropertyValue('--accent').trim()!==accent)throw Error('日志页主题色未同步');
+     const probe=document.createElement('span');probe.style.color=accent;document.body.append(probe);
+     const input=document.createElement('input');input.type='checkbox';document.body.append(input);
+     if(getComputedStyle(input).accentColor!==getComputedStyle(probe).color)throw Error('日志页复选框主题色未同步');
+     probe.remove();input.remove();
+   }
+ }
  const a=toEntry({id:1,time:'2026-12-08T12:00:00',message:'selected',type:'http',http:{responseBody:'{"ok":true}'}},{name:'session-a',label:'A'});
  const b=toEntry({id:2,time:'2026-12-08T12:01:00',message:'excluded'},{name:'session-a',label:'A'});
  S.all=[a,b];S.view=[a];U.logMode='list';S.f.q='selected';

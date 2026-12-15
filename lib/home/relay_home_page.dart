@@ -23,9 +23,9 @@ import '../relay/peer_client.dart';
 import '../relay/relay_server.dart';
 import '../relay/lan_address.dart';
 import '../ui/lan_address_button.dart';
-import '../translation/translation_collaboration.dart';
+import '../translation_maintenance/dart_translation_collaboration.dart';
+import '../translation_maintenance/dart_translation_collaboration_page.dart';
 import '../translation/translation_collaborator_window.dart';
-import '../translation/translation_page.dart';
 import '../translation_maintenance/translation_maintenance_page.dart';
 import '../packaging/packaging_page.dart';
 import '../ui/device_panel.dart';
@@ -39,8 +39,10 @@ class RelayHomePage extends StatefulWidget {
     required this.accent,
     required this.onThemeChanged,
     required this.onAccentChanged,
+    this.collaboration,
   });
 
+  final DartTranslationCollaboration? collaboration;
   final bool light;
   final Color accent;
   final ValueChanged<bool> onThemeChanged;
@@ -133,10 +135,18 @@ class _RelayHomePageState extends State<RelayHomePage>
   bool get _started => _server?.lastPort != null;
 
   Future<void>? _serverReady;
-  late final _translation = TranslationCollaboration();
+  late final _dartCollaboration =
+      widget.collaboration ??
+      DartTranslationCollaboration(
+        AppSupportPaths.file(
+          TranslationCollaboratorWindow.enabled
+              ? 'collaborator_test/${TranslationCollaboratorWindow.session}/dart_translation_collaboration.json'
+              : 'dart_translation_collaboration.json',
+        ),
+      );
 
-  /// 暂时隐藏顶部「翻译协作」入口；改回 true 即可恢复。
-  static const _translationNavVisible = false;
+  /// 独立协作入口，与本地工程工具的可用性分离。
+  static const _translationNavVisible = true;
   bool _showTranslation = false;
   bool _showMaintenance = false;
   bool _showPackaging = false;
@@ -145,7 +155,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   DateTime? _lastTranslationTitleTap;
 
   void _openTranslation() {
-    if (!AppFeatures.workspaceTools) return;
+    if (!AppFeatures.collaboration) return;
     final now = DateTime.now();
     setState(() {
       _showTranslation = true;
@@ -203,14 +213,9 @@ class _RelayHomePageState extends State<RelayHomePage>
     _showTranslation =
         AppFeatures.workspaceTools && TranslationCollaboratorWindow.enabled;
     _loadAppVersion();
-    if (AppFeatures.workspaceTools) {
-      _translation.onNotice = (msg) {
-        if (msg.contains('失败') || msg.contains('错误')) {
-          ConsoleLog.w('translation', msg);
-        }
-        _notify(msg);
-      };
-      _translation.onInvite = (name, editable) async {
+    if (AppFeatures.collaboration) {
+      _dartCollaboration.onNotice = _notify;
+      _dartCollaboration.onInvite = (offer) async {
         if (!mounted) return false;
         final accepted =
             await showDialog<bool>(
@@ -218,22 +223,16 @@ class _RelayHomePageState extends State<RelayHomePage>
               builder: (context) => AlertDialog(
                 title: const Text('翻译协作邀请'),
                 content: SizedBox(
-                  width: 340,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('来自：$name'),
-                      const SizedBox(height: 12),
-                      Text(editable ? '权限：编辑翻译并提交主端' : '权限：仅修改审核状态'),
-                      const SizedBox(height: 8),
-                      Text(
-                        '可查看翻译及相关代码片段。',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  width: 360,
+                  child: Text(
+                    '来自：${offer['name']} (${offer['address']})\n'
+                    '项目：${offer['projectName']}\n分支：${offer['branch']}\n\n'
+                    '${offer['editable'] == true ? '可编辑翻译并提交主端审核' : '仅可查看翻译及搜索引用'}\n'
+                    '接受后将进入翻译协作面板。'
+                    '${offer['willArchiveLocalWork'] == true ? '\n\n当前有未处理草稿'
+                          '${(offer['localDraftCount'] as int?) != null && (offer['localDraftCount'] as int) > 0 ? ' ${offer['localDraftCount']} 条' : ''}'
+                          '${offer['hasPendingSubmission'] == true ? '，以及待确认提交' : ''}。'
+                          '接受将把它们归档到本机，可稍后在原项目中恢复。' : ''}',
                   ),
                 ),
                 actions: [
@@ -243,7 +242,9 @@ class _RelayHomePageState extends State<RelayHomePage>
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('接受'),
+                    child: Text(
+                      offer['willArchiveLocalWork'] == true ? '归档并接受' : '接受',
+                    ),
                   ),
                 ],
               ),
@@ -251,10 +252,16 @@ class _RelayHomePageState extends State<RelayHomePage>
             false;
         if (accepted && mounted) {
           setState(() {
-            _showPackaging = false;
-            _showMaintenance = false;
             _showTranslation = true;
+            _showMaintenance = false;
+            _showPackaging = false;
           });
+          unawaited(
+            windowManager
+                .show()
+                .then((_) => windowManager.focus())
+                .catchError((Object _) {}),
+          );
         }
         return accepted;
       };
@@ -299,8 +306,17 @@ class _RelayHomePageState extends State<RelayHomePage>
         return page.replaceFirst('/* ANALYTICS_DOCUMENT */', docs);
       },
     );
-    if (AppFeatures.workspaceTools) {
-      server.onTranslationRequest = _translation.accept;
+    if (AppFeatures.collaboration) {
+      try {
+        await _dartCollaboration.restore();
+        server.onDartTranslationRequest = _dartCollaboration.accept;
+      } catch (e) {
+        _notify('协作草稿恢复失败：$e');
+      }
+    }
+    if (!mounted) {
+      await server.dispose();
+      return;
     }
     if (!TranslationCollaboratorWindow.enabled) {
       server.onShareOffer = _confirmShareOffer;
@@ -310,6 +326,7 @@ class _RelayHomePageState extends State<RelayHomePage>
       server.onMirrorStarted = _onMirrorStarted;
       server.onMirrorEntries = _onMirrorEntries;
       server.onMirrorClosed = _onMirrorClosed;
+      server.onApiViewerLogs = _apiViewerLogs;
     }
     _server = server;
     _serverSub = server.changes.listen((_) => _scheduleUi());
@@ -359,8 +376,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     final web = _webController;
     if (web == null) return;
     // 深色与壳层 Material primary 一致，使用提亮后的强调色。
-    final effective =
-        widget.light ? accent : ShellTheme.accentForDark(accent);
+    final effective = widget.light ? accent : ShellTheme.accentForDark(accent);
     final hex = ThemeStore.hex(effective);
     try {
       await web.evaluateJavascript(
@@ -378,7 +394,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (Platform.isWindows || Platform.isLinux) {
       windowManager.removeListener(this);
     }
-    if (AppFeatures.workspaceTools) _translation.dispose();
+    if (AppFeatures.collaboration) _dartCollaboration.dispose();
     unawaited(_mirrorClient.dispose());
     _panelWidth.dispose();
     _panelCtrl.dispose();
@@ -386,9 +402,18 @@ class _RelayHomePageState extends State<RelayHomePage>
     _centerTipTimer?.cancel();
     _wheelTimer?.cancel();
     _serverSub?.cancel();
-    _server?.dispose();
+    unawaited(_disposeServerAfterStart());
     _portController.dispose();
     super.dispose();
+  }
+
+  Future<void> _disposeServerAfterStart() async {
+    try {
+      await _serverReady;
+    } catch (_) {
+      /* Startup reports its own error. */
+    }
+    await _server?.dispose();
   }
 
   /// 侧栏不能挤过内容，也不能把右侧日志区压得打不开。
@@ -494,6 +519,22 @@ class _RelayHomePageState extends State<RelayHomePage>
     final port = int.tryParse(_portController.text.trim());
     if (port == null || port < 1024 || port > 65535) return null;
     return port;
+  }
+
+  Future<List<String>> _prepareCollaborationReceiver() async {
+    await _serverReady;
+    if (!_listening) await _start();
+    if (!_listening) throw StateError(_error ?? '连接服务尚未准备好，请重试');
+    if (TranslationCollaboratorWindow.enabled) {
+      return ['127.0.0.1:${_server!.port}'];
+    }
+    await _refreshAddresses();
+    if (_lanAddresses.isEmpty) {
+      throw StateError('未找到局域网地址，请连接网络后重试');
+    }
+    return _lanAddresses
+        .map((address) => address.endpoint(_server!.port))
+        .toList();
   }
 
   Future<void> _start() async {
@@ -633,6 +674,51 @@ class _RelayHomePageState extends State<RelayHomePage>
       return {'ok': true, 'path': path};
     } catch (e) {
       return {'ok': false, 'error': '$e'};
+    }
+  }
+
+  /// 工作台「共享当前日志」：弹目标地址后按 peer 协议发送。
+  Future<Map<String, Object?>> _shareFromViewer(List<dynamic> args) async {
+    try {
+      final fileName = args.isNotEmpty ? '${args[0]}' : 'shared.jsonl';
+      final text = args.length > 1 ? '${args[1]}' : '';
+      if (text.isEmpty) return {'ok': false, 'error': '没有可共享的内容'};
+      if (!mounted) return {'canceled': true};
+      final target = await showPeerTargetDialog(
+        context,
+        title: '共享当前日志',
+        actionLabel: '开始共享',
+        subtitle: '文件：$fileName，对方确认后开始接收。',
+      );
+      if (target == null) return {'canceled': true};
+      final bytes = Uint8List.fromList(utf8.encode(text));
+      await PeerShareClient.shareFile(
+        target: target,
+        fromName: Platform.localHostname,
+        deviceName: '工作台',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      return {'ok': true, 'target': target.display};
+    } catch (e) {
+      return {'ok': false, 'error': '$e'};
+    }
+  }
+
+  /// 本机 AI API 读取工作台当前来源 / 筛选结果。
+  Future<String?> _apiViewerLogs(String mode) async {
+    final web = _webController;
+    if (web == null) return null;
+    try {
+      final opened = await web.callAsyncJavaScript(
+        functionBody:
+            'if (!window.__exportApiLogs) return ""; return window.__exportApiLogs(mode);',
+        arguments: {'mode': mode},
+      );
+      final value = opened?.value;
+      return value is String ? value : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -799,7 +885,8 @@ class _RelayHomePageState extends State<RelayHomePage>
       context: context,
       barrierDismissible: false,
       barrierColor: Colors.black26,
-      builder: (_) => AlertDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
         title: const Text('收到本地日志共享请求', style: TextStyle(fontSize: 15)),
         content: Text(
           '来自：${offer.fromIp}'
@@ -809,11 +896,11 @@ class _RelayHomePageState extends State<RelayHomePage>
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('拒绝'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('接受'),
           ),
         ],
@@ -830,16 +917,27 @@ class _RelayHomePageState extends State<RelayHomePage>
     final label = offer.deviceName.isNotEmpty
         ? '共享 · ${offer.deviceName} · ${offer.fileName}'
         : '共享 · ${offer.fileName}';
-    final directory = _receivedLogsDir;
-    await directory.create(recursive: true);
-    final file = File(
-      '${directory.path}/${DateTime.now().microsecondsSinceEpoch}.jsonl',
+    final entry = await _ReceivedLogIndex.save(
+      bytes: bytes,
+      fileName: offer.fileName,
+      fromName: offer.fromName,
+      deviceName: offer.deviceName,
+      fromIp: offer.fromIp,
     );
-    await file.writeAsBytes(bytes, flush: true);
+    // 先落盘并返回，让协议层立刻回 share_ack；打开分析器放到后台，
+    // 避免 WebView 解析卡住时阻塞二次共享。
+    unawaited(_openReceivedShareLog(label, text, entry.fileName));
+  }
+
+  Future<void> _openReceivedShareLog(
+    String label,
+    String text,
+    String fileName,
+  ) async {
     try {
-      await _openLogText(label, text);
-      ConsoleLog.i('peer', '接收共享日志', data: offer.fileName);
-      _notify('已接收并打开共享日志：${offer.fileName}');
+      await _openLogText(label, text).timeout(const Duration(seconds: 30));
+      ConsoleLog.i('peer', '接收共享日志', data: fileName);
+      _notify('已接收并打开共享日志：$fileName');
     } catch (error) {
       ConsoleLog.e('peer', '共享日志打开失败', data: error);
       _notify('共享日志已保存，打开失败，可从“已接收日志”重试：$error');
@@ -847,51 +945,77 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Future<void> _receivedLogs() async {
-    final directory = _receivedLogsDir;
-    final files = await directory.exists()
-        ? await directory
-              .list()
-              .where((e) => e is File && e.path.endsWith('.jsonl'))
-              .cast<File>()
-              .toList()
-        : <File>[];
-    files.sort((a, b) => b.path.compareTo(a.path));
+    var entries = await _ReceivedLogIndex.list();
     if (!mounted) return;
-    final selected = await showDialog<File>(
+    final selected = await showDialog<_ReceivedLogEntry>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('已接收日志'),
-        content: SizedBox(
-          width: 520,
-          height: 360,
-          child: files.isEmpty
-              ? const Center(child: Text('暂无已接收日志'))
-              : ListView.builder(
-                  itemCount: files.length,
-                  itemBuilder: (_, i) {
-                    final file = files[i];
-                    return ListTile(
-                      title: Text(file.uri.pathSegments.last),
-                      subtitle: const Text('已保存本机 · 点击打开或重试'),
-                      onTap: () => Navigator.pop(c, file),
-                    );
-                  },
+      builder: (c) {
+        return StatefulBuilder(
+          builder: (context, setLocal) {
+            return AlertDialog(
+              title: const Text('已接收日志'),
+              content: SizedBox(
+                width: 560,
+                height: 400,
+                child: entries.isEmpty
+                    ? const Center(child: Text('暂无已接收日志'))
+                    : ListView.separated(
+                        itemCount: entries.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final e = entries[i];
+                          final size = e.bytes < 1024
+                              ? '${e.bytes} B'
+                              : e.bytes < 1024 * 1024
+                              ? '${(e.bytes / 1024).toStringAsFixed(1)} KB'
+                              : '${(e.bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+                          final from = [
+                            if (e.fromName.isNotEmpty) e.fromName,
+                            if (e.deviceName.isNotEmpty) e.deviceName,
+                            if (e.fromIp.isNotEmpty) e.fromIp,
+                          ].join(' · ');
+                          return ListTile(
+                            title: Text(
+                              e.fileName,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            subtitle: Text(
+                              [
+                                size,
+                                if (from.isNotEmpty) from,
+                                e.receivedAt,
+                              ].join(' · '),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            onTap: () => Navigator.pop(c, e),
+                            trailing: IconButton(
+                              tooltip: '删除',
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              onPressed: () async {
+                                await _ReceivedLogIndex.delete(e);
+                                entries = await _ReceivedLogIndex.list();
+                                setLocal(() {});
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('关闭'),
                 ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
+              ],
+            );
+          },
+        );
+      },
     );
     if (selected == null) return;
     try {
-      await _openLogText(
-        '已接收 · ${selected.uri.pathSegments.last}',
-        await selected.readAsString(),
-      );
+      final text = await selected.file.readAsString();
+      await _openLogText('共享 · ${selected.fileName}', text);
     } catch (error) {
       _notify('打开失败，文件仍保留：$error');
     }
@@ -1046,13 +1170,13 @@ class _RelayHomePageState extends State<RelayHomePage>
                 child:
                     AppFeatures.workspaceTools &&
                         TranslationCollaboratorWindow.enabled
-                    ? TranslationPage(
-                        collaboration: _translation,
-                        accent: widget.accent,
+                    ? DartTranslationCollaborationPage(
+                        prepareReceiver: _prepareCollaborationReceiver,
+                        collaboration: _dartCollaboration,
                       )
                     : IndexedStack(
-                        // Windows / LOGS_ONLY 只有日志页；避免误开工具页时索引越界空白。
-                        index: !AppFeatures.workspaceTools
+                        // 显式 LOGS_ONLY 固定日志页；Windows 默认另保留索引 1 的协作页。
+                        index: AppFeatures.logsOnly
                             ? 0
                             : _showPackaging
                             ? 3
@@ -1077,12 +1201,16 @@ class _RelayHomePageState extends State<RelayHomePage>
                               ),
                             ],
                           ),
-                          if (AppFeatures.workspaceTools) ...[
-                            TranslationPage(
-                              collaboration: _translation,
-                              accent: widget.accent,
+                          if (AppFeatures.collaboration)
+                            DartTranslationCollaborationPage(
+                              prepareReceiver: _prepareCollaborationReceiver,
+                              collaboration: _dartCollaboration,
                             ),
-                            TranslationMaintenancePage(accent: widget.accent),
+                          if (AppFeatures.workspaceTools) ...[
+                            TranslationMaintenancePage(
+                              accent: widget.accent,
+                              collaboration: _dartCollaboration,
+                            ),
                             PackagingPage(accent: widget.accent),
                           ],
                         ],
@@ -1142,93 +1270,106 @@ class _RelayHomePageState extends State<RelayHomePage>
       child: Row(
         children: [
           SizedBox(width: isMac ? _macTrafficLightsWidth : 12),
-          if (!TranslationCollaboratorWindow.enabled)
-            _statusRow(_listening, _started, _server),
-          const SizedBox(width: 12),
-          if (!TranslationCollaboratorWindow.enabled)
-            _titleNavTab(
-              label: '日志工作台',
-              selected:
-                  !_showTranslation && !_showMaintenance && !_showPackaging,
-              onPressed: _openLogs,
-            ),
-          if (AppFeatures.workspaceTools &&
-              !TranslationCollaboratorWindow.enabled)
-            _titleNavTab(
-              label: '翻译维护',
-              selected: _showMaintenance,
-              onPressed: () => setState(() {
-                _showMaintenance = true;
-                _showPackaging = false;
-                _showTranslation = false;
-              }),
-            ),
-          if (AppFeatures.workspaceTools &&
-              !TranslationCollaboratorWindow.enabled)
-            _titleNavTab(
-              label: '打包上传',
-              selected: _showPackaging,
-              onPressed: () => setState(() {
-                _showPackaging = true;
-                _showMaintenance = false;
-                _showTranslation = false;
-              }),
-            ),
-          if (AppFeatures.workspaceTools && _translationNavVisible)
-            ListenableBuilder(
-              listenable: _translation,
-              builder: (context, child) => Badge(
-                isLabelVisible: _translation.unreadSubmissions > 0,
-                child: _titleNavTab(
-                  label: '翻译协作',
-                  selected: _showTranslation,
-                  onPressed: _openTranslation,
-                ),
+          Expanded(
+            flex: 8,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!TranslationCollaboratorWindow.enabled)
+                    _statusRow(_listening, _started, _server),
+                  const SizedBox(width: 12),
+                  if (!TranslationCollaboratorWindow.enabled)
+                    _titleNavTab(
+                      label: '日志工作台',
+                      selected:
+                          !_showTranslation &&
+                          !_showMaintenance &&
+                          !_showPackaging,
+                      onPressed: _openLogs,
+                    ),
+                  if (AppFeatures.workspaceTools &&
+                      !TranslationCollaboratorWindow.enabled)
+                    ListenableBuilder(
+                      listenable: _dartCollaboration,
+                      builder: (context, child) => Badge(
+                        isLabelVisible: _dartCollaboration.pendingCount > 0,
+                        child: _titleNavTab(
+                          label: '翻译维护',
+                          selected: _showMaintenance,
+                          onPressed: () => setState(() {
+                            _showMaintenance = true;
+                            _showPackaging = false;
+                            _showTranslation = false;
+                          }),
+                        ),
+                      ),
+                    ),
+                  if (AppFeatures.workspaceTools &&
+                      !TranslationCollaboratorWindow.enabled)
+                    _titleNavTab(
+                      label: '打包上传',
+                      selected: _showPackaging,
+                      onPressed: () => setState(() {
+                        _showPackaging = true;
+                        _showMaintenance = false;
+                        _showTranslation = false;
+                      }),
+                    ),
+                  if (AppFeatures.collaboration && _translationNavVisible)
+                    _titleNavTab(
+                      label: '翻译协作',
+                      selected: _showTranslation,
+                      onPressed: _openTranslation,
+                    ),
+                  if (AppFeatures.collaboration &&
+                      _translationNavVisible &&
+                      _showTranslation &&
+                      !TranslationCollaboratorWindow.enabled)
+                    Tooltip(
+                      message: '翻译协作与日志共用监听端口；点击配置。关闭监听后无法接收新邀请。',
+                      child: TextButton.icon(
+                        onPressed: _openLogs,
+                        icon: const Icon(Icons.settings_ethernet, size: 14),
+                        label: Text(
+                          _server?.isRunning == true
+                              ? '协作端口 ${_server!.port} · 配置'
+                              : '协作未监听 · 配置',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  if (TranslationCollaboratorWindow.enabled)
+                    TextButton.icon(
+                      onPressed: _server?.isRunning == true
+                          ? () => _copy('127.0.0.1:${_server!.port}')
+                          : null,
+                      icon: const Icon(Icons.copy, size: 14),
+                      label: Text(
+                        _server?.isRunning == true
+                            ? '协作者 · 127.0.0.1:${_server!.port}'
+                            : '协作者 · 启动中…',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    )
+                  else if (_showCollaboratorTest)
+                    _titleNavTab(
+                      label: '协作者测试',
+                      selected: false,
+                      onPressed: () async {
+                        try {
+                          await TranslationCollaboratorWindow.open();
+                          _notify('协作者窗口已打开；复制其顶部地址，在本窗口“邀请协作”中输入');
+                        } catch (e) {
+                          _notify('打开协作者窗口失败：$e');
+                        }
+                      },
+                    ),
+                ],
               ),
             ),
-          if (AppFeatures.workspaceTools &&
-              _translationNavVisible &&
-              _showTranslation &&
-              !TranslationCollaboratorWindow.enabled)
-            Tooltip(
-              message: '翻译协作与日志共用监听端口；点击配置。关闭监听后无法接收新邀请。',
-              child: TextButton.icon(
-                onPressed: _openLogs,
-                icon: const Icon(Icons.settings_ethernet, size: 14),
-                label: Text(
-                  _server?.isRunning == true
-                      ? '协作端口 ${_server!.port} · 配置'
-                      : '协作未监听 · 配置',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ),
-          if (TranslationCollaboratorWindow.enabled)
-            TextButton.icon(
-              onPressed: _server?.isRunning == true
-                  ? () => _copy('127.0.0.1:${_server!.port}')
-                  : null,
-              icon: const Icon(Icons.copy, size: 14),
-              label: Text(
-                _server?.isRunning == true
-                    ? '协作者 · 127.0.0.1:${_server!.port}'
-                    : '协作者 · 启动中…',
-                style: const TextStyle(fontSize: 12),
-              ),
-            )
-          else if (_showCollaboratorTest)
-            _titleNavTab(
-              label: '协作者测试',
-              selected: false,
-              onPressed: () async {
-                try {
-                  await TranslationCollaboratorWindow.open();
-                  _notify('协作者窗口已打开；复制其顶部地址，在本窗口“邀请协作”中输入');
-                } catch (e) {
-                  _notify('打开协作者窗口失败：$e');
-                }
-              },
-            ),
+          ),
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -1954,10 +2095,13 @@ class _RelayHomePageState extends State<RelayHomePage>
     final theme = Theme.of(context);
     final color = _statusColor(listening, started);
     final text = _statusText(listening, started);
+    final scheme = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
+        color: listening
+            ? color.withValues(alpha: 0.14)
+            : scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -1972,7 +2116,7 @@ class _RelayHomePageState extends State<RelayHomePage>
           Text(
             text,
             style: theme.textTheme.labelMedium?.copyWith(
-              color: color,
+              color: listening ? color : scheme.onSurface,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -2005,7 +2149,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   Color _statusColor(bool listening, bool started) {
     if (listening) return ShellTheme.listening;
     if (started) return ShellTheme.paused;
-    return Theme.of(context).colorScheme.outline;
+    return Theme.of(context).colorScheme.onSurfaceVariant;
   }
 
   String _statusText(bool listening, bool started) {
@@ -2395,6 +2539,10 @@ class _RelayHomePageState extends State<RelayHomePage>
                 handlerName: 'facSave',
                 callback: _saveExport,
               );
+              controller.addJavaScriptHandler(
+                handlerName: 'facShare',
+                callback: _shareFromViewer,
+              );
               // 页面点“清空”：连同中转的回放缓存一起清，否则下次监听会把旧日志放回来。
               controller.addJavaScriptHandler(
                 handlerName: 'facClear',
@@ -2667,5 +2815,149 @@ class _PanelResizeHandleState extends State<_PanelResizeHandle> {
         ),
       ),
     );
+  }
+}
+
+class _ReceivedLogEntry {
+  const _ReceivedLogEntry({
+    required this.id,
+    required this.storageName,
+    required this.fileName,
+    required this.fromName,
+    required this.deviceName,
+    required this.fromIp,
+    required this.bytes,
+    required this.receivedAt,
+  });
+
+  final String id;
+  final String storageName;
+  final String fileName;
+  final String fromName;
+  final String deviceName;
+  final String fromIp;
+  final int bytes;
+  final String receivedAt;
+
+  File get file =>
+      File('${_RelayHomePageState._receivedLogsDir.path}/$storageName');
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'storageName': storageName,
+    'fileName': fileName,
+    'fromName': fromName,
+    'deviceName': deviceName,
+    'fromIp': fromIp,
+    'bytes': bytes,
+    'receivedAt': receivedAt,
+  };
+
+  static _ReceivedLogEntry? fromJson(Map<String, Object?> raw) {
+    final storage = raw['storageName']?.toString() ?? '';
+    if (storage.isEmpty) return null;
+    return _ReceivedLogEntry(
+      id: raw['id']?.toString() ?? storage,
+      storageName: storage,
+      fileName: raw['fileName']?.toString() ?? storage,
+      fromName: raw['fromName']?.toString() ?? '',
+      deviceName: raw['deviceName']?.toString() ?? '',
+      fromIp: raw['fromIp']?.toString() ?? '',
+      bytes: int.tryParse('${raw['bytes']}') ?? 0,
+      receivedAt: raw['receivedAt']?.toString() ?? '',
+    );
+  }
+}
+
+class _ReceivedLogIndex {
+  static File get _indexFile =>
+      File('${_RelayHomePageState._receivedLogsDir.path}/index.json');
+
+  static Future<List<_ReceivedLogEntry>> list() async {
+    final dir = _RelayHomePageState._receivedLogsDir;
+    if (!await dir.exists()) return const [];
+    final indexed = <_ReceivedLogEntry>[];
+    try {
+      if (await _indexFile.exists()) {
+        final raw = jsonDecode(await _indexFile.readAsString());
+        if (raw is List) {
+          for (final item in raw) {
+            if (item is! Map) continue;
+            final entry = _ReceivedLogEntry.fromJson(
+              item.map((k, v) => MapEntry(k.toString(), v)),
+            );
+            if (entry != null && await entry.file.exists()) indexed.add(entry);
+          }
+        }
+      }
+    } catch (_) {}
+    final known = {for (final e in indexed) e.storageName};
+    await for (final entity in dir.list()) {
+      if (entity is! File || !entity.path.endsWith('.jsonl')) continue;
+      final name = entity.uri.pathSegments.last;
+      if (known.contains(name)) continue;
+      final stat = await entity.stat();
+      indexed.add(
+        _ReceivedLogEntry(
+          id: name,
+          storageName: name,
+          fileName: name,
+          fromName: '',
+          deviceName: '',
+          fromIp: '',
+          bytes: stat.size,
+          receivedAt: stat.modified.toLocal().toIso8601String(),
+        ),
+      );
+    }
+    indexed.sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    return indexed;
+  }
+
+  static Future<_ReceivedLogEntry> save({
+    required List<int> bytes,
+    required String fileName,
+    required String fromName,
+    required String deviceName,
+    required String fromIp,
+  }) async {
+    final dir = _RelayHomePageState._receivedLogsDir;
+    await dir.create(recursive: true);
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final storageName = '$id.jsonl';
+    final file = File('${dir.path}/$storageName');
+    await file.writeAsBytes(bytes, flush: true);
+    final entry = _ReceivedLogEntry(
+      id: id,
+      storageName: storageName,
+      fileName: fileName.trim().isEmpty ? storageName : fileName.trim(),
+      fromName: fromName,
+      deviceName: deviceName,
+      fromIp: fromIp,
+      bytes: bytes.length,
+      receivedAt: DateTime.now().toIso8601String(),
+    );
+    final existing = [
+      for (final e in await list())
+        if (e.storageName != storageName && e.id != id) e,
+    ];
+    final next = [entry, ...existing];
+    await _indexFile.writeAsString(
+      jsonEncode([for (final e in next) e.toJson()]),
+      flush: true,
+    );
+    return entry;
+  }
+
+  static Future<void> delete(_ReceivedLogEntry entry) async {
+    try {
+      if (await entry.file.exists()) await entry.file.delete();
+    } catch (_) {}
+    final next = [
+      for (final e in await list())
+        if (e.id != entry.id && e.storageName != entry.storageName) e.toJson(),
+    ];
+    await _RelayHomePageState._receivedLogsDir.create(recursive: true);
+    await _indexFile.writeAsString(jsonEncode(next), flush: true);
   }
 }

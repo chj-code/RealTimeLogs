@@ -66,7 +66,8 @@ class TranslationPython {
       }
     }
     throw StateError(
-      '未找到可运行的 Python 3.12+。请填写完整路径后检测保存'
+      '未找到可运行的 Python 3.12+。'
+      '${automatic ? '' : '当前配置的解释器不可用；桌面端将尝试改回自动探测。若仍失败，请安装 Python 3.12+。'}'
       '${Platform.isMacOS
           ? '（如 /opt/homebrew/bin/python3）。若仍失败，请确认解释器存在，或在系统设置中授予「完全磁盘访问权限」。'
           : Platform.isWindows

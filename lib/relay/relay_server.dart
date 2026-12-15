@@ -17,6 +17,10 @@ class ConnectedDevice {
     required this.ip,
     required this.session,
     required this.connectedAt,
+    this.loginAccount,
+    this.preferencesSupported = false,
+    this.appBuild = '',
+    this.buildId = '',
     this.env = '',
     this.debugControlSupported = false,
     this.debugState = const {},
@@ -31,6 +35,10 @@ class ConnectedDevice {
   final String platform;
   final String model;
   final String appVersion;
+  final String? loginAccount;
+  final bool preferencesSupported;
+  final String appBuild;
+  final String buildId;
   final String ip;
   final String session;
   final DateTime connectedAt;
@@ -82,6 +90,10 @@ class ConnectedDevice {
     String? platform,
     String? model,
     String? appVersion,
+    String? loginAccount,
+    bool? preferencesSupported,
+    String? appBuild,
+    String? buildId,
     String? ip,
     String? session,
     DateTime? connectedAt,
@@ -99,6 +111,10 @@ class ConnectedDevice {
       platform: platform ?? this.platform,
       model: model ?? this.model,
       appVersion: appVersion ?? this.appVersion,
+      loginAccount: loginAccount ?? this.loginAccount,
+      preferencesSupported: preferencesSupported ?? this.preferencesSupported,
+      appBuild: appBuild ?? this.appBuild,
+      buildId: buildId ?? this.buildId,
       ip: ip ?? this.ip,
       session: session ?? this.session,
       connectedAt: connectedAt ?? this.connectedAt,
@@ -247,6 +263,10 @@ class _PhoneSession {
   String platform = '';
   String model = '';
   String appVersion = '';
+  String? loginAccount;
+  bool preferencesSupported = false;
+  String appBuild = '';
+  String buildId = '';
   String session = '';
   String env = '';
   bool debugControlSupported = false;
@@ -260,6 +280,10 @@ class _PhoneSession {
         platform: platform,
         model: model,
         appVersion: appVersion,
+        loginAccount: loginAccount,
+        preferencesSupported: preferencesSupported,
+        appBuild: appBuild,
+        buildId: buildId,
         ip: ip,
         session: session,
         connectedAt: connectedAt,
@@ -391,11 +415,14 @@ class RelayServer {
     for (final m in _inboundMirrors.values) m.toSnapshot(),
   ];
 
+  /// 本机 AI API：读取工作台当前来源（viewer）或筛选结果（view）。
+  Future<String?> Function(String mode)? onApiViewerLogs;
+
   /// 收到他人共享本地日志请求时的确认回调（返回 true 接受，false 拒绝）。
   Future<bool> Function(IncomingShareOffer offer)? onShareOffer;
 
   /// 独立翻译协作端点，由翻译模块处理邀请和权限。
-  Future<void> Function(HttpRequest request)? onTranslationRequest;
+  Future<void> Function(HttpRequest request)? onDartTranslationRequest;
 
   /// 本地日志共享传输完成回调。
   FutureOr<void> Function(IncomingShareOffer offer, Uint8List bytes)?
@@ -604,6 +631,31 @@ class RelayServer {
     );
   }
 
+  Future<Map<String, Object?>> listDevicePreferences(String connectionId) {
+    if (_findPhone(connectionId)?.preferencesSupported != true) {
+      return Future.error(StateError('设备未连接或当前 App 不支持 App键值，请更新 App 后重连'));
+    }
+    return _sendRequest<Map<String, Object?>>(
+      connectionId,
+      (req) => {'v': 1, 'type': 'list_preferences', 'req': req},
+      timeout: const Duration(seconds: 15),
+    );
+  }
+
+  Future<bool> deleteDevicePreference(String connectionId, String key) {
+    if (_findPhone(connectionId)?.preferencesSupported != true) {
+      return Future.error(StateError('设备未连接或当前 App 不支持 App键值'));
+    }
+    return _sendRequest<bool>(
+      connectionId,
+      (req) => {
+        'v': 1, 'type': 'delete_preference', 'req': req,
+        'key': key, 'confirmed': true,
+      },
+      timeout: const Duration(seconds: 15),
+    );
+  }
+
   /// 从指定设备下载某个本地日志文件。
   Future<Uint8List> downloadDeviceFile(
     String connectionId,
@@ -718,10 +770,9 @@ class RelayServer {
       switch (request.uri.path) {
         case '/ingest':
           await _acceptPhone(request);
-        case '/translations':
-          final handler = onTranslationRequest;
+        case '/dart-translations':
+          final handler = onDartTranslationRequest;
           if (handler == null) {
-            // 未挂载即不提供此接口；不是暂时不可用，返回 404。
             await _reply(
               request,
               HttpStatus.notFound,
@@ -778,6 +829,29 @@ class RelayServer {
 
   bool _isLocal(HttpRequest request) =>
       request.connectionInfo?.remoteAddress.isLoopback ?? false;
+
+  bool _isLoopbackHost(String? host) {
+    if (host == null || host.isEmpty) return false;
+    final name = host.split('%').first.toLowerCase();
+    return name == 'localhost' ||
+        name == '127.0.0.1' ||
+        name == '::1' ||
+        name == '[::1]';
+  }
+
+  /// Reject cross-origin browser access to the local analyzer/API surface.
+  bool _isTrustedLocalRequest(HttpRequest request) {
+    if (!_isLocal(request)) return false;
+    final hostHeader = request.headers.value(HttpHeaders.hostHeader);
+    if (hostHeader != null && hostHeader.isNotEmpty) {
+      final host = Uri.tryParse('http://$hostHeader')?.host ?? hostHeader;
+      if (!_isLoopbackHost(host)) return false;
+    }
+    final origin = request.headers.value('origin');
+    if (origin == null || origin.isEmpty || origin == 'null') return true;
+    final originUri = Uri.tryParse(origin);
+    return originUri != null && _isLoopbackHost(originUri.host);
+  }
 
   Future<void> _servePage(HttpRequest request) async {
     if (!_isLocal(request)) {
@@ -865,6 +939,7 @@ class RelayServer {
                 accepted =
                     await (onShareOffer?.call(offer) ?? Future.value(false));
               } catch (_) {
+                // 弹窗/回调异常时拒绝本次 offer；具体错误由 UI 侧自行提示。
                 accepted = false;
               }
               if (!_peers.contains(ws)) return;
@@ -1226,6 +1301,10 @@ class RelayServer {
           session.platform = dev['platform']?.toString() ?? '';
           session.model = dev['model']?.toString() ?? '';
           session.appVersion = dev['appVersion']?.toString() ?? '';
+          session.loginAccount = dev['loginAccount']?.toString().trim();
+          session.preferencesSupported = dev['preferencesSupported'] == true;
+          session.appBuild = dev['appBuild']?.toString().trim() ?? '';
+          session.buildId = dev['buildId']?.toString().trim() ?? '';
           session.env = dev['env']?.toString() ?? '';
           session.debugControlSupported = dev['debugControlSupported'] == true;
         }
@@ -1253,6 +1332,24 @@ class RelayServer {
       case 'disconnect':
         _dropPhone(session.socket);
         unawaited(session.socket.close().catchError((_) {}));
+      case 'preferences':
+      case 'preference_deleted':
+        final pending = _pendingRequests[req];
+        if (pending == null || pending.connectionId != session.connectionId) return;
+        _pendingRequests.remove(req);
+        pending.timer.cancel();
+        if (type == 'preference_deleted') {
+          pending.completeSafely(msg['success']);
+        } else {
+          final values = msg['values'];
+          if (values is! Map) {
+            pending.completer.completeError(const FormatException('存储数据格式错误'));
+          } else {
+            pending.completeSafely(values.map<String, Object?>(
+              (key, value) => MapEntry(key.toString(), value),
+            ));
+          }
+        }
       case 'files':
         final pending = _pendingRequests.remove(req);
         if (pending == null) return;
@@ -1334,8 +1431,8 @@ class RelayServer {
   }
 
   Future<void> _acceptViewer(HttpRequest request) async {
-    if (!_isLocal(request)) {
-      return _reply(request, HttpStatus.forbidden, '只允许本机连接');
+    if (!_isTrustedLocalRequest(request)) {
+      return _reply(request, HttpStatus.forbidden, '只允许本机可信来源连接');
     }
     if (!WebSocketTransformer.isUpgradeRequest(request)) {
       return _reply(request, HttpStatus.badRequest, '需要 WebSocket 连接');
@@ -1449,7 +1546,6 @@ class RelayServer {
           ? ContentType.parse(contentType)
           : ContentType.json
       ..headers.set('Cache-Control', 'no-store')
-      ..headers.set('Access-Control-Allow-Origin', '*')
       ..write(text);
     await request.response.close();
   }
@@ -1461,6 +1557,8 @@ class RelayServer {
         ? 'http://127.0.0.1:<viewerPort>'
         : 'http://127.0.0.1:$port';
     const logsQuery = {
+      'source':
+          '可选。live（默认，实时回放缓存）| viewer/current（工作台当前来源，含导入/镜像）| view（当前筛选结果）',
       'q': '可选。关键字，空格分隔表示同时包含；匹配 message/data/module/source/type/prefix',
       'level': '可选。日志级别：error | warning | info',
       'type':
@@ -1555,7 +1653,8 @@ class RelayServer {
           'method': 'GET',
           'path': '/api/logs',
           'summary': '查询日志，返回 JSON（同一 session:id 保留最后一次）',
-          'example': '$base/api/logs?level=error&limit=50',
+          'example':
+              '$base/api/logs?source=viewer&limit=50 或 $base/api/logs?level=error&limit=50',
           'query': logsQuery,
           'responseFields': {
             'total': '筛选后的总条数（未受 limit 截断前）',
@@ -1601,8 +1700,8 @@ class RelayServer {
   }
 
   Future<void> _serveApiHelp(HttpRequest request) async {
-    if (!_isLocal(request)) {
-      return _reply(request, HttpStatus.forbidden, 'API 只允许本机访问');
+    if (!_isTrustedLocalRequest(request)) {
+      return _reply(request, HttpStatus.forbidden, 'API 只允许本机可信来源访问');
     }
     if (request.method != 'GET') {
       return _reply(request, HttpStatus.methodNotAllowed, '只支持 GET');
@@ -1611,8 +1710,8 @@ class RelayServer {
   }
 
   Future<void> _serveApiStatus(HttpRequest request) async {
-    if (!_isLocal(request)) {
-      return _reply(request, HttpStatus.forbidden, 'API 只允许本机访问');
+    if (!_isTrustedLocalRequest(request)) {
+      return _reply(request, HttpStatus.forbidden, 'API 只允许本机可信来源访问');
     }
     if (request.method != 'GET') {
       return _reply(request, HttpStatus.methodNotAllowed, '只支持 GET');
@@ -1647,8 +1746,8 @@ class RelayServer {
     HttpRequest request, {
     required bool asJsonl,
   }) async {
-    if (!_isLocal(request)) {
-      return _reply(request, HttpStatus.forbidden, 'API 只允许本机访问');
+    if (!_isTrustedLocalRequest(request)) {
+      return _reply(request, HttpStatus.forbidden, 'API 只允许本机可信来源访问');
     }
     if (request.method != 'GET') {
       return _reply(request, HttpStatus.methodNotAllowed, '只支持 GET');
@@ -1656,6 +1755,54 @@ class RelayServer {
     final q = request.uri.queryParameters;
     final limit = _clampInt(q['limit'], fallback: 200, min: 1, max: 5000);
     final offset = _clampInt(q['offset'], fallback: 0, min: 0, max: 1000000);
+    final source = (q['source'] ?? 'live').trim().toLowerCase();
+    // source=viewer|view：读工作台当前来源 / 当前筛选（含导入与镜像）。
+    if (source == 'viewer' || source == 'view' || source == 'current') {
+      final mode = source == 'view' ? 'view' : 'viewer';
+      final raw = await (onApiViewerLogs?.call(mode) ?? Future<String?>.value());
+      if (raw == null) {
+        return _reply(
+          request,
+          HttpStatus.serviceUnavailable,
+          '工作台日志尚未就绪',
+        );
+      }
+      final entries = <Map<String, dynamic>>[];
+      for (final line in raw.split('\n')) {
+        if (line.trim().isEmpty) continue;
+        try {
+          final decoded = jsonDecode(line);
+          if (decoded is Map) {
+            entries.add({
+              for (final e in decoded.entries) e.key.toString(): e.value,
+            });
+          }
+        } catch (_) {}
+      }
+      final page = entries.skip(offset).take(limit).toList(growable: false);
+      if (asJsonl) {
+        final buf = StringBuffer();
+        for (final row in page) {
+          buf.writeln(jsonEncode(row));
+        }
+        await _replyJson(
+          request,
+          HttpStatus.ok,
+          buf.toString(),
+          contentType: 'application/x-ndjson; charset=utf-8',
+        );
+        return;
+      }
+      await _replyJson(request, HttpStatus.ok, {
+        'total': entries.length,
+        'offset': offset,
+        'limit': limit,
+        'count': page.length,
+        'source': mode,
+        'entries': page,
+      });
+      return;
+    }
     final filtered = _queryApiEntries(
       keyword: q['q'],
       level: q['level'],

@@ -14,7 +14,7 @@ class TranslationWebView extends StatefulWidget {
     super.key,
     required this.state,
     required this.onAction,
-    this.assetPath = 'assets/translation/index.html',
+    required this.assetPath,
   });
   final String assetPath;
   final Map<String, dynamic> state;
@@ -101,7 +101,8 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     if (accent is! String || accent.isEmpty) return;
     try {
       await web!.evaluateJavascript(
-        source: "window.__facSetAccent&&window.__facSetAccent(${jsonEncode(accent)})",
+        source:
+            "window.__facSetAccent&&window.__facSetAccent(${jsonEncode(accent)})",
       );
     } catch (_) {}
   }

@@ -9,6 +9,7 @@ import 'package:flutter_app_console/app_features.dart';
 import 'package:flutter_app_console/home/relay_home_page.dart';
 import 'package:flutter_app_console/translation/translation_collaborator_window.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_app_console/translation_maintenance/dart_translation_collaboration.dart';
 
 class _LocalHttpOverrides extends HttpOverrides {}
 
@@ -59,14 +60,16 @@ void main() {
         _LocalHttpOverrides(),
       );
       addTearDown(() => client.close(force: true));
-      final uri = Uri.parse('http://127.0.0.1:${server.port}/translations');
+      final uri = Uri.parse(
+        'http://127.0.0.1:${server.port}/dart-translations',
+      );
       final missing = await (await client.getUrl(uri)).close();
       expect(missing.statusCode, HttpStatus.notFound);
       expect(
         await utf8.decoder.bind(missing).join(),
         'translation unavailable',
       );
-      server.onTranslationRequest = (request) async {
+      server.onDartTranslationRequest = (request) async {
         request.response.write('collaboration handler');
         await request.response.close();
       };
@@ -81,9 +84,12 @@ void main() {
   test('platform and build flag determine tools access', () {
     expect(
       AppFeatures.workspaceTools,
-      !Platform.isWindows && !AppFeatures.logsOnlyBuild,
+      !Platform.isWindows &&
+          !AppFeatures.logsOnlyBuild &&
+          !AppFeatures.workspaceDisabled,
     );
-    expect(AppFeatures.logsOnly, !AppFeatures.workspaceTools);
+    expect(AppFeatures.logsOnly, AppFeatures.logsOnlyBuild);
+    expect(AppFeatures.collaboration, !AppFeatures.logsOnlyBuild);
     // Windows 即使传入协作参数也不能进入协作模式。
     TranslationCollaboratorWindow.configure(['--collaborator=123']);
     expect(TranslationCollaboratorWindow.enabled, AppFeatures.workspaceTools);
@@ -92,7 +98,7 @@ void main() {
   testWidgets('log-only shell has no tools pages or navigation', (
     tester,
   ) async {
-    // Windows 运行时始终日志专用；其它平台仅在 LOGS_ONLY 构建下覆盖此用例。
+    // 显式 LOGS_ONLY 仍支持纯日志发行；Windows 默认另开放协作。
     if (!AppFeatures.logsOnly) return;
     InAppWebViewPlatform.instance = _TestWebPlatform();
     await tester.pumpWidget(
@@ -113,7 +119,7 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (w) => [
-          'TranslationPage',
+          'DartTranslationCollaborationPage',
           'TranslationMaintenancePage',
           'PackagingPage',
         ].contains(w.runtimeType.toString()),
@@ -123,4 +129,65 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
+  testWidgets(
+    'restricted workspace exposes collaboration but no project tools',
+    (tester) async {
+      if (AppFeatures.workspaceTools || !AppFeatures.collaboration) return;
+      final dir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('fac-shell'),
+      ))!;
+      late DartTranslationCollaboration session;
+      await tester.runAsync(() async {
+        session = DartTranslationCollaboration(
+          File('${dir.path}/session.json'),
+        );
+        await session.restore();
+      });
+      InAppWebViewPlatform.instance = _TestWebPlatform();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RelayHomePage(
+            light: true,
+            accent: const Color(0xFF2F7CF6),
+            onThemeChanged: (_) {},
+            onAccentChanged: (_) {},
+            collaboration: session,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      expect(find.text('翻译维护'), findsNothing);
+      expect(find.text('打包上传'), findsNothing);
+      expect(find.text('翻译协作'), findsOneWidget);
+      final invitation = session.onInvite!({
+        'name': 'Tester',
+        'address': '127.0.0.1',
+        'projectName': 'Demo',
+        'branch': 'main',
+        'editable': true,
+      });
+      await tester.pump();
+      expect(find.text('翻译协作邀请'), findsOneWidget);
+      await tester.tap(find.text('接受'));
+      await tester.pump();
+      expect(await invitation, isTrue);
+      expect(find.text('● 翻译协作'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == 'DartTranslationCollaborationPage',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await dir.delete(recursive: true);
+      });
+    },
+  );
 }

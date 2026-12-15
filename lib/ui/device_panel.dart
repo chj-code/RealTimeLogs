@@ -9,6 +9,7 @@ import '../app_support_paths.dart';
 import '../relay/peer_client.dart';
 import '../relay/relay_server.dart';
 import 'shell_theme.dart';
+import 'device_preferences_dialog.dart';
 
 /// 弹出输入对方 FlutterAppConsole 地址的弹窗（支持仅填 IP，默认端口 8787）。
 Future<PeerTarget?> showPeerTargetDialog(
@@ -376,6 +377,21 @@ class _DeviceCardState extends State<_DeviceCard> {
     );
   }
 
+  Future<void> _openPreferences() async {
+    if (!widget.device.preferencesSupported) {
+      widget.onNotify('当前 App 不支持 App键值，请更新 App 后重连');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => DevicePreferencesDialog(
+        server: widget.server,
+        device: widget.device,
+        onNotify: widget.onNotify,
+      ),
+    );
+  }
+
   Future<void> _capture() async {
     if (_capturing) return;
     setState(() => _capturing = true);
@@ -585,9 +601,7 @@ class _DeviceCardState extends State<_DeviceCard> {
           ),
           const SizedBox(height: 2),
           Text(
-            'IP：${d.ip}'
-            '${d.appVersion.isNotEmpty ? '  ·  v${d.appVersion}' : ''}'
-            '${d.env.isNotEmpty ? '  ·  ${d.env}' : ''}',
+            'IP：${d.ip}',
             style: TextStyle(
               fontSize: 11.5,
               color: scheme.onSurface.withValues(alpha: 0.65),
@@ -595,17 +609,54 @@ class _DeviceCardState extends State<_DeviceCard> {
           ),
           const SizedBox(height: 2),
           Text(
-            online
-                ? '连接时间：${_formatConnectedAt(d.connectedAt)}'
-                : '断联时间：${_formatConnectedAt(d.disconnectedAt ?? d.connectedAt)}',
+            [
+              d.appVersion.isEmpty ? '版本未提供' : 'v${d.appVersion}',
+              if (d.appBuild.isNotEmpty) d.appBuild,
+              if (d.env.isNotEmpty) d.env,
+            ].join(' · '),
+            style: TextStyle(
+              fontSize: 11.5,
+              color: scheme.onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+          const SizedBox(height: 2),
+          SelectableText(
+            '构建标识：${d.buildId.isEmpty ? '未提供' : d.buildId}',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: scheme.onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '连接时间：${_formatConnectedAt(d.connectedAt)}',
             style: TextStyle(
               fontSize: 11.5,
               color: scheme.onSurface.withValues(alpha: 0.65),
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          const SizedBox(height: 2),
+          SelectableText(
+            '登录账号：${d.loginAccount == null ? '未提供' : d.loginAccount!.isEmpty ? '未登录' : d.loginAccount}',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: scheme.onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+          if (!online) ...[
+            const SizedBox(height: 2),
+            Text(
+              '断联时间：${_formatConnectedAt(d.disconnectedAt ?? d.connectedAt)}',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: scheme.onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+          ],
           if (online) ...[
             const SizedBox(height: 10),
+            // 一行最多两个操作按钮；UI 调试控制单独占最后一行。
             Row(
               children: [
                 Expanded(
@@ -613,10 +664,32 @@ class _DeviceCardState extends State<_DeviceCard> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
+                  child: _actionButton(label: 'App键值', onPressed: _openPreferences),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
                   child: _actionButton(
                     label: '截屏',
                     loading: _capturing,
                     onPressed: _capturing ? null : _capture,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Tooltip(
+                    message: d.debugControlSupported
+                        ? '打开 App 内快捷调试页'
+                        : '仅 Debug 构建的设备支持快捷页跳转',
+                    child: _actionButton(
+                      label: 'App 快捷页',
+                      onPressed: d.debugControlSupported
+                          ? _openShortcutPanel
+                          : null,
+                    ),
                   ),
                 ),
               ],
@@ -642,36 +715,14 @@ class _DeviceCardState extends State<_DeviceCard> {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Tooltip(
-                    message: d.debugControlSupported
-                        ? '打开远程 UI 调试控制面板'
-                        : '仅 Debug 构建的设备支持远程 UI 调试',
-                    child: _actionButton(
-                      label: 'UI 调试控制',
-                      onPressed: d.debugControlSupported
-                          ? _openDebugPanel
-                          : null,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Tooltip(
-                    message: d.debugControlSupported
-                        ? '打开 App 内快捷调试页'
-                        : '仅 Debug 构建的设备支持快捷页跳转',
-                    child: _actionButton(
-                      label: 'App 快捷页',
-                      onPressed: d.debugControlSupported
-                          ? _openShortcutPanel
-                          : null,
-                    ),
-                  ),
-                ),
-              ],
+            Tooltip(
+              message: d.debugControlSupported
+                  ? '打开远程 UI 调试控制面板'
+                  : '仅 Debug 构建的设备支持远程 UI 调试',
+              child: _actionButton(
+                label: 'UI 调试控制',
+                onPressed: d.debugControlSupported ? _openDebugPanel : null,
+              ),
             ),
           ],
         ],
@@ -808,29 +859,27 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
     } catch (error) {
       if (mounted) widget.onNotify('打开失败：$error');
     } finally {
-      if (mounted) {
-        setState(() {
-          _busyFile = null;
-          _busyAction = null;
-        });
-      }
+      _busyFile = null;
+      _busyAction = null;
+      if (mounted) setState(() {});
     }
   }
 
   Future<void> _shareToPeer(RemoteLogFile file) async {
     if (_busyFile != null) return;
-    final target = await showPeerTargetDialog(
-      context,
-      title: '共享本地日志',
-      actionLabel: '开始共享',
-      subtitle: '文件：${file.name}（${_formatBytes(file.bytes)}），对方确认后开始接收。',
-    );
-    if (target == null || !mounted) return;
+    // 先占住 busy，避免目标地址弹窗期间重复点「共享」叠多个传输。
     setState(() {
       _busyFile = file.name;
       _busyAction = 'share';
     });
     try {
+      final target = await showPeerTargetDialog(
+        context,
+        title: '共享本地日志',
+        actionLabel: '开始共享',
+        subtitle: '文件：${file.name}（${_formatBytes(file.bytes)}），对方确认后开始接收。',
+      );
+      if (target == null || !mounted) return;
       final bytes = await widget.server.downloadDeviceFile(
         widget.device.connectionId,
         file.name,
@@ -849,12 +898,9 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
     } catch (error) {
       if (mounted) widget.onNotify('共享失败：$error');
     } finally {
-      if (mounted) {
-        setState(() {
-          _busyFile = null;
-          _busyAction = null;
-        });
-      }
+      _busyFile = null;
+      _busyAction = null;
+      if (mounted) setState(() {});
     }
   }
 
@@ -907,12 +953,9 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
     } catch (error) {
       if (mounted) widget.onNotify('下载失败：$error');
     } finally {
-      if (mounted) {
-        setState(() {
-          _busyFile = null;
-          _busyAction = null;
-        });
-      }
+      _busyFile = null;
+      _busyAction = null;
+      if (mounted) setState(() {});
     }
   }
 
@@ -935,8 +978,8 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         ],
       ),
       content: SizedBox(
-        width: 600,
-        height: 380,
+        width: 720,
+        height: 420,
         child: Column(
           children: [
             if (_successBanner != null)
@@ -1006,54 +1049,74 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         final opening = _busyFile == f.name && _busyAction == 'open';
         final downloading = _busyFile == f.name && _busyAction == 'download';
         final sharing = _busyFile == f.name && _busyAction == 'share';
-        return ListTile(
-          dense: true,
-          title: Text(
-            '${f.name}${f.isCurrent ? '（本次运行）' : ''}',
-            style: const TextStyle(fontSize: 13),
-          ),
-          subtitle: Text(
-            '${_formatBytes(f.bytes)}'
-            '${f.modified != null ? ' · ${_formatTime(f.modified!)}' : ''}',
-            style: const TextStyle(fontSize: 11.5),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+        final start = _logFileStartFromName(f.name);
+        final end = f.modified;
+        final timeLine = _formatLogFileTimeRange(start, end);
+        final muted = Theme.of(context).colorScheme.onSurface.withValues(
+          alpha: 0.55,
+        );
+        final btnStyle = FilledButton.styleFrom(
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(fontSize: 13, height: 1.3),
+                        children: [
+                          TextSpan(
+                            text:
+                                '${f.name}${f.isCurrent ? '（本次运行）' : ''}',
+                          ),
+                          TextSpan(
+                            text: '  ${_formatBytes(f.bytes)}',
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (timeLine != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        timeLine,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontFamily: 'Menlo',
+                          height: 1.35,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
               if (widget.onOpenLog != null) ...[
                 FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 30),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                  ),
+                  style: btnStyle,
                   onPressed: _busyFile != null ? null : () => _openInViewer(f),
                   child: Text(opening ? '打开中…' : '直接打开'),
                 ),
                 const SizedBox(width: 6),
               ],
               FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                ),
+                style: btnStyle,
                 onPressed: _busyFile != null ? null : () => _shareToPeer(f),
                 child: Text(sharing ? '共享中…' : '共享'),
               ),
               const SizedBox(width: 6),
               FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                ),
+                style: btnStyle,
                 onPressed: _busyFile != null ? null : () => _download(f),
                 child: Text(downloading ? '下载中…' : '下载'),
               ),
@@ -1679,7 +1742,7 @@ class _DeviceShortcutDialogState extends State<_DeviceShortcutDialog> {
   static const _pages = <({String label, String key, String hint})>[
     (label: '调试配置', key: 'config', hint: '打开调试配置页'),
     (label: '日志助手', key: 'log', hint: '打开日志助手页'),
-    (label: '本地存储', key: 'preferences', hint: '打开本地存储页'),
+    (label: 'App键值', key: 'preferences', hint: '打开 App 键值页'),
     (label: 'BaseWidget', key: 'base_widget', hint: '打开 BaseWidget 示例页'),
   ];
 
@@ -2116,6 +2179,31 @@ String _formatTime(DateTime t) {
   String two(int v) => v.toString().padLeft(2, '0');
   return '${t.year}-${two(t.month)}-${two(t.day)} '
       '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+}
+
+/// 从 `yyyyMMddHHmm[_n].jsonl` 解析启动时间（开始时间）；格式不符返回 null。
+DateTime? _logFileStartFromName(String name) {
+  final match = RegExp(
+    r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(?:_\d+)?\.jsonl$',
+  ).firstMatch(name);
+  if (match == null) return null;
+  return DateTime(
+    int.parse(match[1]!),
+    int.parse(match[2]!),
+    int.parse(match[3]!),
+    int.parse(match[4]!),
+    int.parse(match[5]!),
+  );
+}
+
+/// 完整展示开始 / 结束时间；标题文件名不占用时间文案。
+String? _formatLogFileTimeRange(DateTime? start, DateTime? end) {
+  if (start == null && end == null) return null;
+  if (start != null && end != null) {
+    return '开始 ${_formatTime(start)} — 结束 ${_formatTime(end.toLocal())}';
+  }
+  if (start != null) return '开始 ${_formatTime(start)}';
+  return '结束 ${_formatTime(end!.toLocal())}';
 }
 
 String _formatConnectedAt(DateTime t) {

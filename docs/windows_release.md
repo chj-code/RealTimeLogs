@@ -1,6 +1,6 @@
-# Windows 日志专用版
+# Windows 日志与翻译协作版
 
-macOS 不设置 LOGS_ONLY，保留现有全部模块。Windows 无论手动运行还是发布都禁止翻译和打包页面；正式发布脚本额外使用编译期 LOGS_ONLY=true，使不可达功能可被 Release 编译器裁剪，并排除非日志资源。源代码仍共仓维护。
+macOS 保留全部模块。Windows 默认提供日志工作台和独立的翻译协作面板，不开放本地翻译维护和打包上传。发布脚本使用 WORKSPACE_TOOLS_DISABLED=true，仅保留协作共用的 maintenance.html，不打入 Python 写回工具或打包资源。协作端无需 Flutter/Python。显式 LOGS_ONLY=true 仍可构建纯日志版本。源代码共仓维护。
 
 ## 发布
 

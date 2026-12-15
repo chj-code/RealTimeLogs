@@ -13,6 +13,24 @@ checks=r'''
  window.flutter_inappwebview={callHandler:async(_,r)=>{calls.push(r);if(r.action==='changes')return {changes:{files:['lib/a.dart'],diff:'+ real business change',next_file_offset:1}};return {}}};
  let state={revision:0,ready:false,busy:true,mac:true,root:null,status:{},draft:{},job:{},log:''};
  window.translationHost(state);check(document.querySelector('#build').disabled,'initialization locks build');check(!calls.length,'opening page never builds');
+ const themeStyle=document.createElement('style');themeStyle.textContent='*{transition:none!important}';document.head.append(themeStyle);
+ for(const mode of ['light','dark']){
+   window.__facSetTheme(mode);
+   for(const accent of ['#14b8a6','#ec4899']){
+     window.__facSetAccent(accent);
+     check(getComputedStyle(document.body).getPropertyValue('--accent').trim()===accent,'packaging global accent '+mode);
+     const probe=document.createElement('span');probe.style.color=accent;document.body.append(probe);
+     const input=document.createElement('input');input.type='checkbox';document.body.append(input);
+     check(getComputedStyle(input).accentColor===getComputedStyle(probe).color,'packaging checkbox accent '+mode);
+     document.body.dataset.channel='env';
+     check(getComputedStyle(document.body).getPropertyValue('--channel').trim()===accent,'internal channel follows accent '+mode);
+     document.body.dataset.channel='release';
+     check(getComputedStyle(document.body).getPropertyValue('--channel').trim()!==accent,'release keeps semantic color '+mode);
+     probe.remove();input.remove();
+   }
+ }
+ document.body.dataset.channel='env';window.__facSetTheme('light');window.__facSetAccent('#2f7cf6');themeStyle.remove();
+
  state={...state,revision:1,ready:true,busy:false,root:'/project with spaces',status:{branch:'dev',recent_jobs:['abc']},draft:{channel:'env',environment:'prod',notes:'1. 修复连接',artifact:'all'}};
  window.translationHost(state);
  check(document.querySelector('#notes').value==='1. 修复连接','draft restored after async initialization');
@@ -78,7 +96,26 @@ checks=r'''
  const beforeUploads=calls.filter(c=>c.action==='upload').length;
  for(const index of [0,1]){[...document.querySelectorAll('#resultArtifacts button')].filter(b=>b.textContent==='上传此包')[index].click();check(document.querySelector('#uploadNotesPreview').textContent.includes(sharedNotes),'confirmation shows common notes');document.querySelector('#approveUpload').click();await settle()}
  const sharedUploads=calls.filter(c=>c.action==='upload').slice(beforeUploads);check(sharedUploads.length===2&&sharedUploads.every(c=>c.notes===sharedNotes),'iOS and Android manual uploads reuse notes');check(sharedUploads[0].index===0&&sharedUploads[1].index===1,'separate platform uploads');
- document.querySelector('#artifact').value='all';document.querySelector('#upload').checked=true;document.querySelector('#preview').click();await settle();const sharedBuild=calls.filter(c=>c.action==='build').at(-1).arguments;check(sharedBuild.artifact==='all'&&sharedBuild.upload&&sharedBuild.notes===sharedNotes,'dual platform auto-upload uses same notes');
+ document.querySelector('#artifact').value='all';document.querySelector('#upload').checked=true;document.querySelector('#preview').click();await settle();const sharedBuild=calls.filter(c=>c.action==='build').at(-1).arguments;check(sharedBuild.artifact==='all'&&sharedBuild.upload&&sharedBuild.notes===sharedNotes,'dual platform auto-upload preview still shows upload');
+ document.querySelector('#notes').value=sharedNotes;document.querySelector('#upload').checked=true;document.querySelector('#build').click();await settle();
+ const realAutoBuild=calls.filter(c=>c.action==='build').at(-1).arguments;check(realAutoBuild.upload===false,'real build defers upload to desktop confirm');check(pendingAutoUpload===true,'auto-upload armed after build click');
+ state={...state,revision:7.1,running:true,historyBrowse:false,job:{job_id:'autoUp',state:'running',started_at:1700001000},buildJob:{job_id:'autoUp',environment:'prod',artifacts:[]},log:'构建中'};window.translationHost(state);
+ state={...state,revision:7.2,running:false,job:{job_id:'autoUp',state:'succeeded',started_at:1700001000,finished_at:1700001120,environment:'prod',artifacts:[{path:'/project/build_iot/app.ipa',sha256:'hash2'},{path:'/project/build_iot/app.apk',sha256:'hash'}]},buildJob:{job_id:'autoUp',environment:'prod',artifacts:[{path:'/project/build_iot/app.ipa',sha256:'hash2'},{path:'/project/build_iot/app.apk',sha256:'hash'}]},log:'构建成功'};window.translationHost(state);
+ check(document.querySelector('#uploadConfirm').open,'auto-upload opens preview after success');
+ check(!document.querySelector('#uploadCountdownBar').classList.contains('hidden'),'countdown bar visible');
+ check(document.querySelector('#uploadCountdownText').textContent.includes('自动上传'),'countdown hint shown');
+ check(document.querySelector('#uploadMeta').textContent.includes('2 个包'),'auto preview lists packages');
+ document.querySelector('#pauseUploadCountdown').click();
+ check(document.querySelector('#uploadCountdownBar').classList.contains('paused')&&document.querySelector('#pauseUploadCountdown').textContent.includes('继续'),'countdown can pause');
+ document.querySelector('#pauseUploadCountdown').click();
+ check(!document.querySelector('#uploadCountdownBar').classList.contains('paused')&&document.querySelector('#pauseUploadCountdown').textContent.includes('暂停'),'countdown can resume');
+ const beforeAuto=calls.filter(c=>c.action==='upload').length;
+ document.querySelector('#approveUpload').click();await settle();
+ check(calls.filter(c=>c.action==='upload').length-beforeAuto===2,'confirm uploads immediately without waiting');
+ check(!document.querySelector('#uploadConfirm').open,'auto confirm closes dialog');
+ check(pendingAutoUpload===false,'auto-upload flag cleared');
+ document.querySelector('#openResult').click();
+ check(document.querySelector('#resultDialog').open,'reopen result for manual upload checks');
  document.querySelector('.notes-mode [data-notes-mode="split"]').click();check(document.querySelector('#notesMode').value==='split','notes mode switches to split');check(document.querySelector('#notesShared').classList.contains('hidden')&&!document.querySelector('#notesSplit').classList.contains('hidden'),'split shows dual textareas');check(document.querySelector('#notesIos').value===sharedNotes&&document.querySelector('#notesAndroid').value===sharedNotes,'split seeds both sides from shared');
  document.querySelector('#notesIos').value='iOS 专属说明';document.querySelector('#notesAndroid').value='Android 专属说明';
  const beforeSplit=calls.filter(c=>c.action==='upload').length;
