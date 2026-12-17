@@ -167,10 +167,10 @@ void main() {
       expect(find.text('翻译维护'), findsNothing);
       expect(find.text('打包上传'), findsNothing);
       expect(find.text('翻译协作'), findsOneWidget);
-      expect(find.text('硬件设备串口'), findsOneWidget);
-      await tester.tap(find.text('硬件设备串口'));
+      expect(find.text('硬件设备'), findsOneWidget);
+      await tester.tap(find.text('硬件设备'));
       await tester.pump();
-      expect(find.text('● 硬件设备串口'), findsOneWidget);
+      expect(find.text('● 硬件设备'), findsOneWidget);
       final invitation = session.onInvite!({
         'name': 'Tester',
         'address': '127.0.0.1',
@@ -183,7 +183,7 @@ void main() {
       await tester.tap(find.text('接受'));
       await tester.pump();
       expect(await invitation, isTrue);
-      expect(find.text('● 硬件设备串口'), findsNothing);
+      expect(find.text('● 硬件设备'), findsNothing);
       expect(find.text('● 翻译协作'), findsOneWidget);
       expect(
         find.byWidgetPredicate(

@@ -6,7 +6,7 @@ void main() {
   testWidgets('右上角帮助按当前功能打开，可切换、搜索和关闭', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(body: AppHelpButton(section: '硬件设备串口')),
+        home: Scaffold(body: AppHelpButton(section: '硬件设备')),
       ),
     );
     await tester.tap(find.byTooltip('使用帮助'));

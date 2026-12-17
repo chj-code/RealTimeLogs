@@ -1101,6 +1101,8 @@ async function finishAfterSuccessfulUploads(){
   const result=await operation('prepareNextBuild',{notes});
   clearNotesFields();
   if(result?.error)return;
+  // 宿主推送状态可能略晚于返回值，先用返回的归档数据，避免弹窗里少包少链接。
+  if(result?.lastResult&&!hasLastResult())S={...S,lastResult:result.lastResult};
   if($('uploadConfirm').open)$('uploadConfirm').close();
   if($('resultDialog').open)$('resultDialog').close();
   openResultDialog({last:true});
@@ -1339,7 +1341,13 @@ function paintPackageProgress(job){
   // 单包完成后进度区不再占位；双包/多包或构建中才展示清单。
   if(slots.length<2&&!running)return;
   if(!running&&!finished&&!artifacts.length)return;
-  const active=running?activeBuildSlotFromLog(S.log||job.log||''):'';
+  let active=running?activeBuildSlotFromLog(S.log||job.log||''):'';
+  // 日志里最后命中的包已经产出（如 iOS 刚完成）时，当前正在做的是下一个还没产物的包，而不是「排队」。
+  let inferred='';
+  if(running&&(!active||artifactForSlot(active,artifacts))){
+    inferred=slots.find(slot=>!artifactForSlot(slot,artifacts))||'';
+    active=inferred;
+  }
   const results=new Map((job.platform_results||[]).map(p=>[String(p.platform||'').toLowerCase(),p]));
   for(const slot of slots){
     const art=artifactForSlot(slot,artifacts);
@@ -1347,12 +1355,12 @@ function paintPackageProgress(job){
     let state='pending',label='等待中';
     if(art){state='ready';label='已产出'}
     else if(result&&result.complete===false&&finished){state='failed';label='未完成'}
-    else if(running&&active===slot){state='building';label='构建中'}
-    else if(running){state='pending';label='排队中'}
+    else if(running&&active===slot){state='building';label=inferred===slot?'准备构建':'构建中'}
+    else if(running){state='pending';label='等待中'}
     else if(finished){state='failed';label='未产出'}
     const row=el('div');row.className='package-progress-row';row.dataset.state=state;
     const kind=el('span',platformTokenLabel(slot)||slot.toUpperCase());kind.className='kind';
-    const file=el('span',art?(art.label||art.path?.split(/[\\/]/).pop()||''):(state==='building'?'正在生成…':state==='pending'?'—':'未生成'));
+    const file=el('span',art?(art.label||art.path?.split(/[\\/]/).pop()||''):(state==='building'?(label==='准备构建'?'即将开始构建…':'正在生成…'):state==='pending'?'待前一个包完成':'未生成'));
     file.className='file';file.title=art?.path||'';
     const tag=el('span',label);tag.className='state-tag';
     row.append(kind,file,tag);
@@ -1556,7 +1564,7 @@ function paintArtifacts(box,receiptsBox,opts={}){
       actions.append(open);
       if(receipt?.page&&receiptIndex>=0){
         const link=el('button','打开安装页');link.type='button';
-        link.onclick=()=>operation('openReceipt',{index:receiptIndex});
+        link.onclick=()=>operation('openReceipt',{index:receiptIndex,url:receipt.page});
         actions.append(link);
       }
       if(!readOnly&&isUploadablePath(a.path)){
@@ -1615,7 +1623,7 @@ function paintArtifacts(box,receiptsBox,opts={}){
     if(u.status==='uncertain')row.append(el('p','结果待核对，请先查看服务端是否已收到，不要直接重复上传。'));
     if(u.page){
       const link=el('button','打开安装页');link.type='button';
-      link.onclick=()=>operation('openReceipt',{index});
+      link.onclick=()=>operation('openReceipt',{index,url:u.page});
       row.append(link);
     }
     receiptsBox.append(row);

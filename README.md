@@ -62,7 +62,7 @@ flutter build macos --debug
 
 Windows 发布请在 PowerShell 执行 `./tool/windows/build.ps1`（需要 Flutter、Visual Studio 2022 C++ 工具及 Inno Setup）。脚本使用 `WORKSPACE_TOOLS_DISABLED=true`，保留协作使用的 maintenance.html，临时排除打包 HTML、Excel 和源码写回 Python 资源，构建后恢复 `pubspec.yaml`；普通 `flutter build windows` 会隐藏功能，但不负责资源裁剪与运行库交付，不作为发布方式。
 
-安装版携带微软签名的 VC++ x64 和 WebView2 x64 离线安装程序，缺失或过旧时安装，需要管理员授权。失败会阻止继续；需要重启时提示并禁止自动启动。EXE 同目录附带 Visual Studio 可再分发 CRT，避免加载旧 System32 版本；这些本地 DLL 必须随每次发布更新。首次安装无需 Python、Flutter 或联网下载依赖。便携 ZIP 需要先运行 `INSTALL_RUNTIME.cmd`，不宣称解压即用。
+Windows 默认打轻量包。安装器检测到缺少 WebView2 时，会通过微软签名的引导程序联网安装。便携版可直接启动，若提示缺少 WebView2，请运行同目录的 `INSTALL_RUNTIME.cmd`。两个版本均在 EXE 同目录附带与编译器匹配的 VC++ DLL，避免加载旧版 System32 运行库。需要在未装 WebView2 的电脑上断网安装时，用 `./tool/windows/build.ps1 -Offline` 构建完整离线版。
 
 翻译提取、同步和 Excel 导出统一使用 UTF-8 子进程输入输出，避免 Windows 系统编码导致中文乱码。Windows 原生安装及 WebView2 交互仍须在 Windows 实机验收；macOS 上的单元测试不替代实机验证。
 
@@ -116,7 +116,7 @@ Logo 母版：`assets/branding/app_logo.svg`。macOS 可运行 `swift tool/gener
 
 ```bash
 flutter build macos --release
-# 在 Windows PowerShell 上构建日志与翻译协作版及离线安装器：
+# Windows PowerShell 默认构建轻量安装版和便携版
 ./tool/windows/build.ps1
 ```
 
@@ -133,7 +133,7 @@ macOS 应用版本为 `1.2.0`、构建号为 `12`；Windows EXE 数字版本为 
 | esptool | 芯片检测、擦除与烧录 | 自动匹配本机已安装的工具，也可在串口页「环境设置」中选择工具路径 |
 | USB 转串口驱动 | 让系统识别开发板 | CH340/CH341、CP210x 等按开发板芯片安装；macOS 安装后需在系统设置里允许加载 |
 
-点击窗口右上角的「配置 Python 环境」或版本号，可浏览可执行文件、粘贴路径或自动查找，验证通过后所有工具共用该解释器。首次启动会沿用唯一明确的旧路径；路径冲突或失效时需重新选择。切换时正在运行的任务继续使用原环境，结束后再切换。Windows 的 pyserial 请安装在选中的环境内。固件烧录默认检测共享解释器、PATH、ESP-IDF、PlatformIO 和系统常用安装目录。也可点击「硬件设备串口 → 环境设置 → 选择工具路径」，浏览或粘贴可信的 esptool、esptool.exe 或 esptool.py 完整路径。应用通过 version 验证后记住选择。手动路径失效时请重新选择或点击「恢复自动查找」。选择烧录工具不会修改共享 Python。
+点击窗口右上角的「配置 Python 环境」或版本号，可浏览可执行文件、粘贴路径或自动查找，验证通过后所有工具共用该解释器。首次启动会沿用唯一明确的旧路径；路径冲突或失效时需重新选择。切换时正在运行的任务继续使用原环境，结束后再切换。Windows 的 pyserial 请安装在选中的环境内。固件烧录默认检测共享解释器、PATH、ESP-IDF、PlatformIO 和系统常用安装目录。也可点击「硬件设备 → 环境设置 → 选择工具路径」，浏览或粘贴可信的 esptool、esptool.exe 或 esptool.py 完整路径。应用通过 version 验证后记住选择。手动路径失效时请重新选择或点击「恢复自动查找」。选择烧录工具不会修改共享 Python。
 
 「通信参数」设置电脑端的波特率、数据位、校验、停止位、流控和编码。可获得唯一 USB 序列号时按设备记忆，否则按串口名称记忆。停止采集后可监听持续输出的文本来探测波特率，打开串口可能使部分设备复位。探测结果和恢复默认值都需要点击「确认修改」才会保存。
 
@@ -152,7 +152,8 @@ macOS 应用版本为 `1.2.0`、构建号为 `12`；Windows EXE 数字版本为 
 
 在 Windows 上执行 `./tool/windows/build.ps1`，产物在 `build/windows/dist/`：
 
-- `FlutterAppConsole-windows-x64-setup.exe`：安装器，内置带微软签名的 VC++ 运行库与 WebView2 离线安装程序；首次安装仍需管理员授权，但对方无需 Flutter、Python 或联网下载运行库。
-- `FlutterAppConsole-windows-x64-portable.zip`：便携版，需先运行目录内 `INSTALL_RUNTIME.cmd` 安装运行库，不是解压即用。
+- `FlutterAppConsole-windows-x64-setup.exe` 需要管理员授权，缺少 WebView2 时需联网。
+- `FlutterAppConsole-windows-x64-portable.zip` 解压后打开应用，缺少 WebView2 时运行 `INSTALL_RUNTIME.cmd`。
+- 加 `-Offline` 或在 GitHub Actions 手动构建时勾选离线选项，文件名会在 `x64` 后增加 `-offline`，内含完整的 VC++ 和 WebView2 安装程序。
 
 Python / pyserial / esptool 不属于运行库，对方仍按上表自备。设备日志在 Windows 发布包中正常启用（已不受工作区工具裁剪标志影响），构建脚本会校验串口脚本与页面资源确实打进产物。

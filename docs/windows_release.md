@@ -1,6 +1,6 @@
 # Windows 日志、硬件串口与翻译协作版
 
-Windows 默认提供 App 端日志、硬件设备串口和翻译协作。App 端日志和翻译协作无需 Python。串口功能使用顶部配置的 Python 3.12+，Windows 还需要在该解释器中安装 pyserial。读取 ESP 芯片信息和烧录需要 esptool，可在「环境设置」中安装或指定已有工具。安装包附带 VC++ 和 WebView2 运行库，未附带 Python、Python 包或 USB 串口驱动。
+Windows 默认提供 App 端日志、硬件设备和翻译协作。App 端日志和翻译协作无需 Python。串口功能使用顶部配置的 Python 3.12+，Windows 还需要在该解释器中安装 pyserial。读取 ESP 芯片信息和烧录需要 esptool，可在「环境设置」中安装或指定已有工具。两种包均附带应用本地 VC++ DLL，未附带 Python、Python 包或 USB 串口驱动。
 
 发布脚本使用 `WORKSPACE_TOOLS_DISABLED=true`，保留串口页面、桥接脚本和协作编辑器，排除本地翻译维护脚本及打包资源。`LOGS_ONLY=true` 会同时关闭串口和翻译协作。macOS 保留全部模块。
 
@@ -8,22 +8,31 @@ Windows 默认提供 App 端日志、硬件设备串口和翻译协作。App 端
 
 GitHub Actions 只会构建选定提交中的文件。提交时应包含串口页面、Dart 模块、桥接脚本、资源声明、测试及其引用的新文件。从源码 ZIP 本地构建时请先完整解压，构建记录会标注 source-archive。
 
-在 Windows PowerShell 运行 `./tool/windows/build.ps1`。在线构建固定 windows-2022，Flutter 3.41.9；工具链小版本会随 runner 更新，编译器系列从 CMake 记录读取，安装器所需 VC 运行库版本按实际附带 CRT 的完整版本生成。脚本会：
+在 Windows PowerShell 运行 `./tool/windows/build.ps1`。GitHub Actions 推送构建默认使用轻量版，手动构建可勾选离线选项。构建环境为 windows-2022、Flutter 3.41.9。不要并发运行同一工作目录中的构建。
 
-1. 临时排除翻译、打包 HTML 和 Excel 脚本；构建成功或失败都恢复 pubspec.yaml。不要与其它构建并发运行。
-2. 下载微软官方 VC++ x64、WebView2 x64 **离线**安装程序，验证 Authenticode 微软签名及大小。
-3. 从实际 Visual Studio 实例的 Redist 目录复制 x64 CRT 到 EXE 同目录，核对版本不低于编译器要求。不能用 System32 DLL 替代；本地 CRT 需要随后续发布更新。
-4. 检查排除的资源没有残留，核对串口页面和桥接脚本与源码的 SHA256 一致，生成 windows-build.json（Git 提交、运行库版本、安装程序 SHA256）。
-5. 在 Windows 运行 20 秒启动存活/响应检查，在同一进程的日志中确认 App 日志页和串口页均已完成初始化（仅启动冒烟，不替代设备联调），失败停止交付。
-6. 生成完整安装器与含离线依赖的便携 ZIP，放在 build/windows/dist。
+| 类型 | 构建参数 | 安装行为 |
+|---|---|---|
+| 轻量版 | 默认 | 附带微软 WebView2 引导程序。已安装 WebView2 的电脑无需下载，缺少时联网安装。 |
+| 离线版 | `-Offline` | 文件名在 x64 后加 `-offline`，附带完整的 WebView2 x64 和 VC++ x64 安装程序，适合未安装运行库的断网电脑。 |
 
-安装器申请管理员权限，先安装/升级 VC++ 和 WebView2，再安装应用；安装失败返回可重试错误。依赖要求重启时禁止立即启动并提示重启。标准用户身份启动业务应用。便携版首次运行 INSTALL_RUNTIME.cmd，可能需要 UAC 授权。
+安装器需要管理员权限，会检查 WebView2，离线版还会检查系统 VC++ 运行库。安装失败时提示重试，需要重启时禁止立即启动。便携版可直接运行应用，提示缺少 WebView2 时运行同目录 `INSTALL_RUNTIME.cmd`。离线版可先运行该脚本安装两项运行库。
+
+构建脚本执行以下检查。
+
+1. 临时排除本地翻译维护和打包资源，构建成功或失败都恢复 pubspec.yaml。
+2. 只下载所选模式需要的安装程序，验证微软 Authenticode 签名及大小。发布清单只记录本次打包文件的 SHA-256。
+3. 从 Visual Studio 的 Redist 目录复制 x64 CRT 到 EXE 同目录，核对版本不低于编译器要求。每次发布都要刷新这些文件，禁止用 System32 DLL 替代。
+4. 校验串口页面和桥接脚本，检查资源裁剪，生成 windows-build.json。
+5. 运行 20 秒启动检查，核对同一进程的日志页和串口页初始化记录。
+6. 在 build/windows/dist 生成安装器和便携 ZIP，打印各自大小。轻量版任一产物超过 40 MiB 时停止发布，检查运行库和历史构建残留。
 
 安装器维持原 AppId，沿用既有安装位置。它不会删除用户日志或偏好。WebView2 安装是 Microsoft Evergreen Runtime，不安装完整 Edge 浏览器。
 
 ## 必须完成的 Windows 实机验收
 
-- 干净 Windows x64 虚拟机：未装 VS/Flutter/Python、WebView2 和新版 VC++；断网安装，确认启动日志页。
+- 干净 Windows x64 虚拟机未安装 VS、Flutter、Python、WebView2 和新版 VC++ 时，分别验证轻量版联网安装与离线版断网安装。
+- 已有 WebView2 时断网运行轻量版，确认不会下载运行库。缺少 WebView2 且断网时，确认提示联网或换离线版。
+- 同一目录依次构建离线版、轻量版，检查轻量 ZIP 的 prerequisites 仅含 MicrosoftEdgeWebview2Setup.exe。
 - 已有旧版 MSVCP140.dll 14.32.31326.0 的故障机器：覆盖安装，反复启动、拖动窗口、缩放、查看详情，不再出现同偏移崩溃；若仍崩溃采集 WER dump。
 - 安装取消、权限拒绝、重启要求和依赖安装失败：不能错误提示成功或启动应用。
 - 手机日志接收、筛选、清空、本地文件导入、埋点注释、共享和镜像；局域网访问可能需要允许防火墙提示。

@@ -90,7 +90,7 @@ class _WebViewRuntimeGateState extends State<WebViewRuntimeGate> {
                 const SizedBox(height: 12),
                 Text(
                   Platform.isWindows
-                      ? 'Windows App端日志依赖 WebView2。正式安装包会自动安装 WebView2 与 VC++ 运行库；便携版请先运行同目录 INSTALL_RUNTIME.cmd。若仍缺失，可打开微软官网安装 Evergreen Runtime，完成后点「重新检测」。'
+                      ? '日志、串口和翻译页面需要 WebView2。请运行便携版目录中的 INSTALL_RUNTIME.cmd，或从微软官网安装 Evergreen Runtime。轻量版缺少运行库时需要联网，无法联网时请使用离线安装包。安装后点击「重新检测」。'
                       : '日志和翻译界面需要此运行库。请在微软官网安装 Evergreen Runtime，完成后点击重新检测。离线电脑可使用官网的独立安装程序。',
                 ),
                 const SizedBox(height: 12),

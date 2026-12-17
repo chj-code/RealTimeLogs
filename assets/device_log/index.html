@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
-<title>硬件设备串口</title><style>
+<title>硬件设备</title><style>
 :root{
   color-scheme:light;
   --bg:#f4f7fb;--panel:#fff;--panel2:#eef3f9;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
@@ -42,7 +42,7 @@ body{font:13px/1.5 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","Pi
 #status.failed{color:var(--bad);font-weight:600}
 .spacer{flex:1}
 
-.content{flex:1;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px;padding:12px;overflow:hidden}
+.content{flex:1;min-height:0;display:grid;grid-template-columns:var(--side-w,260px) minmax(0,1fr);gap:12px;padding:12px;overflow:hidden;position:relative}
 .panel{background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .panel>h3{flex:none;margin:0;padding:11px 13px;border-bottom:1px solid var(--line-soft);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:space-between}
 .panel .body{padding:12px;overflow:auto;min-height:0}
@@ -89,7 +89,7 @@ body{font:13px/1.5 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","Pi
 .collapsed .side>:not(#expandSide){display:none}
 .collapsed #expandSide{display:flex;flex:1;flex-direction:column;align-items:center;gap:10px;padding:10px 0;border:none;color:var(--muted);font-weight:600}
 #expandSide span{writing-mode:vertical-rl;letter-spacing:2px}
-@media(max-width:760px){.content{grid-template-columns:200px minmax(0,1fr)}.logrow{gap:4px;padding:3px 6px}.viewtab{padding-inline:8px}}
+@media(max-width:760px){.content{grid-template-columns:var(--side-w,200px) minmax(0,1fr)}.logrow{gap:4px;padding:3px 6px}.viewtab{padding-inline:8px}}
 dialog{width:min(700px,94vw);max-height:90vh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:15px;color:var(--text);background:var(--panel);padding:0;box-shadow:0 18px 64px #0003}
 dialog::backdrop{background:rgba(10,18,32,.46)}
 dialog header{display:flex;align-items:center;justify-content:space-between;background:var(--panel);padding:12px 18px;position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line-soft)}
@@ -202,11 +202,19 @@ dialog h2{font-size:15px;margin:0}
 /* 固件烧录 */
 .flashview{flex:1;min-height:0;overflow:auto;padding:16px}
 #flashEnvWarn{margin:0 0 14px;overflow-wrap:anywhere}
-.flash-grid{display:grid;grid-template-columns:clamp(320px,30%,420px) minmax(0,1fr);gap:14px;min-height:100%}
+.flash-grid{display:grid;grid-template-columns:var(--flash-l,clamp(320px,30%,420px)) minmax(0,1fr);gap:14px;min-height:100%;position:relative}
 .flash-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:14px}
 .flash-card h4{font-size:12px;color:var(--muted);margin:0 0 10px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
 .fw-path{font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--muted);background:var(--panel2);border-radius:8px;padding:8px;margin:8px 0;overflow-wrap:anywhere}
 .fw-path.busy{color:var(--accent);border:1px solid var(--accent-bg)}
+.fw-path .fw-tag{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;font:700 10px/16px system-ui,sans-serif;color:var(--good);background:color-mix(in srgb,var(--good) 14%,transparent);vertical-align:1px}
+.fw-path.empty{font-family:inherit;font-size:12px}
+.diag-slow-warn{margin:0 0 12px;padding:8px 12px;border-radius:8px;font-size:13px;font-weight:700;color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--panel));border:1px solid color-mix(in srgb,var(--bad) 30%,var(--line))}
+.flashview.drop-over{outline:2px dashed var(--accent);outline-offset:-6px;background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.flashview.drop-busy{cursor:progress}
+.quick-tip{margin:-2px 0 10px;font-size:12px;line-height:1.55;color:var(--muted)}
+.btn-row.fw-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
+.fw-actions button{width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .field{display:flex;flex-direction:column;gap:5px;margin:11px 0}
 .field>label{font-size:12px;color:var(--muted)}
 .field input,.field select{width:100%}
@@ -268,7 +276,7 @@ dialog h2{font-size:15px;margin:0}
 .env-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .env-actions button{padding:4px 9px;font-size:11px}
 .install-card .term{height:110px}
-@media(max-width:900px){.flashview{padding:9px}.flash-grid{gap:9px;grid-template-columns:300px minmax(0,1fr)}.flash-card{padding:11px}.flash-results{gap:9px}}
+@media(max-width:900px){.flashview{padding:9px}.flash-grid{gap:9px;grid-template-columns:var(--flash-l,300px) minmax(0,1fr)}.flash-card{padding:11px}.flash-results{gap:9px}}
 @media(max-width:660px){.flash-grid{grid-template-columns:minmax(0,1fr)}}
 
 .main,.side,.flash-grid>*{min-width:0}
@@ -303,6 +311,11 @@ summary{cursor:pointer;font-weight:600;padding:9px 12px}
 #trend .body{padding:0 12px 8px}.chart-wrap{height:110px}
 #trend summary span{margin-left:10px;font-weight:400}
 .content.wide{grid-template-columns:minmax(0,1fr)}
+.split-handle{position:absolute;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5;touch-action:none;outline:none}
+.split-handle::after{content:"";position:absolute;left:3px;top:10px;bottom:10px;width:2px;border-radius:2px;background:transparent;transition:background .12s}
+.split-handle:hover::after,.split-handle:focus-visible::after,.split-handle.drag::after{background:var(--accent)}
+body.splitting{cursor:col-resize;user-select:none}
+body.splitting *{cursor:col-resize!important}
 .wide .side,.wide #trend,body.focus .toolbar{display:none}
 .main>.log-header{gap:9px 12px;padding:8px 12px;flex-wrap:wrap;justify-content:flex-start}
 .log-caption{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
@@ -322,7 +335,7 @@ summary{cursor:pointer;font-weight:600;padding:9px 12px}
 }
 #rate,#countText{font-size:12px;font-weight:400;color:var(--muted)}
 #logOptions{margin:0;padding:8px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line-soft)}
-@media(max-width:1100px){.brand{font-size:13px;gap:5px}.toolbar{padding:8px}.content{grid-template-columns:244px minmax(0,1fr);gap:8px;padding:8px}.chip{padding:4px 7px}.logrow{grid-template-columns:8em 4em 5em minmax(0,1fr)}}
+@media(max-width:1100px){.brand{font-size:13px;gap:5px}.toolbar{padding:8px}.content{grid-template-columns:var(--side-w,244px) minmax(0,1fr);gap:8px;padding:8px}.chip{padding:4px 7px}.logrow{grid-template-columns:8em 4em 5em minmax(0,1fr)}}
 @media(max-width:960px){
   .toolbar{gap:6px}
   .toolbar input:not([type=checkbox]),.toolbar select,.toolbar button{padding:5px 8px}
@@ -363,7 +376,7 @@ summary{cursor:pointer;font-weight:600;padding:9px 12px}
 #viewDiagnosis{overflow-wrap:anywhere}
 #viewDiagnosis .flash-card{min-width:0;margin-bottom:12px}
 #viewDiagnosis h3,#journalDialog h3{font-size:14px;margin:4px 0 8px}
-.diag-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr);gap:12px}
+.diag-grid{display:grid;grid-template-columns:var(--diag-l,minmax(0,1.4fr)) minmax(300px,1fr);gap:12px;position:relative}
 .diag-reference{margin:12px 0 8px}
 #readState{margin:10px 0;color:var(--accent)}
 #readMeter{flex:1 1 120px;min-width:85px;accent-color:var(--accent)}
@@ -395,7 +408,7 @@ summary{cursor:pointer;font-weight:600;padding:9px 12px}
 </style></head><body>
 
 <div class="toolbar">
-  <div class="brand"><span class="dot" id="liveDot"></span>硬件设备串口</div>
+  <div class="brand"><span class="dot" id="liveDot"></span>硬件设备</div>
   <div class="row">
     <label for="port">串口</label><select id="port" title="串口"></select>
     <button id="refresh" title="重新扫描串口" disabled>扫描</button>
@@ -657,6 +670,7 @@ summary{cursor:pointer;font-weight:600;padding:9px 12px}
 
 <div class="flashview hidden" id="viewDiagnosis">
   <section class="flash-card">
+    <div class="diag-slow-warn" role="note">设备诊断速度很慢，谨慎使用。提示：尽量勾选下方「兼容读取」。</div>
     <div class="row">
       <button class="primary" id="diagnose" disabled>读取设备并诊断</button>
       <label class="tool-check" title="串口频繁丢包时可尝试 ROM 小块读取。速度较慢，部分芯片不支持。"><input type="checkbox" id="romRead">兼容读取</label>
@@ -706,9 +720,10 @@ summary{cursor:pointer;font-weight:600;padding:9px 12px}
   <div class="flash-grid">
     <div class="flash-card">
       <h4>1 · 选择固件</h4>
-      <button id="pickFw" class="primary" style="width:100%" title="仅解析本地文件，不占用串口">选择 .bin 固件文件</button>
+      <p class="quick-tip">快速上手：选择（或直接拖入）对应固件，确认芯片匹配，然后开始烧录；可选烧录前格式化设备（整片擦除）。</p>
+      <button id="pickFw" class="primary" style="width:100%" title="仅解析本地文件，不占用串口；也可以直接把 .bin 文件拖到本页">选择 .bin 固件文件</button>
       <div class="fw-path" id="fwPath">尚未选择固件</div>
-      <div class="btn-row">
+      <div class="btn-row fw-actions">
         <button id="parseFw">刷新解析</button>
         <button id="detectChip">检测芯片</button>
       </div>
@@ -1455,10 +1470,19 @@ function renderFlash() {
   const flashing = flashStatus === 'flashing';
 
   const autoBusy = S.autoBusy || '';
-  $('fwPath').textContent = autoBusy
-    ? autoBusy
-    : (S.firmwarePath ? S.firmwarePath.split(/[\\/]/).pop() : '尚未选择固件');
-  $('fwPath').classList.toggle('busy', !!autoBusy);
+  const fwBox = $('fwPath');
+  if (autoBusy) fwBox.textContent = autoBusy;
+  else if (S.firmwarePath) {
+    // 文件名前加「已选固件」标记，完整路径放在悬停提示里。
+    const tag = document.createElement('span');
+    tag.className = 'fw-tag';
+    tag.textContent = '已选固件';
+    fwBox.replaceChildren(tag, document.createTextNode(S.firmwarePath.split(/[\\/]/).pop()));
+    fwBox.title = S.firmwarePath;
+  } else fwBox.textContent = '尚未选择固件';
+  if (autoBusy || !S.firmwarePath) fwBox.removeAttribute('title');
+  fwBox.classList.toggle('empty', !autoBusy && !S.firmwarePath);
+  fwBox.classList.toggle('busy', !!autoBusy);
   $('flashPort').value = S.port || '';
   const flashBaud = S.flashBaud || 460800;
   if (!savingFlashBaud) $('flashBaud').value = String(flashBaud);
@@ -2157,6 +2181,58 @@ $('historyDialog').onclose = () => {
 
 /* 固件烧录事件 */
 $('pickFw').addEventListener('click', () => call('pickFirmware'));
+/* 拖入 .bin 固件：效果与「选择 .bin 固件文件」一致；WebView 拿不到本地路径，按块交给桌面端落盘后再解析。 */
+(function setupFirmwareDrop() {
+  const view = $('viewFlash');
+  const CHUNK = 768 * 1024;   // 3 的倍数，base64 分块互不影响
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  const onFlashTab = () => !view.classList.contains('hidden');
+  const readChunk = blob => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+  let dropping = false;
+  async function sendFirmware(file) {
+    if (dropping) return;
+    if (!/\.bin$/i.test(file.name)) return toast('请拖入 .bin 固件文件');
+    if ($('pickFw').disabled) return toast('当前正在处理其它操作，暂时不能选择固件');
+    if (file.size === 0) return toast('拖入的文件为空');
+    if (file.size > 64 * 1024 * 1024) return toast('文件超过 64 MB，不像是设备固件');
+    dropping = true;
+    view.classList.add('drop-busy');
+    try {
+      const total = Math.ceil(file.size / CHUNK);
+      for (let index = 0; index < total; index++) {
+        const data = await readChunk(file.slice(index * CHUNK, (index + 1) * CHUNK));
+        const result = await call('dropFirmware', { name: file.name, index, total, data });
+        if (result?.error) return;
+      }
+    } catch (error) {
+      toast('读取拖入的文件失败：' + (error?.message || error));
+    } finally {
+      dropping = false;
+      view.classList.remove('drop-busy');
+    }
+  }
+  let depth = 0;
+  const clear = () => { depth = 0; view.classList.remove('drop-over'); };
+  // 页面其它位置也要拦住默认行为，避免松手后 WebView 直接打开/跳转到该文件。
+  document.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', e => { if (hasFiles(e)) e.preventDefault(); });
+  view.addEventListener('dragenter', e => { if (hasFiles(e) && onFlashTab()) { depth++; view.classList.add('drop-over'); } });
+  view.addEventListener('dragleave', e => { if (hasFiles(e) && --depth <= 0) clear(); });
+  view.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    clear();
+    const files = [...e.dataTransfer.files];
+    if (!files.length) return;
+    if (files.length > 1) toast('一次只能拖入一个固件，已使用第一个');
+    sendFirmware(files[0]);
+  });
+})();
 $('parseFw').addEventListener('click', () => call('parseFirmware'));
 $('detectChip').addEventListener('click', () => call('detectChip'));
 $('readDeviceInfo').addEventListener('click', () => call('readDeviceInfo'));
@@ -2233,7 +2309,7 @@ let nativeWheelAt = -Infinity;
 document.addEventListener('wheel', e => {
   nativeWheelAt = performance.now();
   // 面板/弹窗内交给自身滚动；其它区域禁止冒泡成整页滑动。
-  if (e.target.closest?.('dialog[open], .body, #loglist, #viewFlash, .main, .term, #trend')) return;
+  if (e.target.closest?.('dialog[open], .body, #loglist, .flashview, .main, .term, #trend')) return;
   e.preventDefault();
 }, {passive: false});
 window.__facWheel = (x, y, dx, dy) => {
@@ -2251,8 +2327,85 @@ window.__facWheel = (x, y, dx, dy) => {
       if (/auto|scroll/.test(overflow) && canScroll) { node.scrollBy(dx, dy); return; }
       node = node.parentElement;
     }
-    document.elementFromPoint(x, y)?.closest('.main, #viewFlash')?.scrollBy(dx, dy);
+    document.elementFromPoint(x, y)?.closest('.main, .flashview')?.scrollBy(dx, dy);
   }, 25);
 };
+
+/* 左右面板可拖动调整宽度（日志概览 / 固件烧录 / 设备诊断），宽度记在本机，双击分隔线恢复默认。 */
+(function setupSplitters() {
+  const LAYOUT_KEY = 'flutter-app-console-device-log-layout';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}') || {}; } catch (_) {}
+  const persist = () => { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(saved)); } catch (_) {} };
+  function split({ box, first, prop, key, min, minRest }) {
+    if (!box || !first) return;
+    const handle = document.createElement('div');
+    handle.className = 'split-handle';
+    handle.tabIndex = 0;
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.title = '拖动调整左右宽度，双击恢复默认';
+    box.append(handle);
+    const gap = () => parseFloat(getComputedStyle(box).columnGap) || 0;
+    // 100% 是网格内容区宽度：窗口缩小时自动收回，右侧至少保留 minRest。
+    const apply = (w) => box.style.setProperty(prop, `min(${Math.round(w)}px, calc(100% - ${minRest + gap()}px))`);
+    const place = () => {
+      const cols = getComputedStyle(box).gridTemplateColumns.split(' ').filter(Boolean);
+      const off = cols.length < 2 || box.classList.contains('wide') || box.classList.contains('collapsed')
+        || box.offsetWidth === 0 || first.offsetWidth === 0;
+      handle.style.display = off ? 'none' : '';
+      if (off) return;
+      handle.style.left = (first.offsetLeft + first.offsetWidth + gap() / 2 - 4) + 'px';
+    };
+    if (Number.isFinite(saved[key]) && saved[key] >= min) apply(saved[key]);
+    const limit = () => {
+      const cs = getComputedStyle(box);
+      const inner = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      return Math.max(min, inner - minRest - gap());
+    };
+    const setWidth = (w) => { apply(Math.max(min, Math.min(limit(), w))); place(); };
+    handle.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      const startX = ev.clientX, startW = first.getBoundingClientRect().width;
+      handle.setPointerCapture(ev.pointerId);
+      handle.classList.add('drag');
+      document.body.classList.add('splitting');
+      const move = (e) => setWidth(startW + e.clientX - startX);
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        handle.classList.remove('drag');
+        document.body.classList.remove('splitting');
+        saved[key] = Math.round(first.getBoundingClientRect().width);
+        persist();
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+    handle.addEventListener('dblclick', () => {
+      box.style.removeProperty(prop);
+      delete saved[key];
+      persist();
+      place();
+    });
+    handle.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      setWidth(first.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 16 : -16));
+      saved[key] = Math.round(first.getBoundingClientRect().width);
+      persist();
+    });
+    const ro = new ResizeObserver(place);
+    ro.observe(box);
+    ro.observe(first);
+    new MutationObserver(place).observe(box, { attributes: true, attributeFilter: ['class'] });
+    place();
+  }
+  split({ box: $('viewLogs'), first: document.querySelector('#viewLogs > .side'), prop: '--side-w', key: 'side', min: 200, minRest: 360 });
+  split({ box: document.querySelector('#viewFlash .flash-grid'), first: document.querySelector('#viewFlash .flash-grid > :first-child'), prop: '--flash-l', key: 'flash', min: 260, minRest: 360 });
+  split({ box: document.querySelector('#viewDiagnosis .diag-grid'), first: document.querySelector('#viewDiagnosis .diag-grid > :first-child'), prop: '--diag-l', key: 'diag', min: 280, minRest: 300 });
+})();
 
 </script></body></html>

@@ -1264,7 +1264,7 @@ class _RelayHomePageState extends State<RelayHomePage>
       if (AppFeatures.deviceLog &&
           !TranslationCollaboratorWindow.enabled)
         _titleNavTab(
-          label: '硬件设备串口',
+          label: '硬件设备',
           selected: _showDeviceLog,
           onPressed: () => setState(() {
             _showDeviceLog = true;
@@ -1396,7 +1396,7 @@ class _RelayHomePageState extends State<RelayHomePage>
             PythonEnvironmentButton(environment: PythonEnvironment.shared),
           AppHelpButton(
             section: _showDeviceLog
-                ? '硬件设备串口'
+                ? '硬件设备'
                 : _showPackaging
                 ? '打包上传'
                 : _showMaintenance

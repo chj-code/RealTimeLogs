@@ -20,7 +20,7 @@ import 'serial_profiles.dart';
 import 'device_log_service.dart';
 import 'flash_confirmation_dialog.dart';
 
-/// 硬件设备串口页：通过串口桥接脚本读取 ESP32 等设备的实时输出。
+/// 硬件设备页：通过串口桥接脚本读取 ESP32 等设备的实时输出。
 ///
 /// 与手机 App 日志完全独立：不经过 RelayServer，不写入日志分析器。
 /// UI 采用与打包页/翻译页一致的 HTML WebView 桥接模式。
@@ -503,6 +503,8 @@ class DeviceLogPageState extends State<DeviceLogPage> {
 
   Future<Map<String, dynamic>> _action(Map<String, dynamic> request) async {
     final action = '${request['action'] ?? ''}';
+    // 拖入固件按块传输，不能占用设备忙锁，收尾时才走和「选择固件」相同的流程。
+    if (action == 'dropFirmware') return await _dropFirmware(request);
     const exclusive = {
       'diagnose',
       'offlineDiagnosis',
@@ -885,7 +887,7 @@ class DeviceLogPageState extends State<DeviceLogPage> {
         case 'clear':
           _paused = null;
           _service.clear();
-          _notify('已清空硬件设备串口日志');
+          _notify('已清空硬件设备日志');
           return {};
         case 'setFilter':
           _levelFilter = '${request['level'] ?? 'all'}';
@@ -1039,34 +1041,119 @@ class DeviceLogPageState extends State<DeviceLogPage> {
       if (files.isEmpty) return {};
       final path = files.first.path;
       if (path == null || path.isEmpty) return {};
-      _skipChipCheck = _eraseFirst = false;
-      _firmwarePath = path;
-      _preview = const {};
-      _service.resetFlash();
-      await _save();
-
-      final name = File(path).uri.pathSegments.last;
-
-      // 选择后自动解析固件信息（读取 bin 头，无副作用）。
-      _autoBusy = '正在解析固件…';
-      _publish();
-      final parsed = await _service.parseFirmware(path);
-      _resetTarget(clearDevice: false);
-      final parseErr = '${parsed['error'] ?? ''}';
-      if (parseErr.isNotEmpty) {
-        _error = '固件 $name 解析失败：$parseErr';
-        return {'error': _error};
-      }
-
-      final chipName = '${parsed['chip_name'] ?? '未知型号'}';
-      _notify('已解析固件 $name（$chipName）');
-      return {'path': path};
+      return await _adoptFirmware(path);
     } catch (error) {
       return {'error': '$error'};
     } finally {
       _autoBusy = '';
       _pickingFirmware = false;
       _publish();
+    }
+  }
+
+  /// 选择或拖入固件后的共同流程：记录路径并自动解析（读取 bin 头，无副作用）。
+  Future<Map<String, dynamic>> _adoptFirmware(String path) async {
+    _skipChipCheck = _eraseFirst = false;
+    _firmwarePath = path;
+    _preview = const {};
+    _service.resetFlash();
+    await _save();
+
+    final name = File(path).uri.pathSegments.last;
+    _autoBusy = '正在解析固件…';
+    _publish();
+    final parsed = await _service.parseFirmware(path);
+    _resetTarget(clearDevice: false);
+    final parseErr = '${parsed['error'] ?? ''}';
+    if (parseErr.isNotEmpty) {
+      _error = '固件 $name 解析失败：$parseErr';
+      return {'error': _error};
+    }
+
+    final chipName = '${parsed['chip_name'] ?? '未知型号'}';
+    _notify('已解析固件 $name（$chipName）');
+    return {'path': path};
+  }
+
+  static const _maxDroppedFirmware = 64 * 1024 * 1024;
+  RandomAccessFile? _dropFile;
+  String? _dropPath;
+  int _dropBytes = 0;
+
+  Future<void> _abortDrop() async {
+    final file = _dropFile;
+    final path = _dropPath;
+    _dropFile = null;
+    _dropPath = null;
+    _dropBytes = 0;
+    try {
+      await file?.close();
+      if (path != null && await File(path).exists()) await File(path).delete();
+    } catch (_) {}
+  }
+
+  /// 网页拖入固件：WebView 拿不到本地路径，按块写入应用数据目录后再当作已选固件。
+  Future<Map<String, dynamic>> _dropFirmware(
+    Map<String, dynamic> request,
+  ) async {
+    final index = (request['index'] as num?)?.toInt() ?? -1;
+    final total = (request['total'] as num?)?.toInt() ?? 0;
+    final data = '${request['data'] ?? ''}';
+    if (index < 0 || total <= 0 || index >= total) return {'error': '拖入的文件数据无效'};
+    try {
+      if (index == 0) {
+        await _abortDrop();
+        final busy = _portBusy ||
+            _pickingFirmware ||
+            _service.checkingEnv ||
+            _service.installStatus == EnvInstallStatus.installing ||
+            _service.flashStatus == FlashStatus.flashing ||
+            _loadingPorts ||
+            !_ready;
+        if (busy) return {'error': '设备忙，请稍后重试'};
+        final raw = '${request['name'] ?? ''}'.split(RegExp(r'[\\/]')).last;
+        final safe = raw.replaceAll(RegExp(r'[^\w.\-\u4e00-\u9fa5 ()]'), '_');
+        if (!safe.toLowerCase().endsWith('.bin')) {
+          return {'error': '请拖入 .bin 固件文件'};
+        }
+        final target = AppSupportPaths.file('dropped_firmware/$safe');
+        await target.parent.create(recursive: true);
+        _dropPath = target.path;
+        _dropFile = await target.open(mode: FileMode.write);
+        _dropBytes = 0;
+      }
+      final file = _dropFile;
+      if (file == null) return {'error': '拖入已中断，请重新拖入'};
+      final bytes = base64Decode(data);
+      _dropBytes += bytes.length;
+      if (_dropBytes > _maxDroppedFirmware) {
+        await _abortDrop();
+        return {'error': '文件超过 64 MB，不像是设备固件'};
+      }
+      await file.writeFrom(bytes);
+      if (index < total - 1) return {};
+
+      await file.close();
+      final path = _dropPath!;
+      _dropFile = null;
+      _dropPath = null;
+      if (_dropBytes == 0) {
+        await _abortDrop();
+        return {'error': '拖入的文件为空'};
+      }
+      _pickingFirmware = true;
+      _autoBusy = '正在读取拖入的固件…';
+      _publish();
+      try {
+        return await _adoptFirmware(path);
+      } finally {
+        _autoBusy = '';
+        _pickingFirmware = false;
+        _publish();
+      }
+    } catch (error) {
+      await _abortDrop();
+      return {'error': '拖入固件失败：$error'};
     }
   }
 
@@ -1189,7 +1276,7 @@ class DeviceLogPageState extends State<DeviceLogPage> {
   Future<Map<String, dynamic>> _saveLog(List<DeviceLogFrame> rows) async {
     final text = _service.exportText(selection: rows);
     final uri = await FilePicker.saveFile(
-      dialogTitle: '保存硬件设备串口日志',
+      dialogTitle: '保存硬件设备日志',
       fileName: 'device_log_${DateTime.now().millisecondsSinceEpoch}.log',
       bytes: Uint8List.fromList(utf8.encode(text)),
       mimeType: 'text/plain',

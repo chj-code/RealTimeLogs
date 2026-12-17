@@ -5,10 +5,18 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      offline:
+        description: '包含 WebView2 和 VC++ 完整离线安装程序（约增加 306 MiB）'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build-windows:
     runs-on: windows-2022
+    env:
+      PACKAGE: FlutterAppConsole-windows-x64${{ inputs.offline && '-offline' || '' }}
     permissions:
       contents: read
 
@@ -27,24 +35,31 @@ jobs:
         shell: pwsh
         run: flutter test --dart-define=WORKSPACE_TOOLS_DISABLED=true test/windows_logs_only_test.dart
 
-      - name: Build Windows package with offline runtimes
+      - name: Build Windows package
         shell: pwsh
-        run: ./tool/windows/build.ps1
+        run: |
+          if ('${{ inputs.offline }}' -eq 'true') {
+            ./tool/windows/build.ps1 -Offline
+          } else {
+            ./tool/windows/build.ps1
+          }
 
       - name: Upload Windows Installer (Single EXE)
         id: upload_exe
         uses: actions/upload-artifact@v4
         with:
-          name: FlutterAppConsole-windows-x64-setup
-          path: build/windows/dist/FlutterAppConsole-windows-x64-setup.exe
+          name: ${{ env.PACKAGE }}-setup
+          path: build/windows/dist/${{ env.PACKAGE }}-setup.exe
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload Windows Portable ZIP
         id: upload_zip
         uses: actions/upload-artifact@v4
         with:
-          name: FlutterAppConsole-windows-x64-portable
-          path: build/windows/dist/FlutterAppConsole-windows-x64-portable.zip
+          name: ${{ env.PACKAGE }}-portable
+          path: build/windows/dist/${{ env.PACKAGE }}-portable.zip
+          if-no-files-found: error
           retention-days: 30
 
       - name: Write download links to Summary
@@ -54,8 +69,8 @@ jobs:
           @(
             "## Windows 打包完成",
             "",
-            "- **单文件安装程序（双击安装并运行）**：[FlutterAppConsole-windows-x64-setup.exe](${{ steps.upload_exe.outputs.artifact-url }})",
-            "- **便携版（首次使用先运行 INSTALL_RUNTIME.cmd）**：[FlutterAppConsole-windows-x64-portable.zip](${{ steps.upload_zip.outputs.artifact-url }})",
+            "- **单文件安装程序（双击安装并运行）**：[${{ env.PACKAGE }}-setup.exe](${{ steps.upload_exe.outputs.artifact-url }})",
+            "- **便携版（缺少 WebView2 时运行 INSTALL_RUNTIME.cmd）**：[${{ env.PACKAGE }}-portable.zip](${{ steps.upload_zip.outputs.artifact-url }})",
             "",
             "也可在本次运行页面底部的 **Artifacts** 区域下载：[查看本次运行]($runUrl)"
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

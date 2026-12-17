@@ -68,6 +68,9 @@ checks=r'''
  check(progressRows.length===2,'dual-pack progress lists ipa and apk slots');
  check(progressRows[0].dataset.state==='ready'&&progressRows[0].textContent.includes('已产出'),'finished ipa listed as ready');
  check(progressRows[1].dataset.state==='building'&&progressRows[1].textContent.includes('构建中'),'apk slot shows building from log');
+ state={...state,revision:3.6,log:'执行命令：flutter build ipa\n✓ Built IPA to build/ios/ipa'};window.translationHost(state);
+ const afterIos=[...document.querySelectorAll('#packageProgress .package-progress-row')];
+ check(afterIos[0].dataset.state==='ready'&&afterIos[1].dataset.state==='building'&&!afterIos[1].textContent.includes('排队'),'next slot is preparing, not queued, after iOS finished');
  state={...state,revision:4,running:false,job:{job_id:'abc',state:'partial',started_at:1700000000,finished_at:1700000120,environment:'prod',artifacts:[{path:'/project/build_iot/app.apk',sha256:'hash'}],platform_results:[{platform:'ipa',complete:false},{platform:'apk',complete:true}],uploads:[{status:'uncertain',page:'https://example.test/install'}]},buildJob:{job_id:'abc',environment:'prod',artifacts:[{path:'/project/build_iot/app.apk',sha256:'hash'}]}};window.translationHost(state);
  check(document.querySelector('#state').textContent==='部分完成','partial not success');check(document.querySelector('#progressCard').dataset.tone==='warn','partial tone');check(document.querySelector('#resultDialog').open,'finished job opens result dialog');
  check(document.querySelector('#resultMeta').classList.contains('meta-grid'),'result meta uses two-column grid');

@@ -1,7 +1,7 @@
 ﻿# Windows x64 app logs, serial console and translation collaboration. Run from PowerShell on Windows with Flutter + VS2022.
 # Restores pubspec.yaml even if compilation fails; macOS's asset set is untouched.
 [CmdletBinding()]
-param([switch]$SkipSmokeTest)
+param([switch]$SkipSmokeTest, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -46,9 +46,21 @@ function Get-MicrosoftInstaller($Url, $Path, $MinimumSize) {
     }
     if ((Get-Item $Path).Length -lt $MinimumSize) { throw "Unexpected installer size: $Path" }
 }
-Get-MicrosoftInstaller 'https://aka.ms/vs/17/release/vc_redist.x64.exe' "$prereqs/vc_redist.x64.exe" 1000000
-# Official Evergreen Standalone x64 link, not the small online bootstrapper.
-Get-MicrosoftInstaller 'https://go.microsoft.com/fwlink/p/?LinkId=2124701' "$prereqs/MicrosoftEdgeWebView2RuntimeInstallerX64.exe" 50000000
+# Only package explicitly selected files, even after switching modes in the same checkout.
+$package = 'FlutterAppConsole-windows-x64'
+$redistVersion = $null
+if ($Offline) {
+    $package += '-offline'
+    $webViewInstaller = 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+    Get-MicrosoftInstaller 'https://go.microsoft.com/fwlink/p/?LinkId=2124701' "$prereqs/$webViewInstaller" 50000000
+    Get-MicrosoftInstaller 'https://aka.ms/vs/17/release/vc_redist.x64.exe' "$prereqs/vc_redist.x64.exe" 1000000
+    $runtimeFiles = @('vc_redist.x64.exe', $webViewInstaller)
+} else {
+    $webViewInstaller = 'MicrosoftEdgeWebview2Setup.exe'
+    Get-MicrosoftInstaller 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' "$prereqs/$webViewInstaller" 100000
+    if ((Get-Item "$prereqs/$webViewInstaller").Length -gt 10MB) { throw 'Expected the small WebView2 bootstrapper.' }
+    $runtimeFiles = @($webViewInstaller)
+}
 
 # Bundle the matching VS redistributable CRT next to the EXE, including portable ZIP.
 # Never copy the CI host's System32 DLLs. Refresh these files on every release.
@@ -73,8 +85,10 @@ $toolVersion = [version]$Matches[1]
 $minimum = [version]::new(14, $toolVersion.Minor, 0, 0)
 $crtVersion = [version][Diagnostics.FileVersionInfo]::GetVersionInfo("$crt/msvcp140.dll").FileVersion.Split(' ')[0]
 if ($crtVersion -lt $minimum) { throw "CRT $crtVersion is older than compiler requirement $minimum" }
-$redistVersion = [version][Diagnostics.FileVersionInfo]::GetVersionInfo("$prereqs/vc_redist.x64.exe").FileVersion.Split(' ')[0]
-if ($redistVersion -lt $crtVersion) { throw "Bundled VC installer is too old: $redistVersion" }
+if ($Offline) {
+    $redistVersion = [version][Diagnostics.FileVersionInfo]::GetVersionInfo("$prereqs/vc_redist.x64.exe").FileVersion.Split(' ')[0]
+    if ($redistVersion -lt $crtVersion) { throw "Bundled VC installer is too old: $redistVersion" }
+}
 Copy-Item "$crt/*.dll" $release -Force
 foreach ($name in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
     if (!(Test-Path "$release/$name")) { throw "Missing $name" }
@@ -87,14 +101,20 @@ $revision = if (Test-Path "$root/.git") { git -C $root rev-parse HEAD } else { '
 $metadata = [ordered]@{
     mode = 'windows-logs-collaboration'; commit = $revision
     minimumVcRuntime = "$minimum"; bundledCrt = "$crtVersion"
-    vcInstaller = "$redistVersion"; builtAt = (Get-Date).ToString('o')
-    files = @(Get-ChildItem $prereqs -File | ForEach-Object {
-        @{ name=$_.Name; sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+    offline = [bool]$Offline; vcInstaller = "$redistVersion"; builtAt = (Get-Date).ToString('o')
+    files = @($runtimeFiles | ForEach-Object {
+        @{ name=$_; sha256=(Get-FileHash "$prereqs/$_" -Algorithm SHA256).Hash }
     })
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content "$release/windows-build.json" -Encoding utf8
-# Inno reads the actual shipped runtime version, not a manually maintained minimum.
-"#define RequiredVcVersion `"$crtVersion`"" | Set-Content "$prereqs/versions.iss" -Encoding ascii
+# Recreate the Inno definitions, including when switching from offline to online.
+@(
+    "#define WebViewInstaller `"$webViewInstaller`""
+    if ($Offline) {
+        '#define Offline'
+        "#define RequiredVcVersion `"$crtVersion`""
+    }
+) | Set-Content "$prereqs/versions.iss" -Encoding ascii
 
 if (!$SkipSmokeTest) {
     $startedAt = Get-Date
@@ -127,13 +147,25 @@ if (!$SkipSmokeTest) {
     }
 }
 
-# Portable is explicitly supplied with offline setup; it is not dependency-free.
+# Keep old runtime downloads and Inno metadata out of both archives.
 if (Test-Path "$release/prerequisites") { Remove-Item "$release/prerequisites" -Recurse -Force }
-Copy-Item $prereqs "$release/prerequisites" -Recurse -Force
+New-Item -ItemType Directory "$release/prerequisites" | Out-Null
+foreach ($name in $runtimeFiles) {
+    Copy-Item -LiteralPath "$prereqs/$name" -Destination "$release/prerequisites/" -Force
+}
 Copy-Item "$PSScriptRoot/INSTALL_RUNTIME.cmd" "$release/INSTALL_RUNTIME.cmd" -Force
-New-Item -ItemType Directory -Force "$root/build/windows/dist" | Out-Null
-Compress-Archive -Path "$release/*" -DestinationPath "$root/build/windows/dist/FlutterAppConsole-windows-x64-portable.zip" -Force
-# Setup embeds prerequisites separately, so don't install duplicate installers in {app}.
-iscc "$root/windows/packaging/inno.iss"
+$dist = Join-Path $root 'build/windows/dist'
+New-Item -ItemType Directory -Force $dist | Out-Null
+$zip = "$dist/$package-portable.zip"
+Compress-Archive -Path "$release/*" -DestinationPath $zip -Force
+iscc "/F$package-setup" "$root/windows/packaging/inno.iss"
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
-Copy-Item "$root/build/windows/installer/FlutterAppConsole-windows-x64-setup.exe" "$root/build/windows/dist/" -Force
+$setup = "$root/build/windows/installer/$package-setup.exe"
+foreach ($path in @($zip, $setup)) {
+    $file = Get-Item -LiteralPath $path
+    Write-Host ('{0}: {1:N1} MiB' -f $file.Name, ($file.Length / 1MB))
+    if (!$Offline -and $file.Length -gt 40MB) {
+        throw "Unexpectedly large online package: $path. Check runtime files and stale build output."
+    }
+}
+Copy-Item -LiteralPath $setup -Destination $dist -Force

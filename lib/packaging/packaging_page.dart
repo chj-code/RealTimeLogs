@@ -31,6 +31,8 @@ class _PackagingPageState extends State<PackagingPage> {
   Map<String, dynamic>? _confirmation, _pendingBuild;
   Map<String, dynamic> _buildJob = {};
   Map<String, dynamic> _savedUploads = {};
+  /// 上传任务 id → 它所属的构建任务 id，用于在历史里把同一次构建的各端上传合并展示。
+  Map<String, dynamic> _uploadSources = {};
   /// 上传成功并清空工作台后保留的「上次结果」，便于再次查看产物与说明。
   Map<String, dynamic>? _lastResult;
   /// 项目 pubspec / 产物内嵌的 App 版本信息。
@@ -138,6 +140,9 @@ class _PackagingPageState extends State<PackagingPage> {
       _savedUploads = Map<String, dynamic>.from(
         saved['savedUploads'] as Map? ?? {},
       );
+      _uploadSources = Map<String, dynamic>.from(
+        saved['uploadSources'] as Map? ?? {},
+      );
       final last = saved['lastResult'];
       _lastResult = last is Map
           ? Map<String, dynamic>.from(last)
@@ -191,6 +196,7 @@ class _PackagingPageState extends State<PackagingPage> {
       'jobId': _running ? _diskJobId : null,
       'buildContext': _running ? _buildJob : <String, dynamic>{},
       'savedUploads': _savedUploads,
+      'uploadSources': _uploadSources,
       'historyArtifacts': _historyArtifacts,
       'lastResult': _lastResult,
     });
@@ -576,6 +582,84 @@ class _PackagingPageState extends State<PackagingPage> {
     _clearSessionResults();
   }
 
+  void _mergeSavedUploads(String buildId, Iterable<dynamic> uploads) {
+    final key = '$_root:$buildId';
+    final byPath = <String, Map<String, dynamic>>{};
+    for (final row in [
+      ...(_savedUploads[key] as List? ?? const []),
+      ...uploads,
+    ]) {
+      if (row is! Map) continue;
+      final map = Map<String, dynamic>.from(row);
+      byPath[map['path'] as String? ?? '${byPath.length}'] = map;
+    }
+    _savedUploads[key] = byPath.values.toList();
+  }
+
+  double _asSeconds(Object? value) {
+    if (value is num) return value > 1e12 ? value / 1000 : value.toDouble();
+    return 0;
+  }
+
+  /// 找到上传任务所属的构建：优先用记录的映射，旧记录按「产物路径相同且最近的更早构建」推断。
+  String? _sourceBuildOf(Map<String, dynamic> upload) {
+    final mapped = _uploadSources['$_root:${upload['job_id']}'];
+    if (mapped is String && mapped.isNotEmpty) return mapped;
+    final uploads = upload['uploads'] as List? ?? const [];
+    final path = uploads.isNotEmpty && uploads.first is Map
+        ? (uploads.first as Map)['path'] as String?
+        : upload['path'] as String?;
+    if (path == null) return null;
+    final startedAt = _asSeconds(upload['started_at']);
+    String? best;
+    var bestStart = -1.0;
+    for (final row in _status['recent_tasks'] as List? ?? const []) {
+      if (row is! Map || row['operation'] != 'build') continue;
+      final id = row['job_id'] as String?;
+      if (id == null) continue;
+      final has = (_historyArtifacts[id] ?? const []).any(
+        (a) => a['path'] == path,
+      );
+      if (!has) continue;
+      final start = _asSeconds(row['started_at']);
+      if (startedAt > 0 && start > startedAt) continue;
+      if (start >= bestStart) {
+        best = id;
+        bestStart = start;
+      }
+    }
+    return best;
+  }
+
+  /// 把同一次构建下各个上传任务的回执合并进该构建的已保存回执，返回所属构建 id。
+  Future<String?> _mergeUploadSiblings(
+    PackagingMcpClient client,
+    Map<String, dynamic> upload,
+  ) async {
+    final source = _sourceBuildOf(upload);
+    if (source == null) return null;
+    _mergeSavedUploads(source, upload['uploads'] as List? ?? const []);
+    var checked = 0;
+    for (final row in _status['recent_tasks'] as List? ?? const []) {
+      if (row is! Map || row['operation'] != 'upload') continue;
+      final id = row['job_id'] as String?;
+      if (id == null || id == upload['job_id'] || checked >= 8) continue;
+      checked++;
+      try {
+        final other = await client.call('iot_job_status', {
+          'job_id': id,
+          'cursor': 0,
+        });
+        if (_sourceBuildOf(other) == source) {
+          _mergeSavedUploads(source, other['uploads'] as List? ?? const []);
+        }
+      } catch (_) {
+        // 个别旧任务读取失败不影响当前查看。
+      }
+    }
+    return source;
+  }
+
   List<Map<String, dynamic>> _sessionOrLastArtifacts() {
     final current = _buildJob['artifacts'] as List? ??
         (_job['artifacts'] as List?) ??
@@ -880,10 +964,15 @@ class _PackagingPageState extends State<PackagingPage> {
           }
         } else if (action == 'history') {
           if (_running) throw StateError('请等当前任务结束再查看其它任务');
-          await _watch(
-            request['jobId'] as String,
-            historyBrowse: true,
-          );
+          final wanted = request['jobId'] as String;
+          await _watch(wanted, historyBrowse: true);
+          // 上传记录只带单个平台的回执；回到所属构建，把各端的下载链接合并展示。
+          if (_job['operation'] == 'upload') {
+            final source = await _mergeUploadSiblings(client, _job);
+            if (source != null && source != wanted) {
+              await _watch(source, historyBrowse: true);
+            }
+          }
         } else if (action == 'upload') {
           if (_running) throw StateError('请等当前任务结束');
           final args = <String, dynamic>{
@@ -895,6 +984,14 @@ class _PackagingPageState extends State<PackagingPage> {
             args['email'] = request['email'];
           }
           final result = await client.call('iot_upload', args);
+          final uploadId = result['job_id'] as String?;
+          final buildId = _buildJob['job_id'] as String?;
+          if (uploadId != null && buildId != null) {
+            _uploadSources['$_root:$uploadId'] = buildId;
+            while (_uploadSources.length > 200) {
+              _uploadSources.remove(_uploadSources.keys.first);
+            }
+          }
           _flow = '上传任务已提交，正在同步进度…';
           _publish();
           await _watch(
@@ -965,11 +1062,25 @@ class _PackagingPageState extends State<PackagingPage> {
           }
         } else if (action == 'openReceipt') {
           final receipts = _sessionOrLastReceipts();
-          final index = request['index'] as int;
-          if (index < 0 || index >= receipts.length) {
-            throw StateError('无效上传结果');
+          // 优先按链接匹配（只允许已知回执里的安装页），避免列表顺序不一致时打开错的页。
+          final wanted = request['url'] as String?;
+          String? page;
+          if (wanted != null && wanted.isNotEmpty) {
+            for (final row in [..._receipts, ..._sessionOrLastReceipts()]) {
+              if (row['page'] == wanted) {
+                page = wanted;
+                break;
+              }
+            }
           }
-          final uri = Uri.tryParse(receipts[index]['page'] as String? ?? '');
+          if (page == null) {
+            final index = request['index'] as int;
+            if (index < 0 || index >= receipts.length) {
+              throw StateError('无效上传结果');
+            }
+            page = receipts[index]['page'] as String?;
+          }
+          final uri = Uri.tryParse(page ?? '');
           if (uri == null ||
               !{'http', 'https'}.contains(uri.scheme) ||
               uri.host.isEmpty) {

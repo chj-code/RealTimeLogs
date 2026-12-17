@@ -37,8 +37,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "prerequisites\*,INSTALL_RUNTIME.cmd"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+#ifdef Offline
 Source: "..\..\build\windows\prerequisites\vc_redist.x64.exe"; Flags: dontcopy
-Source: "..\..\build\windows\prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy
+#endif
+Source: "..\..\build\windows\prerequisites\{#WebViewInstaller}"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -69,6 +71,7 @@ begin
   Result := HasWebView2Version(HKLM32) or HasWebView2Version(HKCU);
 end;
 
+#ifdef Offline
 function VersionAtLeast(Actual, Required: String): Boolean;
 var
   A, B, I, Dot: Integer;
@@ -105,6 +108,7 @@ begin
   end;
 end;
 
+#endif
 function InstallRuntime(FileName, Arguments: String): String;
 var
   Code: Integer;
@@ -126,6 +130,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+#ifdef Offline
   if not HasVcRuntime then
   begin
     Result := InstallRuntime('vc_redist.x64.exe', '/install /quiet /norestart');
@@ -136,9 +141,14 @@ begin
       Exit;
     end;
   end;
+#endif
   if not HasWebView2 then
   begin
-    Result := InstallRuntime('MicrosoftEdgeWebView2RuntimeInstallerX64.exe', '/silent /install');
+    Result := InstallRuntime('{#WebViewInstaller}', '/silent /install');
+#ifndef Offline
+    if Result <> '' then
+      Result := Result + ' Connect to the internet or use the offline setup.';
+#endif
     if Result <> '' then Exit;
     if not RuntimeRestartRequired and not HasWebView2 then
     begin
