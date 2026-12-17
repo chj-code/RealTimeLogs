@@ -1,10 +1,16 @@
-# Windows x64 logs + translation collaboration release. Run from PowerShell on Windows with Flutter + VS2022.
+﻿# Windows x64 app logs, serial console and translation collaboration. Run from PowerShell on Windows with Flutter + VS2022.
 # Restores pubspec.yaml even if compilation fails; macOS's asset set is untouched.
 [CmdletBinding()]
 param([switch]$SkipSmokeTest)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
+$serialAssets = @('assets/device_log/index.html', 'tool/device_log_bridge.py')
+foreach ($relative in $serialAssets) {
+    if (!(Test-Path -LiteralPath "$root/$relative" -PathType Leaf)) {
+        throw "Missing serial source: $relative. Include the serial files in the checkout or source ZIP."
+    }
+}
 Push-Location $root
 $manifest = Join-Path $root 'pubspec.yaml'
 $original = [IO.File]::ReadAllBytes($manifest)
@@ -22,6 +28,13 @@ try {
 }
 
 $release = Join-Path $root 'build/windows/x64/runner/Release'
+foreach ($relative in $serialAssets) {
+    $asset = "$release/data/flutter_assets/$relative"
+    if (!(Test-Path -LiteralPath $asset -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $asset).Hash -ne (Get-FileHash -LiteralPath "$root/$relative").Hash) {
+        throw "Missing or stale serial asset: $relative"
+    }
+}
 $prereqs = Join-Path $root 'build/windows/prerequisites'
 New-Item -ItemType Directory -Force $prereqs | Out-Null
 
@@ -70,8 +83,9 @@ foreach ($relative in @('assets/packaging', 'tool/export_translation_xlsx.py', '
     if (Test-Path "$release/data/flutter_assets/$relative") { throw "Unexpected full-feature asset: $relative" }
 }
 if (!(Test-Path "$release/data/flutter_assets/assets/translation/maintenance.html")) { throw 'Missing collaboration editor asset' }
+$revision = if (Test-Path "$root/.git") { git -C $root rev-parse HEAD } else { 'source-archive' }
 $metadata = [ordered]@{
-    mode = 'windows-logs-collaboration'; commit = (git -C $root rev-parse HEAD)
+    mode = 'windows-logs-collaboration'; commit = $revision
     minimumVcRuntime = "$minimum"; bundledCrt = "$crtVersion"
     vcInstaller = "$redistVersion"; builtAt = (Get-Date).ToString('o')
     files = @(Get-ChildItem $prereqs -File | ForEach-Object {
@@ -92,9 +106,16 @@ if (!$SkipSmokeTest) {
         if (!$process.Responding) { throw 'Startup smoke test: window is not responding' }
         $logs = Get-ChildItem "$env:APPDATA/FlutterAppConsole/console_logs/*.jsonl" |
             Where-Object { $_.LastWriteTime -ge $startedAt } |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if (!$logs) { throw 'Startup smoke test: no session log' }
-        $entries = Get-Content $logs.FullName -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json }
+            Sort-Object LastWriteTime -Descending
+        $marker = "pid=$($process.Id)"
+        $session = $logs | Where-Object {
+            Select-String -LiteralPath $_.FullName -SimpleMatch -Quiet -Encoding utf8 -Pattern ('"data":"' + $marker + '"')
+        } | Select-Object -First 1
+        if (!$session) { throw 'Startup smoke test: no serial page acknowledgement for this process.' }
+        $entries = Get-Content -LiteralPath $session.FullName -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json }
+        if (!($entries | Where-Object { $_.module -eq 'device-log' -and $_.message -eq 'serial-ui-ready' -and $_.data -eq $marker })) {
+            throw 'Startup smoke test: serial page did not initialize.'
+        }
         if (!($entries | Where-Object { $_.module -eq 'viewer' -and $_.message -eq '日志页面加载完成' })) {
             throw 'Startup smoke test: log viewer JavaScript did not initialize; inspect console_logs.'
         }

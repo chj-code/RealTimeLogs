@@ -30,7 +30,6 @@ class _DevicePreferencesDialogState extends State<DevicePreferencesDialog> {
   String? _busyKey;
   bool _deleting = false;
   String? _error;
-  String? _success;
   String _query = '';
 
   @override
@@ -128,7 +127,6 @@ class _DevicePreferencesDialogState extends State<DevicePreferencesDialog> {
       if (confirmed != true || !mounted) return;
       setState(() {
         _error = null;
-        _success = null;
         _deleting = true;
       });
       final deleted = await widget.server.deleteDevicePreference(
@@ -140,10 +138,7 @@ class _DevicePreferencesDialogState extends State<DevicePreferencesDialog> {
         setState(() => _error = '删除失败：手机未确认键值删除成功');
         return;
       }
-      setState(() {
-        _values.remove(key);
-        _success = '已从手机删除：$key';
-      });
+      setState(() => _values.remove(key));
       widget.onNotify('已从手机删除：$key');
       await _refresh();
     } on TimeoutException {
@@ -246,13 +241,6 @@ class _DevicePreferencesDialogState extends State<DevicePreferencesDialog> {
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 SelectableText(_error!, style: TextStyle(color: scheme.error)),
-              ],
-              if (_success != null) ...[
-                const SizedBox(height: 8),
-                SelectableText(
-                  _success!,
-                  style: TextStyle(color: scheme.primary),
-                ),
               ],
               const SizedBox(height: 12),
               const Divider(height: 1),

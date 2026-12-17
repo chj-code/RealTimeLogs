@@ -53,18 +53,9 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
   void initState() {
     super.initState();
     final saved = PeerTargetStore.load().trim();
-    String host = saved;
-    String port = '8787';
-    final colon = saved.lastIndexOf(':');
-    if (colon > 0) {
-      final p = int.tryParse(saved.substring(colon + 1));
-      if (p != null && p >= 1024 && p <= 65535) {
-        host = saved.substring(0, colon).trim();
-        port = '$p';
-      }
-    }
-    _hostController = TextEditingController(text: host);
-    _portController = TextEditingController(text: port);
+    final target = PeerTarget.tryParse(saved);
+    _hostController = TextEditingController(text: target?.host ?? saved);
+    _portController = TextEditingController(text: '${target?.port ?? 8787}');
   }
 
   @override
@@ -74,23 +65,30 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
     super.dispose();
   }
 
+  void _addressChanged(String value) {
+    if (_error != null) setState(() => _error = null);
+    if (!value.contains(':')) return;
+    final target = PeerTarget.tryParse(value);
+    if (target == null) return;
+    _hostController.value = TextEditingValue(
+      text: target.host,
+      selection: TextSelection.collapsed(offset: target.host.length),
+    );
+    _portController.text = '${target.port}';
+  }
+
   void _submit() {
-    final hostText = _hostController.text.trim();
-    final portText = _portController.text.trim();
-    // 兼容用户在 IP 框里直接粘贴 `IP:端口`
-    PeerTarget? target;
-    if (hostText.contains(':')) {
-      target = PeerTarget.tryParse(hostText);
-    } else {
-      final port = int.tryParse(portText);
-      if (port == null || port < 1024 || port > 65535) {
-        setState(() => _error = '端口需为 1024 ~ 65535 之间的数字');
-        return;
-      }
-      target = PeerTarget.tryParse('$hostText:$port');
+    final host = _hostController.text.trim();
+    final port = PeerTarget.parsePort(_portController.text.trim());
+    if (port == null) {
+      setState(() => _error = '端口需为 1024 ~ 65535 之间的数字');
+      return;
     }
+    final target = PeerTarget.tryParse('$host:$port');
     if (target == null) {
-      setState(() => _error = '请输入正确的对方 IP（如 192.168.1.88）');
+      setState(() => _error = host.contains(':')
+          ? '地址格式无效，请检查 IP 和端口（1024–65535）'
+          : '请输入有效的 IPv4 地址或主机名');
       return;
     }
     PeerTargetStore.save(target.display);
@@ -101,6 +99,7 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.title, style: const TextStyle(fontSize: 15)),
       content: SizedBox(
         width: 400,
@@ -126,12 +125,10 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
                     controller: _hostController,
                     autofocus: true,
                     onSubmitted: (_) => _submit(),
-                    onChanged: (_) {
-                      if (_error != null) setState(() => _error = null);
-                    },
+                    onChanged: _addressChanged,
                     decoration: const InputDecoration(
-                      labelText: '对方电脑 IP',
-                      hintText: '例如 192.168.1.88',
+                      labelText: '对方 IP / 主机名',
+                      hintText: '可粘贴 IP:端口',
                     ),
                   ),
                 ),
@@ -143,7 +140,6 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
                     keyboardType: TextInputType.number,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(5),
                     ],
                     onSubmitted: (_) => _submit(),
                     onChanged: (_) {
@@ -808,7 +804,6 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
   bool _loading = true;
   String? _busyFile;
   String? _busyAction;
-  String? _successBanner;
 
   @override
   void initState() {
@@ -893,8 +888,7 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         bytes: bytes,
       );
       if (!mounted) return;
-      setState(() => _successBanner = '已共享 ${file.name} 至 ${target.display}');
-      widget.onNotify('日志已共享给 ${target.display}');
+      widget.onNotify('已共享 ${file.name} 至 ${target.display}');
     } catch (error) {
       if (mounted) widget.onNotify('共享失败：$error');
     } finally {
@@ -947,7 +941,6 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         ),
       );
       if (savedPath != null && mounted) {
-        setState(() => _successBanner = '下载成功：$savedPath');
         widget.onNotify('下载成功，已保存至：$savedPath');
       }
     } catch (error) {
@@ -980,46 +973,7 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
       content: SizedBox(
         width: 720,
         height: 420,
-        child: Column(
-          children: [
-            if (_successBanner != null)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF3DDC97).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.check_circle_outline,
-                      size: 16,
-                      color: Color(0xFF3DDC97),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _successBanner!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF3DDC97),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            Expanded(child: _buildBody()),
-          ],
-        ),
+        child: _buildBody(),
       ),
       actions: [
         TextButton(

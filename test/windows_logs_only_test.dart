@@ -38,6 +38,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowChannel, (call) async {
           if (call.method == 'isMaximized') return false;
+          if (call.method == 'setPreventClose') return null;
           throw UnsupportedError('Unexpected window call: ${call.method}');
         });
   });
@@ -90,6 +91,9 @@ void main() {
     );
     expect(AppFeatures.logsOnly, AppFeatures.logsOnlyBuild);
     expect(AppFeatures.collaboration, !AppFeatures.logsOnlyBuild);
+    // 设备日志是硬件功能，Windows 发布包传入 WORKSPACE_TOOLS_DISABLED 后仍须可用；
+    // 它只随 LOGS_ONLY 关闭，不受工作区工具标志影响。
+    expect(AppFeatures.deviceLog, !AppFeatures.logsOnlyBuild);
     // Windows 即使传入协作参数也不能进入协作模式。
     TranslationCollaboratorWindow.configure(['--collaborator=123']);
     expect(TranslationCollaboratorWindow.enabled, AppFeatures.workspaceTools);
@@ -115,7 +119,7 @@ void main() {
     expect(find.text('翻译维护'), findsNothing);
     expect(find.text('打包上传'), findsNothing);
     expect(find.text('翻译协作'), findsNothing);
-    expect(find.textContaining('日志工作台'), findsOneWidget);
+    expect(find.textContaining('App端日志'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (w) => [
@@ -163,6 +167,10 @@ void main() {
       expect(find.text('翻译维护'), findsNothing);
       expect(find.text('打包上传'), findsNothing);
       expect(find.text('翻译协作'), findsOneWidget);
+      expect(find.text('硬件设备串口'), findsOneWidget);
+      await tester.tap(find.text('硬件设备串口'));
+      await tester.pump();
+      expect(find.text('● 硬件设备串口'), findsOneWidget);
       final invitation = session.onInvite!({
         'name': 'Tester',
         'address': '127.0.0.1',
@@ -175,6 +183,7 @@ void main() {
       await tester.tap(find.text('接受'));
       await tester.pump();
       expect(await invitation, isTrue);
+      expect(find.text('● 硬件设备串口'), findsNothing);
       expect(find.text('● 翻译协作'), findsOneWidget);
       expect(
         find.byWidgetPredicate(

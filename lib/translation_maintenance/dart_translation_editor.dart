@@ -47,14 +47,18 @@ class DartTranslationEditor {
     return restored;
   }
 
-  Future<void> load(String path, {String? branch}) async {
+  Future<void> load(
+    String path, {
+    String? branch,
+    bool notifyLegacyDrafts = true,
+  }) async {
     await _writes;
     notice = null;
     final all = await _read();
     final key = branch == null ? path : jsonEncode([path, branch]);
     drafts = Map<String, dynamic>.from(all[key] as Map? ?? {});
     hasLegacyDrafts = branch != null && (all[path] as Map? ?? {}).isNotEmpty;
-    if (hasLegacyDrafts) {
+    if (hasLegacyDrafts && notifyLegacyDrafts) {
       notice = [
         ?notice,
         '旧版草稿未记录分支，已保留在 ${file.path}，未自动载入；请使用“恢复旧版草稿”，核对所属分支后再恢复。',
@@ -143,7 +147,7 @@ class DartTranslationEditor {
   }
 
   /// Bundled save tools; rewritten when the app embeds a newer script version.
-  static const _toolsVersion = '3';
+  static const _toolsVersion = '4';
 
   Future<Directory> _toolsDir() async {
     final dir = AppSupportPaths.directory('translation_edit_tools');

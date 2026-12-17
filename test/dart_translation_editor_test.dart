@@ -4,6 +4,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_app_console/translation_maintenance/dart_translation_editor.dart';
 
 void main() {
+  test('启动恢复项目时静默保留旧版草稿，手动打开时仍可提示', () async {
+    final dir = await Directory.systemTemp.createTemp('draft_startup');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/drafts.json');
+    final original = jsonEncode({
+      '/project': {
+        'legacy': {'saved': true},
+      },
+      jsonEncode(['/project', 'main']): {
+        'current': {'saved': false},
+      },
+    });
+    await file.writeAsString(original);
+    final editor = DartTranslationEditor(storage: file);
+    await editor.load('/project', branch: 'main', notifyLegacyDrafts: false);
+    expect(editor.notice, isNull);
+    expect(editor.hasLegacyDrafts, isTrue);
+    expect(editor.drafts.keys, ['current']);
+    expect(await file.readAsString(), original);
+
+    await editor.load('/project', branch: 'main');
+    expect(editor.notice, contains('旧版草稿'));
+
+    await file.rename('${file.path}.bak');
+    await file.writeAsString('{broken');
+    await editor.load('/project', branch: 'main', notifyLegacyDrafts: false);
+    expect(editor.notice, contains('已从备份恢复'));
+    expect(editor.notice, isNot(contains('旧版草稿')));
+  });
+
   test('恢复旧版草稿保留原始记录和当前草稿，恢复项须重新保存', () async {
     final dir = await Directory.systemTemp.createTemp('legacy_restore');
     addTearDown(() => dir.delete(recursive: true));

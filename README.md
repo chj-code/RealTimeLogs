@@ -68,7 +68,7 @@ Windows 发布请在 PowerShell 执行 `./tool/windows/build.ps1`（需要 Flutt
 
 ## 日志共享、镜像与问题报告
 
-- 共享文件先落盘到应用数据目录 `received_logs`，写入成功后才回复发送端；打开失败不会丢文件，可在日志工作台左侧栏点“已接收日志”重试。该目录不会自动清理，请按需要管理。
+- 共享文件先落盘到应用数据目录 `received_logs`，写入成功后才回复发送端；打开失败不会丢文件，可在App端日志左侧栏点“已接收日志”重试。该目录不会自动清理，请按需要管理。
 - 新版桌面端之间的镜像使用帧序号和回执，等待确认与意外断线期间保留待补发数据，重连只补发尚未确认的帧。主动关闭不重连；意外断开仍仅重试一次。
 - 初次镜像携带最近缓存片段，最多 16 MB / 4000 帧；后续补发同样有界。新版每次最多 32 个未确认帧，慢接收端不会无限堆积；超出缓存明确提示日志缺失。旧桌面端可继续连接，但会提示无法确认补发完整性。进程退出后的断点续传不在此范围。
 - “导出问题报告”导出当前筛选结果和筛选条件、会话、时间范围、完整请求/响应内容，附复现步骤填写提示。Markdown 可直接交接；最多 10000 条、日志正文 16 MB，超出需收窄筛选，不静默截断。原有 JSONL/CSV 导出保留。
@@ -92,7 +92,7 @@ macOS「翻译维护」读取项目 Dart 翻译，提供模块筛选、中英对
 
 ## 品牌与本机数据
 
-FlutterAppConsole 集成日志工作台、设备连接、日志共享/镜像，以及翻译编辑和协作。服务已开启表示可以接收连接，不代表当前正在收到日志；设备数另行展示。
+FlutterAppConsole 集成App端日志、设备连接、日志共享/镜像，以及翻译编辑和协作。服务已开启表示可以接收连接，不代表当前正在收到日志；设备数另行展示。
 
 应用展示名和产物名为 `FlutterAppConsole`，Dart 包名为 `flutter_app_console`。macOS Bundle ID 和 Windows 安装标识统一为 `com.biqu.flutterAppConsole`，macOS 测试包为 `com.biqu.flutterAppConsole.RunnerTests`。本机数据目录为 `FlutterAppConsole`（macOS Application Support / Windows APPDATA），MethodChannel 与 WebView 桥接均使用 `flutter_app_console` / `__fac*` 前缀，不迁移旧版 `biqu_logs` 数据。手机 App 导出目录若仍为 `BIQU_Logs`，看板中按真实路径展示。
 
@@ -121,3 +121,38 @@ flutter build macos --release
 ```
 
 macOS 应用版本为 `1.2.0`、构建号为 `12`；Windows EXE 数字版本为 `1.2.0.12`，安装器读取同一 EXE 的版本资源。应用内显示 `v1.2.0+12`，后面附加手动构建日期。热重载不能更新原生版本信息；如显式传入 `--build-name` / `--build-number`，以命令参数为准。
+
+## 分发给其他人（本地自备环境）
+
+打包产物不要求对方安装 Flutter 或拿到源码；串口日志与烧录所需的 Python 桥接脚本已内置在 App 资源里，启动时自动解包到本机数据目录并覆盖更新，对方无需单独放置脚本。对方机器只需自备下列运行环境：
+
+| 依赖 | 用途 | 安装方式 |
+| --- | --- | --- |
+| Python 3.12+ | 运行桥接脚本，全部功能的前提 | macOS：`brew install python@3.12` 或 python.org 官方 pkg；Windows：python.org 安装包勾选 `Add Python to PATH`（也可选 `Install for all users`） |
+| pyserial | 串口枚举与实时日志 | 优先用串口页「环境设置 → 一键安装」，或 `python -m pip install pyserial` |
+| esptool | 芯片检测、擦除与烧录 | 自动匹配本机已安装的工具，也可在串口页「环境设置」中选择工具路径 |
+| USB 转串口驱动 | 让系统识别开发板 | CH340/CH341、CP210x 等按开发板芯片安装；macOS 安装后需在系统设置里允许加载 |
+
+点击窗口右上角的「配置 Python 环境」或版本号，可浏览可执行文件、粘贴路径或自动查找，验证通过后所有工具共用该解释器。首次启动会沿用唯一明确的旧路径；路径冲突或失效时需重新选择。切换时正在运行的任务继续使用原环境，结束后再切换。Windows 的 pyserial 请安装在选中的环境内。固件烧录默认检测共享解释器、PATH、ESP-IDF、PlatformIO 和系统常用安装目录。也可点击「硬件设备串口 → 环境设置 → 选择工具路径」，浏览或粘贴可信的 esptool、esptool.exe 或 esptool.py 完整路径。应用通过 version 验证后记住选择。手动路径失效时请重新选择或点击「恢复自动查找」。选择烧录工具不会修改共享 Python。
+
+「通信参数」设置电脑端的波特率、数据位、校验、停止位、流控和编码。可获得唯一 USB 序列号时按设备记忆，否则按串口名称记忆。停止采集后可监听持续输出的文本来探测波特率，打开串口可能使部分设备复位。探测结果和恢复默认值都需要点击「确认修改」才会保存。
+
+固件烧录会检查镜像内容。带引导程序、标准 0x8000 分区表（含 MD5）和启动应用的合并整包从 0x0 写入，不能跳过芯片校验。单独 ESP-IDF 应用或 OTA 包按设备分区表选址，禁止搭配整片擦除。请核对产品型号并备份，整包会覆盖写入范围内的配置。
+
+### macOS 产物
+
+`flutter build macos --release` 的产物在 `build/macos/Build/Products/Release/FlutterAppConsole.app`。当前为**未签名**包：直接双击会被 Gatekeeper 拦截。对方首次打开二选一：
+
+- 右键（或按住 Control 点击）.app → 「打开」→ 弹出提示后再次点「打开」；
+- 或终端执行 `xattr -cr /path/to/FlutterAppConsole.app` 后再双击。
+
+如需正式分发（无拦截弹窗），后续应配置开发者签名与公证，见「端到端签名/公证」流程（本轮未做）。
+
+### Windows 产物
+
+在 Windows 上执行 `./tool/windows/build.ps1`，产物在 `build/windows/dist/`：
+
+- `FlutterAppConsole-windows-x64-setup.exe`：安装器，内置带微软签名的 VC++ 运行库与 WebView2 离线安装程序；首次安装仍需管理员授权，但对方无需 Flutter、Python 或联网下载运行库。
+- `FlutterAppConsole-windows-x64-portable.zip`：便携版，需先运行目录内 `INSTALL_RUNTIME.cmd` 安装运行库，不是解压即用。
+
+Python / pyserial / esptool 不属于运行库，对方仍按上表自备。设备日志在 Windows 发布包中正常启用（已不受工作区工具裁剪标志影响），构建脚本会校验串口脚本与页面资源确实打进产物。

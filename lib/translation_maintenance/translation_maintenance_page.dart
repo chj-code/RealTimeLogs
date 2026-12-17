@@ -10,7 +10,7 @@ import '../translation/translation_source_opener.dart';
 import '../translation/translation_directory_access.dart';
 import '../translation/translation_excel.dart';
 import '../translation/translation_git_branch.dart';
-import '../translation/translation_preferences.dart';
+import '../translation/translation_python.dart';
 import '../translation/translation_web_view.dart';
 import '../ui/shell_theme.dart';
 import 'dart_translation_reader.dart';
@@ -48,7 +48,7 @@ class _TranslationMaintenancePageState
   ReferenceSearch? unusedRiskSearch;
   Map<String, dynamic> riskEntries = {};
   String? root, sdk;
-  String branch = '', python = 'python3';
+  String branch = '';
   String? pendingNotice;
   bool busy = false;
   bool directSync = false;
@@ -66,7 +66,14 @@ class _TranslationMaintenancePageState
     super.initState();
     collaboration?.addListener(collaborationChanged);
     collaboration?.onReferences = referencesForPeer;
+    PythonEnvironment.shared.addListener(_pythonChanged);
     unawaited(restore());
+  }
+
+  void _pythonChanged() {
+    if (root == null && !busy && PythonEnvironment.shared.version.isNotEmpty) {
+      unawaited(restore());
+    }
   }
 
   void collaborationChanged() {
@@ -96,8 +103,6 @@ class _TranslationMaintenancePageState
   Future<void> restore() async {
     final stamp = revision;
     try {
-      final previous = await TranslationPreferences().load();
-      python = previous['python'] as String? ?? 'python3';
       if (!await settings.exists()) return;
       final data = jsonDecode(await settings.readAsString()) as Map;
       if (!mounted || stamp != revision) return;
@@ -105,7 +110,9 @@ class _TranslationMaintenancePageState
       final path = data['root'] as String?;
       if (path != null) {
         final restored = await access.restore(path);
-        if (mounted && stamp == revision) await load(restored);
+        if (mounted && stamp == revision) {
+          await load(restored, notifyLegacyDrafts: false);
+        }
       }
     } catch (error) {
       if (mounted) flash('$error');
@@ -155,40 +162,7 @@ class _TranslationMaintenancePageState
     };
   }
 
-  bool _isAutomaticPython(String value) =>
-      value == 'python' || value == 'python3' || value.trim().isEmpty;
-
-  bool _looksLikePythonFailure(Object error) {
-    final text = '$error';
-    return text.contains('Python') ||
-        text.contains('python') ||
-        text.contains('未找到可运行的 Python');
-  }
-
-  /// Retries once after clearing a broken explicit interpreter preference.
-  Future<T> _withPythonFallback<T>(
-    Future<T> Function() run, {
-    String? project,
-  }) async {
-    try {
-      return await run();
-    } catch (error) {
-      if (!_looksLikePythonFailure(error) || _isAutomaticPython(python)) {
-        rethrow;
-      }
-      final previous = python;
-      python = 'python3';
-      await TranslationPreferences().save(
-        project ?? root,
-        false,
-        python: python,
-      );
-      flash('已配置的 Python「$previous」不可用，已改回自动探测并重试');
-      return await run();
-    }
-  }
-
-  Future<void> load(String path) async {
+  Future<void> load(String path, {bool notifyLegacyDrafts = true}) async {
     if (!mounted) return;
     final stamp = ++revision;
     riskRevision++;
@@ -202,13 +176,14 @@ class _TranslationMaintenancePageState
       pendingNotice = null;
     });
     try {
-      final data = await _withPythonFallback(
-        () => reader.read(path, sdk: sdk, python: python),
-        project: path,
-      );
+      final data = await reader.read(path, sdk: sdk);
       final git = await TranslationGitBranch.read(path);
       if (!mounted || stamp != revision) return;
-      await editor.load(path, branch: git.branch);
+      await editor.load(
+        path,
+        branch: git.branch,
+        notifyLegacyDrafts: notifyLegacyDrafts,
+      );
       if (!mounted || stamp != revision) return;
       final next = Map<String, dynamic>.from(data['entries'] as Map);
       final sameProject =
@@ -294,13 +269,11 @@ class _TranslationMaintenancePageState
       unusedRiskSearch?.cancel();
       try {
         final onlyUnused = checkUnused && selected!.length == 1;
-        final report = await _withPythonFallback(
-          () => riskReader.read(
-            checkedRoot,
-            sdk: sdk,
-            python: python,
-            risks: !onlyUnused,
-          ),
+        final report = await riskReader.read(
+          checkedRoot,
+          sdk: sdk,
+
+          risks: !onlyUnused,
         );
         if (!mounted || stamp != riskRevision || root != checkedRoot) {
           return {'cancelled': true};
@@ -309,13 +282,7 @@ class _TranslationMaintenancePageState
           // Always read current Dart resources, including newly added translations.
           final resources = onlyUnused
               ? report
-              : await _withPythonFallback(
-                  () => riskReader.read(
-                    checkedRoot,
-                    sdk: sdk,
-                    python: python,
-                  ),
-                );
+              : await riskReader.read(checkedRoot, sdk: sdk);
           if (!mounted || stamp != riskRevision || root != checkedRoot) {
             return {'cancelled': true};
           }
@@ -428,10 +395,7 @@ class _TranslationMaintenancePageState
       } finally {
         if (mounted) setState(() => busy = false);
       }
-      return {
-        ...result,
-        'state': webState(noticeOverride: result['notice'] as String?),
-      };
+      return {...result, 'state': webState()};
     }
     if ([
       'draft',
@@ -531,9 +495,7 @@ class _TranslationMaintenancePageState
         final orphanKeys = keys.where((k) => !entries.containsKey(k)).toList();
         final activeKeys = keys.where((k) => entries.containsKey(k)).toList();
         if (activeKeys.isEmpty) {
-          return {
-            'error': '所选草稿对应的翻译已移除，请在「失效草稿」中丢弃后重试',
-          };
+          return {'error': '所选草稿对应的翻译已移除，请在「失效草稿」中丢弃后重试'};
         }
         if (kind == 'save') {
           setState(() => busy = true);
@@ -578,14 +540,13 @@ class _TranslationMaintenancePageState
           // Direct auto-sync skips both full-project extracts (uses in-memory
           // baseline + AST patch only). Manual sync keeps post-write verify.
           final fast = kind == 'autoSync';
-          final result = await _withPythonFallback(
-            () => editor.save(
-              activeKeys,
-              python: python,
-              sdk: sdk,
-              baselineEntries: fast ? entries : null,
-              verify: !fast,
-            ),
+          final result = await editor.save(
+            activeKeys,
+            python: PythonEnvironment.shared.path,
+
+            sdk: sdk,
+            baselineEntries: fast ? entries : null,
+            verify: !fast,
           );
           for (final key in activeKeys) {
             editor.drafts.remove(key);
@@ -637,7 +598,7 @@ class _TranslationMaintenancePageState
             item.key: Map<String, dynamic>.from(item.value as Map),
         };
         final bytes = kind == 'excel'
-            ? await TranslationExcel.buildKeyZhEn(data, python: python)
+            ? await TranslationExcel.buildKeyZhEn(data)
             : Uint8List.fromList(
                 utf8.encode(
                   const JsonEncoder.withIndent('  ').convert({
@@ -678,10 +639,7 @@ class _TranslationMaintenancePageState
         split: request['split'] == true,
       );
       if (sheets.isEmpty) throw StateError('请至少选择一个有内容的模块');
-      final bytes = await TranslationExcel.buildWorkbook(
-        sheets,
-        python: python,
-      );
+      final bytes = await TranslationExcel.buildWorkbook(sheets);
       final saved = await FilePicker.saveFile(
         dialogTitle: '导出翻译 Excel',
         fileName: 'dart_translations.xlsx',
@@ -707,8 +665,8 @@ class _TranslationMaintenancePageState
         throw StateError('Excel 文件不能超过 20 MB');
       }
       final bytes = await input.readAsBytes();
-      final rows = await TranslationExcel.readWorkbook(bytes, python: python);
-      final current = await reader.read(root!, python: python, sdk: sdk);
+      final rows = await TranslationExcel.readWorkbook(bytes);
+      final current = await reader.read(root!, sdk: sdk);
       final disk = Map<String, dynamic>.from(current['entries'] as Map);
       final differences = translationExcelChanges(rows, disk, editor.drafts);
       excelReview = {
@@ -726,7 +684,7 @@ class _TranslationMaintenancePageState
         review['branch'] != branch) {
       throw StateError('请重新导入并查看差异');
     }
-    final current = await reader.read(root!, python: python, sdk: sdk);
+    final current = await reader.read(root!, sdk: sdk);
     final keys = (request['keys'] as List).cast<String>().toSet();
     final next = translationExcelDrafts(
       review,
@@ -785,7 +743,7 @@ class _TranslationMaintenancePageState
       return {'state': webState()};
     }
     if (kind == 'mergePreview') {
-      final current = await reader.read(root!, sdk: sdk, python: python);
+      final current = await reader.read(root!, sdk: sdk);
       final disk = Map<String, dynamic>.from(current['entries'] as Map);
       mergeReview = {
         'id': id,
@@ -808,7 +766,7 @@ class _TranslationMaintenancePageState
         review['branch'] != branch) {
       throw StateError('请重新查看提交差异');
     }
-    final current = await reader.read(root!, sdk: sdk, python: python);
+    final current = await reader.read(root!, sdk: sdk);
     if (!translationEqual(current['entries'], review['disk']) ||
         !translationEqual(editor.drafts, review['drafts'])) {
       throw StateError('原文或本地草稿已改变，请重新查看提交差异');
@@ -868,6 +826,7 @@ class _TranslationMaintenancePageState
 
   @override
   void dispose() {
+    PythonEnvironment.shared.removeListener(_pythonChanged);
     collaboration?.removeListener(collaborationChanged);
     collaboration?.onReferences = null;
     revision++;

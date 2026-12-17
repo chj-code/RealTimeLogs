@@ -23,7 +23,11 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Build log-only Windows package with offline runtimes
+      - name: Check serial console and collaboration in Windows release mode
+        shell: pwsh
+        run: flutter test --dart-define=WORKSPACE_TOOLS_DISABLED=true test/windows_logs_only_test.dart
+
+      - name: Build Windows package with offline runtimes
         shell: pwsh
         run: ./tool/windows/build.ps1
 

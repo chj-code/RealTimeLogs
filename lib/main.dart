@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
+import 'translation/translation_python.dart';
 import 'app_features.dart';
 import 'console_log/console_log.dart';
 import 'translation/translation_collaborator_window.dart';
@@ -17,6 +18,7 @@ Future<void> main(List<String> arguments) async {
   }
   WidgetsFlutterBinding.ensureInitialized();
   await ConsoleLog.start();
+  if (!AppFeatures.logsOnly) await PythonEnvironment.shared.load();
   // macOS Debug/Release 均为非沙箱应用。文件选择插件默认仍检查
   // user-selected 沙箱权限，需要在首次选择/保存文件前明确跳过此检查。
   if (Platform.isMacOS) {

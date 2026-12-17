@@ -48,6 +48,7 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
   bool _loading = true;
   String? _busyPath;
   late Color _accent = widget.accent;
+  final _customHex = TextEditingController();
   late final TextEditingController _hexCtrl = TextEditingController(
     text: ThemeStore.hex(widget.accent),
   );
@@ -64,6 +65,7 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
 
   @override
   void dispose() {
+    _customHex.dispose();
     _hexCtrl.dispose();
     super.dispose();
   }
@@ -78,7 +80,8 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
 
   Future<void> _pickCustomColor() async {
     var draft = _accent;
-    final hexCtrl = TextEditingController(text: ThemeStore.hex(draft));
+    _customHex.text = ThemeStore.hex(draft);
+    String? validationError;
     final picked = await showDialog<Color>(
       context: context,
       builder: (ctx) {
@@ -87,12 +90,14 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
             void sync(Color next) {
               setLocal(() {
                 draft = next;
-                hexCtrl.text = ThemeStore.hex(next);
+                validationError = null;
+                _customHex.text = ThemeStore.hex(next);
               });
             }
 
             final hsl = HSLColor.fromColor(draft);
             return AlertDialog(
+              scrollable: true,
               title: const Text('自定义主题色', style: TextStyle(fontSize: 15)),
               content: SizedBox(
                 width: 360,
@@ -134,15 +139,25 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
                     ),
                     const SizedBox(height: 6),
                     TextField(
-                      controller: hexCtrl,
-                      decoration: const InputDecoration(
+                      controller: _customHex,
+                      onChanged: (_) {
+                        if (validationError != null) {
+                          setLocal(() => validationError = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        errorText: validationError,
                         labelText: '十六进制颜色',
                         hintText: '#2F7CF6',
                         isDense: true,
                       ),
                       onSubmitted: (raw) {
                         final parsed = ThemeStore.parseHex(raw);
-                        if (parsed != null) sync(parsed);
+                        if (parsed == null) {
+                          setLocal(() => validationError = '颜色格式无效，例如 #2F7CF6');
+                        } else {
+                          sync(parsed);
+                        }
                       },
                     ),
                   ],
@@ -155,7 +170,11 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
                 ),
                 FilledButton(
                   onPressed: () {
-                    final parsed = ThemeStore.parseHex(hexCtrl.text) ?? draft;
+                    final parsed = ThemeStore.parseHex(_customHex.text);
+                    if (parsed == null) {
+                      setLocal(() => validationError = '颜色格式无效，例如 #2F7CF6');
+                      return;
+                    }
                     Navigator.pop(ctx, parsed);
                   },
                   child: const Text('应用'),
@@ -166,8 +185,7 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
         );
       },
     );
-    hexCtrl.dispose();
-    if (picked != null) _applyAccent(picked);
+    if (mounted && picked != null) _applyAccent(picked);
   }
 
   @override
@@ -177,13 +195,16 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
   }
 
   Future<void> _reload() async {
-    setState(() => _loading = true);
-    final items = await ConsoleLog.store.listSessions();
     if (!mounted) return;
-    setState(() {
-      _sessions = items;
-      _loading = false;
-    });
+    setState(() => _loading = true);
+    try {
+      final items = await ConsoleLog.store.listSessions();
+      if (mounted) setState(() => _sessions = items);
+    } catch (error) {
+      if (mounted) widget.onNotify('读取控制台日志失败：$error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   String _formatBytes(int bytes) {
@@ -202,6 +223,7 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
     setState(() => _busyPath = item.file.path);
     try {
       final text = await item.file.readAsString();
+      if (!mounted) return;
       await widget.openLogText('控制台 · ${item.name}', text);
       if (mounted) Navigator.of(context).pop();
       widget.onNotify('已在日志分析器中打开：${item.name}');
@@ -229,8 +251,12 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
   }
 
   Future<void> _copyPath(ConsoleLogSessionInfo item) async {
-    await Clipboard.setData(ClipboardData(text: item.file.path));
-    widget.onNotify('已复制路径');
+    try {
+      await Clipboard.setData(ClipboardData(text: item.file.path));
+      widget.onNotify('已复制路径');
+    } catch (error) {
+      widget.onNotify('复制路径失败：$error');
+    }
   }
 
   Future<void> _delete(ConsoleLogSessionInfo item) async {
@@ -244,8 +270,14 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
         title: const Text('删除控制台日志'),
         content: Text('确定删除 ${item.name}？此操作不可恢复。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('删除')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('删除'),
+          ),
         ],
       ),
     );
@@ -267,8 +299,14 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
         title: const Text('清空历史控制台日志'),
         content: const Text('将删除除当前会话外的全部控制台日志。手机 App 日志不受影响。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('清空')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('清空'),
+          ),
         ],
       ),
     );
@@ -287,192 +325,193 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dir = ConsoleLog.store.root.path;
+    final preferences = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '主题色',
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '所有页面共用主题色，支持自定义 HEX 色值。',
+          style: TextStyle(
+            fontSize: 12,
+            color: scheme.onSurface.withValues(alpha: 0.7),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final color in ThemeStore.presetAccents)
+              Tooltip(
+                message: ThemeStore.hex(color),
+                child: InkWell(
+                  onTap: () => _applyAccent(color),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: color.toARGB32() == _accent.toARGB32()
+                            ? scheme.onSurface
+                            : scheme.outline.withValues(alpha: 0.45),
+                        width: color.toARGB32() == _accent.toARGB32() ? 2.4 : 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            OutlinedButton.icon(
+              onPressed: _pickCustomColor,
+              icon: const Icon(Icons.colorize, size: 16),
+              label: const Text('自定义'),
+            ),
+            SizedBox(
+              width: 108,
+              child: TextField(
+                controller: _hexCtrl,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  labelText: 'HEX',
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                ),
+                onSubmitted: (raw) {
+                  final parsed = ThemeStore.parseHex(raw);
+                  if (parsed != null) {
+                    _applyAccent(parsed);
+                  } else {
+                    widget.onNotify('颜色格式无效，请使用如 #2F7CF6');
+                    _hexCtrl.text = ThemeStore.hex(_accent);
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          '控制台日志',
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '仅记录本桌面应用运行信息，与手机推送日志、已接收共享日志分开存放。',
+          style: TextStyle(
+            fontSize: 12,
+            color: scheme.onSurface.withValues(alpha: 0.7),
+          ),
+        ),
+        const SizedBox(height: 4),
+        SelectableText(
+          dir,
+          style: TextStyle(
+            fontSize: 11,
+            color: scheme.onSurfaceVariant,
+            fontFamily: 'monospace',
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+    );
     return AlertDialog(
       title: const Text('设置', style: TextStyle(fontSize: 16)),
       content: SizedBox(
         width: 560,
         height: 520,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '主题色',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
+        child: ListView.separated(
+          itemCount: _loading || _sessions.isEmpty ? 2 : _sessions.length + 1,
+          separatorBuilder: (_, _) =>
+              Divider(height: 1, color: scheme.outline.withValues(alpha: 0.35)),
+          itemBuilder: (_, index) {
+            if (index == 0) return preferences;
+            if (_loading || _sessions.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: _loading
+                      ? const CircularProgressIndicator(strokeWidth: 2)
+                      : const Text('暂无控制台日志'),
+                ),
+              );
+            }
+            final i = index - 1;
+            final item = _sessions[i];
+            final busy = _busyPath == item.file.path;
+            return ListTile(
+              dense: true,
+              title: Text(item.name, style: const TextStyle(fontSize: 13)),
+              subtitle: Text(
+                '${_formatTime(item.modified)} · ${_formatBytes(item.bytes)}'
+                '${item.isCurrent ? ' · 当前会话' : ''}',
+                style: const TextStyle(fontSize: 11),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '作用于壳层、日志、翻译与打包页。可点选常用色，或自定义任意颜色。',
-              style: TextStyle(
-                fontSize: 12,
-                color: scheme.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final color in ThemeStore.presetAccents)
-                  Tooltip(
-                    message: ThemeStore.hex(color),
-                    child: InkWell(
-                      onTap: () => _applyAccent(color),
-                      borderRadius: BorderRadius.circular(18),
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: color.toARGB32() == _accent.toARGB32()
-                                ? scheme.onSurface
-                                : scheme.outline.withValues(alpha: 0.45),
-                            width: color.toARGB32() == _accent.toARGB32()
-                                ? 2.4
-                                : 1,
-                          ),
+              trailing: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: '在分析器中打开',
+                          icon: const Icon(Icons.open_in_new, size: 18),
+                          onPressed: _busyPath == null
+                              ? () => _open(item)
+                              : null,
                         ),
-                      ),
-                    ),
-                  ),
-                OutlinedButton.icon(
-                  onPressed: _pickCustomColor,
-                  icon: const Icon(Icons.colorize, size: 16),
-                  label: const Text('自定义'),
-                ),
-                SizedBox(
-                  width: 108,
-                  child: TextField(
-                    controller: _hexCtrl,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      labelText: 'HEX',
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                    ),
-                    onSubmitted: (raw) {
-                      final parsed = ThemeStore.parseHex(raw);
-                      if (parsed != null) {
-                        _applyAccent(parsed);
-                      } else {
-                        widget.onNotify('颜色格式无效，请使用如 #2F7CF6');
-                        _hexCtrl.text = ThemeStore.hex(_accent);
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              '控制台日志',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '仅记录本桌面应用运行信息，与手机推送日志、已接收共享日志分开存放。',
-              style: TextStyle(
-                fontSize: 12,
-                color: scheme.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-            const SizedBox(height: 4),
-            SelectableText(
-              dir,
-              style: TextStyle(
-                fontSize: 11,
-                color: scheme.onSurfaceVariant,
-                fontFamily: 'monospace',
-              ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: scheme.outline.withValues(alpha: 0.5)),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-                    : _sessions.isEmpty
-                    ? const Center(child: Text('暂无控制台日志'))
-                    : ListView.separated(
-                        itemCount: _sessions.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          color: scheme.outline.withValues(alpha: 0.35),
+                        IconButton(
+                          tooltip: '显示文件',
+                          icon: const Icon(Icons.folder_open, size: 18),
+                          onPressed: () => _reveal(item),
                         ),
-                        itemBuilder: (_, i) {
-                          final item = _sessions[i];
-                          final busy = _busyPath == item.file.path;
-                          return ListTile(
-                            dense: true,
-                            title: Text(
-                              item.name,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                            subtitle: Text(
-                              '${_formatTime(item.modified)} · ${_formatBytes(item.bytes)}'
-                              '${item.isCurrent ? ' · 当前会话' : ''}',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            trailing: busy
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  )
-                                : Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: '在分析器中打开',
-                                        icon: const Icon(Icons.open_in_new, size: 18),
-                                        onPressed: () => _open(item),
-                                      ),
-                                      IconButton(
-                                        tooltip: '显示文件',
-                                        icon: const Icon(Icons.folder_open, size: 18),
-                                        onPressed: () => _reveal(item),
-                                      ),
-                                      IconButton(
-                                        tooltip: '复制路径',
-                                        icon: const Icon(Icons.copy, size: 18),
-                                        onPressed: () => _copyPath(item),
-                                      ),
-                                      IconButton(
-                                        tooltip: item.isCurrent ? '当前会话不可删' : '删除',
-                                        icon: const Icon(Icons.delete_outline, size: 18),
-                                        onPressed: item.isCurrent
-                                            ? null
-                                            : () => _delete(item),
-                                      ),
-                                    ],
-                                  ),
-                          );
-                        },
-                      ),
-              ),
-            ),
-          ],
+                        IconButton(
+                          tooltip: '复制路径',
+                          icon: const Icon(Icons.copy, size: 18),
+                          onPressed: () => _copyPath(item),
+                        ),
+                        IconButton(
+                          tooltip: item.isCurrent ? '当前会话不可删' : '删除',
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          onPressed: item.isCurrent || _busyPath != null
+                              ? null
+                              : () => _delete(item),
+                        ),
+                      ],
+                    ),
+            );
+          },
         ),
       ),
       actions: [
         TextButton(
-          onPressed: _sessions.where((s) => !s.isCurrent).isEmpty
+          onPressed:
+              _loading ||
+                  _busyPath != null ||
+                  !_sessions.any((s) => !s.isCurrent)
               ? null
               : _clearOthers,
           child: const Text('清空历史'),
         ),
-        TextButton(onPressed: _reload, child: const Text('刷新')),
+        TextButton(
+          onPressed: _loading ? null : _reload,
+          child: const Text('刷新'),
+        ),
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('关闭'),

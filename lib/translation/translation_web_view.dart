@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../ui/app_toast.dart';
 import '../webview/app_web_view_environment.dart';
 
 /// 与日志分析器使用同一 WebView 插件及结构化桥接；不向网页开放任意文件或命令。
@@ -70,18 +71,23 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     }
   }
 
+  // macOS / Windows 插件会为创建和加载回调分别包装同一个平台控制器。
+  bool _isCurrent(InAppWebViewController controller) =>
+      mounted && identical(controller.platform, web?.platform);
+
   Future<void> _publish() async {
-    if (!ready || web == null) return;
+    final controller = web;
+    if (!ready || controller == null) return;
     final revision = widget.state['revision'];
     if (revision != null && revision == _publishedRevision) return;
     _publishedRevision = revision;
     try {
-      await web!.evaluateJavascript(
+      await controller.evaluateJavascript(
         source:
             'window.translationHost&&window.translationHost(JSON.parse(${jsonEncode(jsonEncode(widget.state))}))',
       );
     } catch (e) {
-      if (mounted) setState(() => error = '更新翻译页面失败：$e');
+      if (_isCurrent(controller)) setState(() => error = '页面更新失败：$e');
     }
   }
 
@@ -150,7 +156,35 @@ class _TranslationWebViewState extends State<TranslationWebView> {
 
   @override
   Widget build(BuildContext context) {
-    if (error != null) return Center(child: Text(error!));
+    if (error != null) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SelectableText(error!),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.refresh),
+                label: const Text('重新加载'),
+                onPressed: () {
+                  _wheelTimer?.cancel();
+                  setState(() {
+                    ready = false;
+                    _publishedRevision = null;
+                    web = null;
+                    html = null;
+                    error = null;
+                  });
+                  unawaited(_load());
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (html == null) return const Center(child: CircularProgressIndicator());
     Widget view = InAppWebView(
       webViewEnvironment: AppWebViewEnvironment.instance,
@@ -169,7 +203,9 @@ class _TranslationWebViewState extends State<TranslationWebView> {
           ? NavigationActionPolicy.ALLOW
           : NavigationActionPolicy.CANCEL,
       onWebViewCreated: (controller) {
+        ready = false;
         web = controller;
+        AppToast.bindWebView(context, controller);
         controller.addJavaScriptHandler(
           handlerName: 'translation',
           callback: (args) async {
@@ -186,15 +222,16 @@ class _TranslationWebViewState extends State<TranslationWebView> {
           },
         );
       },
-      onLoadStop: (_, _) async {
+      onLoadStop: (controller, _) async {
+        if (!_isCurrent(controller)) return;
         ready = true;
         _publishedRevision = null;
         await _publish();
-        await _pushAccent();
+        if (_isCurrent(controller)) await _pushAccent();
       },
-      onReceivedError: (_, request, failure) {
-        if (request.isForMainFrame == true && mounted) {
-          setState(() => error = '翻译页面加载失败：${failure.description}');
+      onReceivedError: (controller, request, failure) {
+        if (request.isForMainFrame == true && _isCurrent(controller)) {
+          setState(() => error = '页面加载失败：${failure.description}');
         }
       },
     );

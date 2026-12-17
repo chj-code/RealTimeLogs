@@ -84,6 +84,14 @@ class _Common {
         self.assertIn('快写', self.path.read_text(encoding='utf-8'))
         self.assertEqual(marker.read_text(encoding='utf-8').strip(), '0')
 
+    def test_autosync_preserves_external_edit(self):
+        self.path.write_text(self.path.read_text().replace('Items', 'Objects'))
+        original = self.path.read_bytes()
+        change = self.change('common.count', {'zh': '数量 {{count}}', 'en': 'Total {{count}}'})
+        with self.assertRaisesRegex(ValueError, '外部修改'):
+            save.save(self.root, [change], SDK, baseline=self.entries, verify=False)
+        self.assertEqual(self.path.read_bytes(), original)
+
     def test_external_same_entry_conflict(self):
         self.path.write_text(self.path.read_text().replace('Title', 'External'))
         original = self.path.read_bytes()

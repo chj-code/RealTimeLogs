@@ -22,6 +22,43 @@ String literal(List<dynamic> segments) {
   return '${result.toString()}"';
 }
 
+// 与提取器相同，区分字面量和插值变量，合并相邻的文本片段。
+List<Map<String, String>> readTemplate(Expression expression) {
+  final parts = <Map<String, String>>[];
+  void addText(String value) {
+    if (value.isEmpty) return;
+    if (parts.isNotEmpty && parts.last.containsKey('text')) {
+      parts.last['text'] = parts.last['text']! + value;
+    } else {
+      parts.add({'text': value});
+    }
+  }
+
+  void read(Expression node) {
+    if (node is SimpleStringLiteral) {
+      addText(node.value);
+    } else if (node is AdjacentStrings) {
+      node.strings.forEach(read);
+    } else if (node is StringInterpolation) {
+      for (final element in node.elements) {
+        if (element is InterpolationString) {
+          addText(element.value);
+        } else if (element is InterpolationExpression &&
+            element.expression is SimpleIdentifier) {
+          parts.add({'parameter': (element.expression as SimpleIdentifier).name});
+        } else {
+          throw FormatException('翻译插值已变化，请刷新后核对');
+        }
+      }
+    } else {
+      throw FormatException('翻译表达式已变化，请刷新后核对');
+    }
+  }
+
+  read(expression);
+  return parts;
+}
+
 Future<void> main() async {
   try {
     final input =
@@ -33,36 +70,16 @@ Future<void> main() async {
       if (parsed.errors.isNotEmpty) throw FormatException('源文件存在语法错误');
       final patches = <({int start, int end, String text})>[];
       for (final edit in group['edits']) {
-        final key = edit['key'] as String?;
-        final expectedName = key?.split('.').last;
-        var methods = parsed.unit.declarations
+        final key = edit['key'] as String;
+        final expectedName = key.split('.').last;
+        final methods = parsed.unit.declarations
             .whereType<ClassDeclaration>()
             .expand((c) => c.members.whereType<MethodDeclaration>())
-            .where(
-              (m) =>
-                  parsed.lineInfo.getLocation(m.offset).lineNumber ==
-                  edit['line'],
-            )
+            .where((m) => m.name.lexeme == expectedName &&
+                parsed.lineInfo.getLocation(m.offset).lineNumber == edit['line'])
             .toList();
-        String methodName(MethodDeclaration m) => '${m.name}';
-        if (expectedName != null &&
-            (methods.length != 1 || methodName(methods.single) != expectedName)) {
-          // Line numbers from a stale baseline can drift; fall back to method name.
-          methods = parsed.unit.declarations
-              .whereType<ClassDeclaration>()
-              .expand((c) => c.members.whereType<MethodDeclaration>())
-              .where((m) => methodName(m) == expectedName)
-              .toList();
-        }
         if (methods.length != 1) {
-          throw FormatException(
-            expectedName == null
-                ? '无法唯一定位翻译方法'
-                : '无法唯一定位翻译方法：$expectedName（行号或方法名不匹配）',
-          );
-        }
-        if (expectedName != null && methodName(methods.single) != expectedName) {
-          throw FormatException('翻译方法名与 key 不匹配：$expectedName');
+          throw FormatException('$key 定义位置已变化，请刷新后重试，草稿已保留');
         }
         final body = methods.single.body;
         Expression? expression;
@@ -98,7 +115,11 @@ Future<void> main() async {
         }
         final templates = edit['templates'] as Map;
         if (fields.length != templates.length) throw FormatException('翻译字段不匹配');
+        final before = edit['before'] as Map;
         for (final field in fields.entries) {
+          if (jsonEncode(readTemplate(field.value)) != jsonEncode(before[field.key])) {
+            throw FormatException('$key 已被外部修改，请刷新后核对，草稿已保留');
+          }
           patches.add((
             start: field.value.offset,
             end: field.value.end,

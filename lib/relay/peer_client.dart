@@ -18,6 +18,12 @@ class PeerTarget {
 
   Uri get wsUri => Uri(scheme: 'ws', host: host, port: port, path: '/peer');
 
+  static int? parsePort(String raw) {
+    if (!RegExp(r'^[0-9]{1,5}$').hasMatch(raw)) return null;
+    final port = int.parse(raw);
+    return port >= 1024 && port <= 65535 ? port : null;
+  }
+
   /// 解析用户输入：`192.168.1.88` 或 `192.168.1.88:8787`。
   static PeerTarget? tryParse(String raw, {int defaultPort = 8787}) {
     final text = raw.trim();
@@ -25,15 +31,18 @@ class PeerTarget {
     String host = text;
     int port = defaultPort;
     final colon = text.lastIndexOf(':');
-    if (colon > 0) {
-      final maybePort = int.tryParse(text.substring(colon + 1));
-      if (maybePort == null || maybePort < 1024 || maybePort > 65535) {
-        return null;
-      }
+    if (colon >= 0) {
+      final maybePort = parsePort(text.substring(colon + 1));
+      if (maybePort == null) return null;
       host = text.substring(0, colon).trim();
       port = maybePort;
     }
-    if (host.isEmpty || host.contains(RegExp(r'\s'))) return null;
+    if (port < 1024 || port > 65535 || host.isEmpty || host.length > 253) {
+      return null;
+    }
+    // 共享、镜像和协作只接受 IPv4 或主机名，避免把错误端口当作主机的一部分。
+    final label = RegExp(r'^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$');
+    if (!host.split('.').every(label.hasMatch)) return null;
     if (RegExp(r'^[0-9.]+$').hasMatch(host)) {
       final parts = host.split('.');
       if (parts.length != 4) return null;

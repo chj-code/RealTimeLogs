@@ -1,0 +1,2258 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>硬件设备串口</title><style>
+:root{
+  color-scheme:light;
+  --bg:#f4f7fb;--panel:#fff;--panel2:#eef3f9;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
+  --accent:#2f7cf6;--accent-bg:#e8f2ff;--accent-deep:#1f5fd0;
+  --bad:#e5484d;--good:#1a7f37;--warn:#d4890a;--info:#2f7cf6;--debug:#6b7685;
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#12161d;--panel:#1a2029;--panel2:#222a35;--text:#e6ebf2;--muted:#93a0b2;--line:#2e3744;--line-soft:#26303c;
+  --accent:#7eb0ff;--accent-bg:#1a2f55;--accent-deep:#5b8fef;
+  --bad:#ff6b6f;--good:#7ee2a8;--warn:#e0a045;--info:#7eb0ff;--debug:#93a0b2;
+}
+*{box-sizing:border-box}
+input,select,button{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);padding:7px 10px}
+button{cursor:pointer;transition:border-color .15s,background .15s,color .15s;white-space:nowrap}
+button:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 40%,var(--line));background:var(--accent-bg);color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,#000);border-color:transparent;color:#fff}
+button.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+button.on{color:var(--accent);border-color:var(--accent);background:var(--accent-bg)}
+html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{font:13px/1.5 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;position:fixed;inset:0}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.hidden{display:none!important}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+.toolbar{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tool-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.tool-check input{width:15px;height:15px;padding:0;accent-color:var(--accent);cursor:pointer}
+.brand{font-size:15px;font-weight:750;color:var(--accent);display:flex;align-items:center;gap:7px;white-space:nowrap}
+.brand .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.brand .dot.live{background:var(--good);box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 18%,transparent)}
+.dot.err{background:var(--bad)}
+#status{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+#status.live{font-size:13px;font-weight:750;color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--good) 35%,var(--panel));border-radius:999px;padding:4px 11px}
+#status.live::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 14%,transparent)}
+#status.failed{color:var(--bad);font-weight:600}
+.spacer{flex:1}
+
+.content{flex:1;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px;padding:12px;overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel>h3{flex:none;margin:0;padding:11px 13px;border-bottom:1px solid var(--line-soft);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:space-between}
+.panel .body{padding:12px;overflow:auto;min-height:0}
+.dev-meta{font-size:11px;color:var(--muted);margin:2px 0 10px;display:flex;justify-content:space-between;gap:8px}
+.dev-group{margin:0 0 14px}
+.dev-group h4{font-size:11px;color:var(--muted);margin:0 0 6px;font-weight:700;letter-spacing:.3px}
+.dev-row{border:1px solid var(--line-soft);border-radius:8px;padding:7px 9px;margin-bottom:5px;background:var(--panel2)}
+.dev-row.hl{border-color:color-mix(in srgb,var(--good) 45%,var(--line));background:color-mix(in srgb,var(--good) 7%,var(--panel))}
+.dev-name{font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.dev-line{font-size:11px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+.dev-chip{font-size:11px;color:var(--accent);margin-top:4px}
+.dev-driver{font-size:11px;color:var(--warn);margin-top:2px}
+.dev-badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good);margin-left:6px}
+.port-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:6px}
+.port-dot.virtual{background:var(--muted)}
+.dev-empty{font-size:12px;color:var(--muted);padding:6px 2px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{border:1px solid var(--line-soft);border-radius:10px;padding:9px 11px;background:var(--panel2)}
+.stat .k{font-size:11px;color:var(--muted)}
+.stat .v{font-size:18px;font-weight:750;font-variant-numeric:tabular-nums;margin-top:2px}
+.stat.good .v{color:var(--good)}
+.stat.warn .v{color:var(--warn)}
+.stat.bad .v{color:var(--bad)}
+.bar-row{display:grid;grid-template-columns:56px 1fr 34px;gap:7px;align-items:center;margin:6px 0;font-size:12px}
+.bar{height:7px;background:var(--panel2);border-radius:5px;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:5px;background:var(--accent)}
+.tag-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.chart-wrap{width:100%;height:150px}
+.chart-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px}
+.chart-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.metric-note{font-size:11px;color:var(--muted);margin-top:8px}
+
+.main{display:flex;flex-direction:column;min-height:0}
+.filters{flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel)}
+.filters .filter-row{display:flex;align-items:center;gap:6px;width:100%;flex-wrap:wrap}
+.filter-row input[type=search]{min-width:105px;flex:1;padding:5px 8px;font-size:12px;border-radius:7px}
+#tagFilter{max-width:145px;min-width:94px}
+#sideOverview .bar-row{width:100%;padding:4px;border:0;margin:1px 0;text-align:left;grid-template-columns:minmax(60px,1fr) 1fr 32px;border-radius:6px}
+.bar-row .small{text-align:right}
+#toggleSide{padding:0 7px;border-radius:6px;font-size:16px}
+#expandSide{display:none}
+.content.collapsed:not(.wide){grid-template-columns:30px minmax(0,1fr)}
+.collapsed .side>:not(#expandSide){display:none}
+.collapsed #expandSide{display:flex;flex:1;flex-direction:column;align-items:center;gap:10px;padding:10px 0;border:none;color:var(--muted);font-weight:600}
+#expandSide span{writing-mode:vertical-rl;letter-spacing:2px}
+@media(max-width:760px){.content{grid-template-columns:200px minmax(0,1fr)}.logrow{gap:4px;padding:3px 6px}.viewtab{padding-inline:8px}}
+dialog{width:min(700px,94vw);max-height:90vh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:15px;color:var(--text);background:var(--panel);padding:0;box-shadow:0 18px 64px #0003}
+dialog::backdrop{background:rgba(10,18,32,.46)}
+dialog header{display:flex;align-items:center;justify-content:space-between;background:var(--panel);padding:12px 18px;position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line-soft)}
+dialog h2{font-size:15px;margin:0}
+.closeDialog{padding:0 8px;font-size:19px;border-radius:7px;color:var(--muted)}
+.dialog-body{padding:16px 18px;overflow-wrap:anywhere}
+.toast-fallback{position:fixed;z-index:1000;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:min(420px,88vw);padding:12px 16px;border-radius:10px;box-shadow:0 4px 18px #0004;background:var(--text);color:var(--panel);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;pointer-events:none}
+.dialog-body .dev-meta{align-items:center;font-size:12px}
+.dialog-body .flash-card{margin-bottom:16px}
+#serialConfig{width:min(620px,94vw)}
+#serialOverview{background:var(--accent-bg);color:var(--text);padding:10px 12px;border-radius:9px;font-size:12px;line-height:1.6}
+#serialSummary{font-size:13px;font-weight:600}
+#serialIntro{margin:4px 0}
+#serialHelp summary{padding:2px 0;color:var(--accent);width:fit-content}
+#serialHelp p{margin:6px 0 0}
+#serialHelp b{margin-right:8px}
+#serialConfig[open]{display:flex;flex-direction:column;overflow:hidden}
+#serialConfig .dialog-body{overflow:auto;overscroll-behavior:contain}
+#serialConfig header,#serialConfig .serial-footer{flex:none}
+.serial-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;margin:16px 0}
+.serial-fields label{display:grid;gap:5px;color:var(--muted);font-size:12px}
+.serial-fields select{width:100%;color:var(--text);font-size:13px}
+#serialBaud{min-width:0;width:100%;font-size:13px}
+.serial-fields label{color:var(--text);font-weight:600}
+.serial-fields small,.serial-fields select,.serial-fields input{font-weight:400}
+.serial-fields small{font-size:11px;color:var(--muted)}
+.serial-probe{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-soft);padding-top:12px;margin-bottom:10px}
+.serial-probe div{flex:1;font-size:12px;color:var(--muted)}
+#resetSerial{margin-right:auto}
+#serialConfig .serial-footer{background:var(--panel);padding:12px 18px;margin:0;border-top:1px solid var(--line-soft)}
+@media(max-width:490px){.serial-fields{grid-template-columns:1fr}}
+.serial-footer{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:16px}
+.serial-footer button{min-width:80px}
+@media(max-height:720px){
+  #serialConfig .dialog-body,#serialConfig header,#serialConfig .serial-footer{padding:9px 16px}
+  #serialOverview{padding:7px 11px}
+  .serial-fields{gap:8px 16px;margin:10px 0}
+  .serial-fields label{gap:3px}
+  .serial-fields select,#serialBaud{padding:5px 8px}
+  .serial-probe{padding-top:8px;margin-bottom:6px}
+}
+@media(max-height:590px){
+  #serialConfig{max-height:97vh}
+  #serialConfig .dialog-body,#serialConfig header,#serialConfig .serial-footer{padding-block:6px}
+  #serialIntro{margin:1px 0}
+  .serial-fields{margin:7px 0;row-gap:6px}
+}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;background:var(--panel)}
+.chip.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent);font-weight:700}
+.loglist{flex:1;min-height:0;overflow:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.logrow{display:grid;grid-template-columns:92px 58px 96px 1fr;gap:8px;padding:2px 12px;border-bottom:1px solid var(--line-soft);align-items:baseline}
+.logrow:hover{background:var(--panel2)}
+.logrow .tm{color:var(--muted)}
+.logrow .lv{font-weight:700;text-align:center;border-radius:5px;font-size:11px}
+.lv.error{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.lv.warning{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.lv.info{color:var(--info);background:color-mix(in srgb,var(--info) 12%,transparent)}
+.lv.debug,.lv.verbose{color:var(--debug);background:color-mix(in srgb,var(--debug) 12%,transparent)}
+.logrow .tg{color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logrow .msg{white-space:pre-wrap;overflow-wrap:anywhere}
+.logrow .msg.has-metric{color:var(--good)}
+.json-toggle,.json-copy{padding:1px 6px;border-radius:5px;font-size:11px;font-weight:600;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,var(--line));background:var(--accent-bg)}
+.json-toggle{margin-right:6px;vertical-align:baseline}
+.json-toggle::before{content:'▸ ';font-size:11px}
+.json-toggle[aria-expanded=true]::before{content:'▾ '}
+.json-detail{grid-column:1/-1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;cursor:default;margin:2px 0 7px;overflow:hidden}
+.json-head{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:var(--panel2);color:var(--text);font-size:12px}
+.json-tree{padding:8px 12px;max-height:min(36vh,360px);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.7;cursor:text;user-select:text}
+.json-tree summary{padding:0;font-weight:400}
+.json-tree details[open]>summary>.json-fold{display:none}
+.json-tree summary::marker{color:var(--muted)}
+.json-children{border-left:1px solid var(--line);padding-left:16px;margin-left:5px}
+.json-key{color:color-mix(in srgb,var(--accent) 80%,var(--text));font-weight:600}
+.json-string{color:var(--good)}
+.json-number{color:#94521a}
+.json-bool{color:#8b42bd}
+.json-null,.json-fold{color:var(--muted)}
+:root[data-theme=dark] .json-number{color:#ffc477}
+:root[data-theme=dark] .json-bool{color:#d5a8ff}
+
+.empty{padding:40px;text-align:center;color:var(--muted)}
+
+/* 主视图切换 */
+.viewtabs{display:inline-flex;gap:3px;align-items:center;padding:3px;background:var(--panel2);border:1px solid var(--line-soft);border-radius:10px;margin-left:5px}
+.viewtabs .viewtab{padding:5px 15px;font-size:14px;border:0;background:transparent;color:var(--muted);font-weight:500;border-radius:7px}
+.viewtabs .viewtab.on,.viewtabs .viewtab.on:hover:not(:disabled){background:var(--tab-selected,color-mix(in srgb,var(--accent) 78%,#092350));color:#fff;font-weight:800;box-shadow:0 2px 5px #0002}
+:root[data-theme=dark] .viewtabs{--tab-selected:color-mix(in srgb,var(--accent) 43%,#081d40)}
+.device-actions,.log-storage{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.device-actions{justify-content:flex-end;gap:6px}
+.log-storage{justify-content:space-between;gap:6px;margin-bottom:12px;padding-bottom:11px;border-bottom:1px solid var(--line-soft)}
+.device-actions button,#openHistory{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 1px 2px #00000008}
+#openHistory{padding:5px 8px}
+.device-actions svg,#openHistory svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#historyDialog{width:min(880px,94vw)}
+.history-actions{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.history-actions button{font-size:12px;padding:5px 10px;border-radius:7px}
+.history-entry{display:grid;grid-template-columns:minmax(145px,1fr) minmax(100px,1fr) 78px 80px 18px;gap:10px;align-items:center;text-align:left;width:100%;padding:11px 12px;margin-top:7px;font-size:12px}
+.history-entry span{overflow:hidden;text-overflow:ellipsis}
+.history-entry span:last-child{color:var(--accent);font-size:17px;text-align:right}
+.history-entry.current{border-color:var(--accent);background:var(--accent-bg)}
+#historyText{height:min(60vh,560px);margin:0;user-select:text;font-size:12px;line-height:1.65}
+#historyTitle{font-weight:600;flex:1;min-width:120px}
+@media(max-width:620px){
+  .history-entry{grid-template-columns:1fr 1fr;gap:4px;white-space:normal}
+  .history-entry span:last-child{display:none}
+  .device-actions{padding-inline:8px;gap:5px}
+  .device-actions button{padding:5px 7px}
+}
+/* 固件烧录 */
+.flashview{flex:1;min-height:0;overflow:auto;padding:16px}
+#flashEnvWarn{margin:0 0 14px;overflow-wrap:anywhere}
+.flash-grid{display:grid;grid-template-columns:clamp(320px,30%,420px) minmax(0,1fr);gap:14px;min-height:100%}
+.flash-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;padding:14px}
+.flash-card h4{font-size:12px;color:var(--muted);margin:0 0 10px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+.fw-path{font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--muted);background:var(--panel2);border-radius:8px;padding:8px;margin:8px 0;overflow-wrap:anywhere}
+.fw-path.busy{color:var(--accent);border:1px solid var(--accent-bg)}
+.field{display:flex;flex-direction:column;gap:5px;margin:11px 0}
+.field>label{font-size:12px;color:var(--muted)}
+.field input,.field select{width:100%}
+.check{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin:8px 0;cursor:pointer}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.flash-results{display:flex;flex-direction:column;gap:14px}
+.flash-results .flash-card:first-child{container-type:inline-size}
+@container (min-width:376px) and (max-width:759px){.flash-results .info-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.flash-progress{flex:1;display:flex;flex-direction:column}
+#flashTerm{flex:1 0 200px;min-height:200px;height:auto}
+#flashWarning{line-height:1.65}
+#flashActions button{padding:7px 9px}
+#doFlash{flex:1}
+#advanced{padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}
+#advanced h4{margin-bottom:6px}
+#advanced input{accent-color:var(--accent)}
+#eraseFlash{padding:5px 10px;margin-top:3px;font-size:12px}
+.info-item{border:1px solid var(--line-soft);border-radius:8px;padding:8px 10px;background:var(--panel2)}
+.info-item .ik{font-size:11px;color:var(--muted)}
+.info-item .iv{font-size:13px;font-weight:700;margin-top:2px;overflow-wrap:anywhere}
+.iv.bad,.iv.muted{font-size:13px;font-weight:400;padding:8px 10px;line-height:1.5}
+.iv.bad{color:var(--bad)}
+.iv.muted{color:var(--muted)}
+.match-ok{color:var(--good)}
+.match-bad{color:var(--bad)}
+.match-wait{color:var(--muted)}
+.verdict{border-radius:10px;padding:11px 13px;font-size:12px;margin:10px 0;border:1px solid var(--line-soft)}
+.verdict.ok{background:color-mix(in srgb,var(--good) 9%,var(--panel));border-color:color-mix(in srgb,var(--good) 30%,var(--line))}
+.verdict.bad{background:color-mix(in srgb,var(--bad) 9%,var(--panel));border-color:color-mix(in srgb,var(--bad) 30%,var(--line))}
+.verdict.warn{background:color-mix(in srgb,var(--warn) 10%,var(--panel));border-color:color-mix(in srgb,var(--warn) 30%,var(--line))}
+.flash-progress{--progress-tone:var(--muted)}
+.flash-progress[data-state=flashing],.flash-progress[data-state=detecting],.flash-progress[data-state=reading]{--progress-tone:var(--accent)}
+.flash-progress[data-state=done]{--progress-tone:var(--good)}
+.flash-progress[data-state=error]{--progress-tone:var(--bad)}
+.flash-progress h4{margin-bottom:5px}
+.flash-readout{display:flex;align-items:center;gap:12px;justify-content:space-between;color:var(--progress-tone)}
+#flashText{font-size:16px;font-weight:700;overflow-wrap:anywhere;white-space:pre-wrap}
+#flashPct{flex:none;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.3}
+.progress{height:16px;border-radius:9px;background:color-mix(in srgb,var(--progress-tone) 12%,var(--panel2));overflow:hidden;border:1px solid color-mix(in srgb,var(--progress-tone) 25%,var(--line-soft));margin:9px 0 14px}
+.progress>i{display:block;border-radius:inherit;height:100%;background:var(--progress-tone);transition:width .2s}
+.term{font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line-soft);border-radius:8px;padding:9px 11px;height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+.term .empty{color:var(--muted)}
+.notice-warn{font-size:11px;color:var(--warn);margin-top:8px}
+/* 环境设置 */
+.env-item{border:1px solid var(--line-soft);border-radius:10px;padding:10px 11px;margin-bottom:9px;background:var(--panel2)}
+.env-item.ok{border-color:color-mix(in srgb,var(--good) 35%,var(--line))}
+.env-item.bad{border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+.env-item.warn{border-color:color-mix(in srgb,var(--warn) 35%,var(--line))}
+.env-head{display:flex;align-items:center;gap:7px;font-size:12px}
+.env-mark{width:17px;height:17px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;background:var(--muted);flex:none}
+.env-item.ok .env-mark{background:var(--good)}
+.env-item.bad .env-mark{background:var(--bad)}
+.env-item.warn .env-mark{background:var(--warn)}
+.env-tag{margin-left:auto;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 6px;white-space:nowrap}
+.env-detail{font-size:11px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
+.env-hint{font-size:11px;margin-top:7px;color:var(--text)}
+.env-hint code{display:block;margin-top:3px;padding:6px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line-soft);font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:var(--accent)}
+.env-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.env-actions button{padding:4px 9px;font-size:11px}
+.install-card .term{height:110px}
+@media(max-width:900px){.flashview{padding:9px}.flash-grid{gap:9px;grid-template-columns:300px minmax(0,1fr)}.flash-card{padding:11px}.flash-results{gap:9px}}
+@media(max-width:660px){.flash-grid{grid-template-columns:minmax(0,1fr)}}
+
+.main,.side,.flash-grid>*{min-width:0}
+.toolbar{gap:8px}.toolbar .row{gap:6px}
+.toolbar select{max-width:240px}
+.view-settings,.rate-control{display:inline-flex;align-items:center;gap:6px}
+.view-settings{gap:12px;flex-wrap:wrap}
+.rate-control{white-space:nowrap}
+.toolbar #flashBaud,.toolbar #readBaud{padding:6px 7px;font-variant-numeric:tabular-nums}
+.baud-field{position:relative;display:flex;width:106px;align-items:stretch;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+.baud-field:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg)}
+.toolbar #baud{position:relative;z-index:1;width:76px;padding:6px 7px;border:none;border-right:1px solid var(--line);border-radius:0;outline:none;font-variant-numeric:tabular-nums}
+/* 让原生菜单与整个输入框等宽，仅右侧箭头区域响应选择。 */
+.toolbar #bauds{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.toolbar #bauds:disabled{cursor:default}
+#bauds option{color:var(--text);background:var(--panel)}
+#bauds option:checked{color:var(--accent);background:var(--accent-bg)}
+.baud-field::after{content:"";position:absolute;right:10px;top:calc(50% - 5px);width:6px;height:6px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}
+#port{min-width:128px}
+.toolbar label,.filters label{font-size:12px;color:var(--muted)}
+.filters button,.filters select,.log-tools button{padding:4px 9px;font-size:12px;border-radius:7px}
+.filters{gap:6px;padding:9px 12px}
+.log-tools{display:flex;align-items:center;gap:6px;padding:7px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
+.loglist{font-size:var(--log-size,12px);min-height:80px}
+.logrow{grid-template-columns:8em 4em 7em minmax(0,1fr);cursor:pointer}
+.logrow.binary + .logrow.binary{display:none}
+.logrow.binary .msg{color:var(--muted)}
+.hide-time .tm{display:none}.hide-time .logrow{grid-template-columns:4em 7em minmax(0,1fr)}
+mark{color:var(--text);background:color-mix(in srgb,var(--warn) 42%,transparent)}
+#trend{flex:none;max-height:32%;overflow:auto;border-bottom:1px solid var(--line-soft)}
+summary{cursor:pointer;font-weight:600;padding:9px 12px}
+#trend .body{padding:0 12px 8px}.chart-wrap{height:110px}
+#trend summary span{margin-left:10px;font-weight:400}
+.content.wide{grid-template-columns:minmax(0,1fr)}
+.wide .side,.wide #trend,body.focus .toolbar{display:none}
+.main>.log-header{gap:9px 12px;padding:8px 12px;flex-wrap:wrap;justify-content:flex-start}
+.log-caption{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.log-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-left:auto;justify-content:flex-end}
+.log-actions select{font-size:12px}
+.main{container-type:inline-size}
+@container (max-width:680px){
+  .log-actions button,.log-actions select{padding:4px 6px}
+  .filter-row .chips,.log-actions{gap:3px}
+  .chips .chip{padding:4px 6px}
+  .main .log-header{gap:6px}
+  .capture-controls button{padding:4px 7px}
+}
+@container (max-width:510px){
+  .log-actions{width:100%}
+  .log-caption{margin-right:auto}
+}
+#rate,#countText{font-size:12px;font-weight:400;color:var(--muted)}
+#logOptions{margin:0;padding:8px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line-soft)}
+@media(max-width:1100px){.brand{font-size:13px;gap:5px}.toolbar{padding:8px}.content{grid-template-columns:244px minmax(0,1fr);gap:8px;padding:8px}.chip{padding:4px 7px}.logrow{grid-template-columns:8em 4em 5em minmax(0,1fr)}}
+@media(max-width:960px){
+  .toolbar{gap:6px}
+  .toolbar input:not([type=checkbox]),.toolbar select,.toolbar button{padding:5px 8px}
+  .toolbar #port{max-width:min(215px,30vw)}
+}
+@media(max-width:1360px){
+  .toolbar .row{order:1;flex-basis:100%}
+  .toolbar .viewtab{padding:5px 11px}
+  .toolbar .row{padding-top:2px}
+}
+@media(max-width:820px){
+  .toolbar .device-actions button{padding:5px 7px;gap:4px}
+  .toolbar .device-actions{gap:4px}
+  .toolbar #status.live{padding:4px 7px}
+}
+@media(max-width:710px){
+  .toolbar #reconnectLabel{order:2}
+  .toolbar .row{flex-basis:auto;flex:1 1 465px}
+  .toolbar #port{max-width:145px}
+  .toolbar .viewtab{padding-inline:8px}
+}
+@media(max-height:620px){.main{overflow:auto}.main>h3{padding:6px 12px}.filters,.log-tools{padding:5px 8px}.empty{padding:18px}}
+#sendPanel{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:7px 12px;background:var(--panel);border-bottom:1px solid var(--line-soft);font-size:12px}
+#sendPanel select,#sendPanel button{padding:4px 7px;border-radius:7px}
+#sendPanel{flex:none;border-top:1px solid var(--line-soft)}
+#sendText{min-width:130px;flex:1}
+#commands{max-width:120px}
+.capture-controls{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.capture-controls .tool-check{margin-left:3px;font-weight:500}
+#stop:not(:disabled){color:var(--bad);border-color:color-mix(in srgb,var(--bad) 42%,var(--line))}
+.capture-controls button{padding:4px 10px;border-radius:7px;font-size:12px;font-weight:500}
+#rate{flex:1 1 90px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right}
+.main{overflow:auto}
+.logrow.match{background:var(--accent-bg)}
+#logOptions select{padding:3px}
+#searchNav{display:flex;gap:3px}
+#searchNav button{padding:3px 7px}
+#viewDiagnosis{overflow-wrap:anywhere}
+#viewDiagnosis .flash-card{min-width:0;margin-bottom:12px}
+#viewDiagnosis h3,#journalDialog h3{font-size:14px;margin:4px 0 8px}
+.diag-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr);gap:12px}
+.diag-reference{margin:12px 0 8px}
+#readState{margin:10px 0;color:var(--accent)}
+#readMeter{flex:1 1 120px;min-width:85px;accent-color:var(--accent)}
+#readStatus,#readTiming{font-variant-numeric:tabular-nums}
+#readState{flex-wrap:wrap}
+#diagMap{margin:14px 0;display:flex;overflow:hidden;border-radius:6px;background:var(--panel2);height:18px}
+#diagMap span{box-shadow:inset -1px 0 var(--panel)}
+.diag-chip{display:inline-block;height:9px;width:9px;border-radius:2px;margin-right:6px}
+#diagResult .info-grid{margin:10px 0;grid-template-columns:repeat(auto-fit,minmax(138px,1fr))}
+#diagResult .iv{white-space:normal;overflow-wrap:anywhere}
+#diagResult code,#diagParts code,#flashBook code{font-size:11px;user-select:text}
+#diagResult,#diagParts,#diagIssues,#deviceBook,#flashBook{user-select:text}
+.diag-item{border-top:1px solid var(--line-soft);padding:10px 0}
+.diag-item:first-child{border:0}
+.diag-item .muted,#diagIssues .muted,#backupNote{margin-top:6px}
+.diag-item b{min-width:0;overflow-wrap:anywhere}
+.diag-ok{color:var(--good)}.diag-warn{color:var(--warn)}.diag-bad{color:var(--bad)}
+#backupSelection{max-width:min(45vw,310px)}
+#journalDialog{width:min(800px,94vw)}
+#journalFilter{width:100%;margin-bottom:12px}
+#flashBook,#deviceBook{max-height:28vh;overflow:auto;margin-bottom:18px;padding-right:6px}
+@media(max-width:870px){.diag-grid{grid-template-columns:minmax(0,1fr);gap:0}}
+@media(max-width:780px){
+  .toolbar .row{flex-basis:100%}
+  .toolbar .view-settings{gap:5px}
+  .toolbar .viewtab{padding-inline:6px}
+  .toolbar #port{max-width:135px}
+}
+</style></head><body>
+
+<div class="toolbar">
+  <div class="brand"><span class="dot" id="liveDot"></span>硬件设备串口</div>
+  <div class="row">
+    <label for="port">串口</label><select id="port" title="串口"></select>
+    <button id="refresh" title="重新扫描串口" disabled>扫描</button>
+    <div class="view-settings">
+      <div class="viewtabs" role="group" aria-label="串口视图">
+        <button class="viewtab on" data-view="logs" aria-pressed="true">实时日志</button>
+        <button class="viewtab" data-view="flash" aria-pressed="false">固件烧录</button>
+        <button class="viewtab" data-view="diagnosis" aria-pressed="false">设备诊断</button>
+      </div>
+      <div class="rate-control" id="logRate">
+        <label for="baud">日志波特率</label>
+        <div class="baud-field">
+          <input id="baud" type="text" inputmode="numeric" value="115200" autocomplete="off" title="与设备日志输出速率保持一致。烧录速度请在「固件烧录」中设置">
+          <select id="bauds" aria-label="选择常用波特率" title="选择常用波特率">
+            <option value="" disabled hidden>自定义</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>230400</option><option>460800</option><option>921600</option>
+          </select>
+        </div>
+      </div>
+      <div class="rate-control hidden" id="flashRate">
+        <label for="flashBaud">烧录波特率</label>
+        <select id="flashBaud" title="仅用于烧录。写入不稳定时请降低速率。">
+          <option value="115200">115200 · 兼容</option>
+          <option value="230400">230400</option>
+          <option value="460800" selected>460800 · 推荐</option>
+          <option value="921600">921600 · 高速</option>
+        </select>
+      </div>
+      <div class="rate-control hidden" id="readRate">
+        <label for="readBaud">读取波特率</label>
+        <select id="readBaud" title="仅用于读取 Flash。传输中断时可降至 115200。">
+          <option value="115200">115200 · 兼容</option>
+          <option value="230400">230400</option>
+          <option value="460800" selected>460800 · 推荐</option>
+          <option value="921600">921600 · 高速</option>
+        </select>
+      </div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="device-actions">
+    <button id="params" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>通信参数
+    </button>
+    <button id="openDevice" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M9 9h6v6H9z"/></svg>设备信息
+    </button>
+    <button id="openEnv" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8 12l3 3 5-6"/></svg>环境设置
+    </button>
+  </div>
+  <span class="small muted" id="status" role="status">未连接</span>
+  <label class="tool-check" id="reconnectLabel"><input type="checkbox" id="reconnect">断线重连</label>
+</div>
+
+
+<dialog id="historyDialog" aria-labelledby="historyHeading">
+  <header><h2 id="historyHeading">历史日志</h2><button class="closeDialog" aria-label="关闭历史日志">×</button></header>
+  <div class="dialog-body">
+    <div id="historyIndex">
+      <div class="history-actions">
+        <span id="historySummary" class="small muted"></span><div class="spacer"></div>
+        <button id="historyFolder">打开日志目录</button><button id="historyRefresh">刷新</button>
+      </div>
+      <div id="historyList"></div>
+    </div>
+    <div id="historyDetail" class="hidden">
+      <div class="history-actions">
+        <button id="historyBack">返回列表</button><span id="historyTitle"></span>
+        <button id="historyPrev">上一页</button><span id="historyPage" class="muted"></span><button id="historyNext">下一页</button>
+      </div>
+      <pre id="historyText" tabindex="0" class="term"></pre>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="serialConfig" aria-labelledby="serialConfigTitle" aria-describedby="serialIntro">
+  <header><h2 id="serialConfigTitle">通信参数</h2><button class="closeDialog" aria-label="关闭通信参数">×</button></header>
+  <div class="dialog-body">
+    <div id="serialOverview">
+      <div id="serialSummary"></div>
+      <p id="serialIntro">这里显示电脑端的收发设置。应用不会从设备读取这些参数，也不会修改设备固件。</p>
+      <details id="serialHelp">
+        <summary>如何选择参数和排查乱码？</summary>
+        <p id="serialMeaning"></p>
+        <p><b>首次连接</b>优先使用设备说明书中的参数。没有说明时，可以先试 115200、8N1、无流控、UTF-8。</p>
+        <p><b>整行乱码</b>先核对波特率，再检查数据位、校验和停止位。设备持续输出文本时可自动探测波特率。</p>
+        <p><b>只有中文乱码</b>如果英文和数字正常，先核对编码。设备使用 GBK 时，将编码改为 GBK。</p>
+        <p><b>收不到日志</b>确认选对串口、设备正在输出数据，且流控与设备要求一致。静默设备无法自动探测速率。</p>
+        <p><b>保存设置</b>点击「确认修改」才会保存，包括恢复默认和探测结果。取消或关闭会放弃修改。</p>
+      </details>
+    </div>
+    <div class="serial-fields">
+      <label>波特率 <input id="serialBaud" inputmode="numeric" autocomplete="off" list="serialPresets"><small>决定通信速度，需与设备一致。</small></label>
+      <label>数据位 <select id="bits"><option>8</option><option>7</option><option>6</option><option>5</option></select><small>每次传输的有效数据位数，通常选 8。</small></label>
+      <label>校验 <select id="parity"><option value="N">无</option><option value="E">偶</option><option value="O">奇</option></select><small>用奇偶校验检测传输错误，通常选「无」。</small></label>
+      <label>停止位 <select id="stops"><option>1</option><option>2</option></select><small>标记一帧数据结束，通常选 1 位。</small></label>
+      <label>流控 <select id="flow"><option value="none">无</option><option value="hardware">RTS/CTS</option><option value="software">XON/XOFF</option></select><small>控制收发节奏，设备未要求时选「无」。</small></label>
+      <label>编码 <select id="encoding"><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select><small>决定如何把文字和字节相互转换。</small></label>
+    </div>
+    <datalist id="serialPresets"></datalist>
+    <div class="serial-probe">
+      <button id="probeBaud">自动探测波特率</button>
+      <div id="probeHint" role="status"></div>
+    </div>
+    <div class="muted small" id="paramHint"></div>
+  </div>
+    <div class="serial-footer">
+      <button id="resetSerial">恢复默认</button>
+      <button id="cancelSerial">取消</button>
+      <button id="confirmSerial" class="primary" disabled>确认修改</button>
+    </div>
+</dialog>
+<dialog id="sideDevice" aria-labelledby="sideDeviceTitle">
+  <header><h2 id="sideDeviceTitle">设备信息</h2><button class="closeDialog" aria-label="关闭设备信息">×</button></header>
+  <div class="dialog-body">
+      <div class="flash-card">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h4 style="margin:0"><span id="devicePort"></span></h4>
+          <button id="readDeviceInfo" class="small" title="读取芯片/Flash/MAC/安全配置，读取期间会停止实时采集">读取设备信息</button>
+        </div>
+        <div class="small muted" style="margin:6px 0 8px">读取约需十几秒，会停止当前采集，可能使设备复位，不写入 Flash。</div>
+        <div id="deviceInfoBox" class="info-grid"><div class="iv muted" style="grid-column:1/-1">尚未读取芯片、Flash、MAC 和安全配置。</div></div>
+        <div id="deviceInfoRaw" class="term hidden" style="margin-top:8px"></div>
+      </div>
+
+      <div class="dev-meta">
+        <span id="scanMeta">尚未扫描</span>
+        <button id="rescan" disabled class="small" style="padding:3px 9px" title="重新扫描设备">重新扫描</button>
+      </div>
+      <div class="dev-group">
+        <h4>串口节点</h4>
+        <div id="scanPorts"></div>
+      </div>
+      <div class="dev-group">
+        <h4>USB 设备树</h4>
+        <div id="scanDevices"></div>
+      </div>
+      <div class="dev-group">
+        <h4>诊断</h4>
+        <div id="scanDiagnosis"></div>
+      </div>
+  </div>
+</dialog>
+<dialog id="sideEnv" aria-labelledby="sideEnvTitle">
+  <header><h2 id="sideEnvTitle">环境设置</h2><button class="closeDialog" aria-label="关闭环境设置">×</button></header>
+  <div class="dialog-body">
+      <div class="dev-meta">
+        <span id="envMeta">尚未检测</span>
+        <button id="recheckEnv" class="small" style="padding:3px 9px" title="重新检测运行环境">重新检测</button>
+      </div>
+      <div id="envSummary" style="margin-bottom:10px"></div>
+      <div id="envQuickBar" class="btn-row" style="margin-bottom:10px"></div>
+      <div id="envList"></div>
+      <div class="flash-card install-card" id="installCard" style="display:none">
+        <h4 id="installTitle">安装进度</h4>
+        <div id="installMsg" class="small muted" style="margin-bottom:6px"></div>
+        <div class="term" id="installTerm"></div>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="cancelInstall" class="small">取消安装</button>
+        </div>
+      </div>
+  </div>
+</dialog>
+
+<div class="content" id="viewLogs">
+  <div class="panel side">
+    <h3>日志概览<button id="toggleSide" title="收起概览" aria-label="收起概览">«</button></h3>
+    <button id="expandSide" title="展开概览" aria-label="展开概览">»<span>概览</span></button>
+    <div class="body" id="sideOverview">
+      <div class="log-storage" id="logStorage">
+        <label class="tool-check" title="将之后收到的全部日志分批写入本机，筛选和暂停显示不影响自动保存">
+          <input type="checkbox" id="record" checked disabled>自动保存日志
+        </label>
+        <button id="openHistory" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h6M12 7v5l3 2"/></svg>历史日志
+        </button>
+      </div>
+      <div class="stat-grid">
+        <div class="stat"><div class="k">累计接收</div><div class="v" id="sReceived">0</div></div>
+        <div class="stat good"><div class="k">当前保留</div><div class="v" id="sRetained">0</div></div>
+        <div class="stat bad"><div class="k">错误</div><div class="v" id="sError">0</div></div>
+        <div class="stat warn"><div class="k">警告</div><div class="v" id="sWarn">0</div></div>
+      </div>
+      <h4 class="small muted" style="margin:16px 0 6px">级别分布</h4>
+      <div id="levelBars"></div>
+      <h4 class="small muted" style="margin:16px 0 6px">模块分布</h4>
+      <div id="tagBars"></div>
+    </div>
+  </div>
+
+  <div class="panel main">
+    <details id="trend" class="hidden"><summary>内存趋势<span class="small muted">最近 120 个采样点</span></summary>
+    <div class="body" style="padding:10px 12px">
+      <div id="chart" class="chart-wrap"></div>
+      <div class="chart-legend">
+        <span><i style="background:var(--accent)"></i>可用内存</span>
+        <span><i style="background:var(--good)"></i>最低可用</span>
+        <span><i style="background:var(--warn)"></i>最大连续块</span>
+        <span><i style="background:var(--muted)"></i>堆总量</span>
+      </div>
+      <div id="metricNote" class="metric-note">等待包含内存指标的日志行…</div>
+    </div>
+    </details>
+    <h3 class="log-header">
+      <span class="capture-controls">
+        <button id="start" class="primary">开始采集</button>
+        <button id="stop" disabled>停止</button>
+        <button id="pause">暂停显示</button>
+        <label class="tool-check"><input type="checkbox" id="autoScroll" checked>跟随最新</label>
+      </span>
+      <span class="log-caption">实时日志 <span id="countText"></span></span>
+      <span id="rate"></span>
+    </h3>
+    <div class="filters">
+      <div class="filter-row">
+        <div class="chips" id="levelChips">
+          <span class="chip on" data-level="all">全部</span>
+          <span class="chip" data-level="error">错误</span>
+          <span class="chip" data-level="warning">警告</span>
+          <span class="chip" data-level="info">信息</span>
+          <span class="chip" data-level="debug">调试</span>
+          <span class="chip" data-level="verbose">详细</span>
+        </div>
+        <div class="log-actions">
+          <button id="importLog">导入</button>
+          <select id="scope" aria-label="复制与导出范围"><option value="filtered">筛选结果</option><option value="all">全部缓存</option></select>
+          <button id="copyRows">复制</button>
+          <button id="save">导出</button>
+          <button id="clear" class="danger">清空</button>
+        </div>
+      </div>
+      <div class="filter-row">
+        <select id="tagFilter" aria-label="按模块筛选"></select>
+        <input id="search" type="search" aria-label="包含关键词" placeholder="包含关键词或模块">
+        <input id="exclude" type="search" aria-label="排除关键词" placeholder="排除词，用 | 分隔">
+        <span id="searchNav" class="hidden"><button id="prevHit" title="上一条">↑</button><button id="nextHit" title="下一条">↓</button></span><button id="resetFilters">重置</button>
+      </div>
+    </div>
+    <div id="loglist" class="loglist" tabindex="0"></div>
+    <div id="sendPanel" class="hidden">
+      <select id="sendMode" aria-label="发送格式"><option>文本</option><option>HEX</option></select>
+      <input id="sendText" placeholder="发送内容" autocomplete="off" maxlength="16384">
+      <select id="ending" aria-label="行尾"><option value="none">无行尾</option><option>CR</option><option>LF</option><option>CRLF</option></select>
+      <select id="commands" aria-label="发送历史与收藏"></select><button id="favorite">收藏</button>
+      <button id="sendNow" class="primary">发送到设备</button>
+    </div>
+    <div id="logOptions" class="hidden">
+      <label class="tool-check"><input type="checkbox" id="showTime" checked>时间戳</label>
+      <label class="tool-check"><input type="checkbox" id="showNoise">噪声字节 (HEX)</label>
+      <label class="tool-check"><input type="checkbox" id="rawBytes">原始字节</label>
+      <label>字号 <select id="size"><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option></select></label>
+    </div>
+    <div class="log-tools">
+      <div class="spacer"></div><button id="sendToggle">发送</button><button id="options">显示选项</button><button id="focus">全屏</button>
+    </div>
+
+  </div>
+</div>
+
+<div class="flashview hidden" id="viewDiagnosis">
+  <section class="flash-card">
+    <div class="row">
+      <button class="primary" id="diagnose" disabled>读取设备并诊断</button>
+      <label class="tool-check" title="串口频繁丢包时可尝试 ROM 小块读取。速度较慢，部分芯片不支持。"><input type="checkbox" id="romRead">兼容读取</label>
+      <button id="offlineDiagnosis">分析本地备份</button>
+      <span class="spacer"></span>
+      <button id="journalButton" aria-haspopup="dialog">设备档案与烧录历史</button>
+      <button id="exportDiagnosis" disabled>导出报告</button>
+    </div>
+    <div class="row diag-reference">
+      <button id="chooseReference" class="small">选择对比固件</button>
+      <span id="referenceName" class="muted small"></span>
+      <button id="clearReference" class="small" hidden>移除</button>
+    </div>
+    <div id="readState" class="row hidden">
+      <progress id="readMeter" max="100" aria-label="读取进度"></progress><b id="readStatus" aria-live="polite"></b>
+      <span class="small muted" id="readTiming"></span>
+      <button id="cancelDiagnosis" class="small">取消读取</button>
+    </div>
+    <div class="small muted" id="diagHint"></div>
+  </section>
+  <div class="diag-grid">
+    <section class="flash-card">
+      <div class="row"><h3>设备与固件</h3><span class="spacer"></span><button id="clearSnapshot" class="small" disabled>清除快照</button></div>
+      <div id="diagResult"></div>
+    </section>
+    <section class="flash-card"><h3>启动异常分析</h3><div id="diagIssues"></div></section>
+  </div>
+  <section class="flash-card">
+    <div class="row"><h3>Flash 分区</h3><span class="spacer"></span>
+      <select id="backupSelection" aria-label="备份范围"></select><button id="saveBackup" disabled>保存备份</button>
+    </div>
+    <div id="diagMap" aria-label="分区容量占比"></div>
+    <div id="diagParts"></div>
+    <div id="backupNote" class="small muted"></div>
+  </section>
+</div>
+<dialog id="journalDialog" aria-labelledby="journalTitle">
+  <header><h2 id="journalTitle">设备档案与烧录历史</h2><button class="closeDialog" aria-label="关闭档案">×</button></header>
+  <div class="dialog-body">
+    <input id="journalFilter" type="search" placeholder="搜索设备、MAC、串口或文件名" aria-label="查找记录">
+    <h3>设备档案</h3><div id="deviceBook"></div>
+    <h3>烧录历史</h3><div id="flashBook"></div>
+  </div>
+</dialog>
+<div class="flashview hidden" id="viewFlash">
+  <div id="flashEnvWarn" class="verdict warn hidden" role="status"></div>
+  <div class="flash-grid">
+    <div class="flash-card">
+      <h4>1 · 选择固件</h4>
+      <button id="pickFw" class="primary" style="width:100%" title="仅解析本地文件，不占用串口">选择 .bin 固件文件</button>
+      <div class="fw-path" id="fwPath">尚未选择固件</div>
+      <div class="btn-row">
+        <button id="parseFw">刷新解析</button>
+        <button id="detectChip">检测芯片</button>
+      </div>
+
+      <h4 style="margin-top:18px">2 · 烧录参数</h4>
+      <div class="field">
+        <label>串口（使用工具栏选择的端口）</label>
+        <input id="flashPort" readonly>
+      </div>
+      <div class="field">
+        <label id="imageType" for="flashAddr">镜像类型与烧录地址（待解析）</label>
+        <select id="flashAddr">
+          <option value="0x0" hidden disabled>0x0 · 按整包布局固定</option>
+          <option value="0x10000">0x10000</option>
+          <option value="0x20000">0x20000</option>
+          <option value="0x110000">0x110000</option>
+          <option value="custom">自定义…</option>
+        </select>
+        <input id="flashAddrCustom" class="hidden" placeholder="如 0x10000">
+      </div>
+      <div class="btn-row" id="flashActions">
+        <button id="previewFlash" title="只检查并显示命令，不写入设备">预演（可选）</button>
+        <button id="doFlash" class="primary">开始烧录</button>
+
+        <button id="cancelFlash" disabled>取消</button><button id="resumeLogs" class="hidden">重新采集</button>
+      </div>
+      <div class="notice-warn" id="flashWarning">请选择与设备型号匹配的固件。单独擦除整片 Flash 后，设备将无法启动。</div>
+      <section id="advanced"><h4>高级选项与整片擦除</h4>
+      <label class="check"><input type="checkbox" id="eraseFirst"> 烧录前整片擦除 Flash（会清除全部分区和设备数据）</label>
+      <label class="check"><input type="checkbox" id="skipCheck"> 跳过芯片型号校验（危险，仅确认型号一致时勾选）</label>
+
+      <button id="eraseFlash" class="danger">单独擦除整片 Flash</button></section>
+    </div>
+
+    <div class="flash-results">
+      <div class="flash-card">
+        <h4>固件与芯片</h4>
+        <div class="info-grid">
+          <div class="info-item"><div class="ik">固件芯片</div><div class="iv" id="fwChip">—</div></div>
+          <div class="info-item"><div class="ik">设备芯片</div><div class="iv" id="devChip">—</div></div>
+          <div class="info-item"><div class="ik">固件版本</div><div class="iv" id="fwVer">—</div></div>
+          <div class="info-item"><div class="ik">容量 / 接口</div><div class="iv" id="fwFlash">—</div></div>
+          <div class="info-item"><div class="ik">文件大小</div><div class="iv" id="fwSize">—</div></div>
+          <div class="info-item"><div class="ik">入口地址</div><div class="iv" id="fwEntry">—</div></div>
+        </div>
+        <div id="chipVerdict" class="verdict warn">选择固件并检测芯片后，将在此显示匹配校验结果。</div>
+        <div id="previewBox" class="verdict warn hidden"></div>
+      </div>
+
+      <div class="flash-card flash-progress" id="flashProgress">
+        <h4>烧录进度</h4>
+        <div class="flash-readout">
+          <span id="flashText" role="status">未开始</span>
+          <span id="flashPct">0%</span>
+        </div>
+        <div class="progress" id="progressWrap" role="progressbar" aria-label="烧录进度" aria-valuenow="0"><i id="progressBar" style="width:0%"></i></div>
+        <div class="term" id="flashTerm"><div class="empty">烧录输出将在此实时显示…</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let S = { frames: [], series: [], levels: {}, tags: {} };
+let renderedRevision = -1;
+let filtersInitialized = false;
+let savingPreference = false;
+let savingFlashBaud = false;
+let savingReadBaud = false;
+
+let lastFeedback;
+async function toast(text, source = 'action') {
+  if (!text) return;
+  // 同一次失败可能同时出现在操作返回值和状态推送中。
+  const now = performance.now();
+  if (lastFeedback?.text === text && lastFeedback.source !== source && now - lastFeedback.time < 1000) return;
+  lastFeedback = {text,source,time:now};
+  try {
+    if (await window.flutter_inappwebview.callHandler('facToast',text)) return;
+  } catch (_) { /* 桌面通信中断时仍需提示用户。 */ }
+  document.querySelector('.toast-fallback')?.remove();
+  const notice = document.createElement('div');
+  notice.className = 'toast-fallback';
+  notice.setAttribute('role','status');
+  notice.textContent = text;
+  (document.querySelector('dialog[open]') || document.body).append(notice);
+  setTimeout(() => notice.remove(), text.length > 45 ? 5000 : 3000);
+}
+
+async function call(action, extra = {}) {
+  if (S.running && ['detectChip','readDeviceInfo','previewFlash'].includes(action) &&
+      !window.confirm('此操作需要独占串口，将停止实时采集。是否继续？')) return {};
+  const dialog = document.querySelector('dialog[open]');
+  let result;
+  try {
+    result = await window.flutter_inappwebview.callHandler('translation', { action, ...extra });
+  } catch (error) {
+    result = {error:'与桌面应用通信失败，请重新加载页面。' + error.message};
+  }
+  if (result?.error && (!dialog || dialog.open)) toast(result.error);
+  return result;
+}
+
+/* ---------- 主题 ---------- */
+window.__facSetTheme = function (theme) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+};
+window.__facSetAccent = function (hex) {
+  const raw = String(hex || '').trim();
+  const h = raw.startsWith('#') ? raw : ('#' + raw);
+  if (!/^#[0-9a-fA-F]{6}$/.test(h)) return;
+  const root = document.documentElement;
+  root.style.setProperty('--accent', h);
+  root.style.setProperty('--accent-bg', 'color-mix(in srgb,' + h + ' 16%, var(--panel))');
+  root.style.setProperty('--accent-deep', 'color-mix(in srgb,' + h + ' 78%, #000)');
+  root.style.setProperty('--info', h);
+};
+
+/* ---------- 工具栏 ---------- */
+const serialFields = [...document.querySelectorAll('#serialConfig select')];
+$('serialPresets').innerHTML = $('bauds').innerHTML;
+let savingSerial = false;
+let probing = false;
+let editingPort = '';
+function serialDraft() {
+  return {
+    port:S.port || '', profileKey:S.profileKey || '', baud:Number($('serialBaud').value),
+    options:Object.fromEntries(serialFields.map(field => [field.id,field.value])),
+  };
+}
+function renderSerialConfig() {
+  const dialog = $('serialConfig');
+  const target = JSON.stringify([S.port,S.profileKey]);
+  if (dialog.open && editingPort !== target) dialog.close();
+  if (!dialog.open) {
+    editingPort = target;
+    $('serialBaud').value = String(S.baud || 115200);
+  }
+  const locked = toolLocked() || S.running || S.status === 'stopping';
+  const busy = savingSerial || probing;
+  const baud = $('serialBaud').value.trim();
+  const valid = /^\d+$/.test(baud) && Number(baud) >= 1 && Number(baud) <= 4000000;
+  let changed = Number(baud) !== (S.baud || 115200);
+  for (const field of serialFields) {
+    const saved = S.serialOptions?.[field.id] ?? field.options[0].value;
+    if (!dialog.open) field.value = saved;
+    if (field.value !== saved) changed = true;
+    field.disabled = locked || busy;
+  }
+  $('serialBaud').disabled = locked || busy;
+  const bits = $('bits').value, parity = $('parity').value, stops = $('stops').value;
+  const frame = bits + parity + stops;
+  const check = {N:'无校验', E:'偶校验', O:'奇校验'}[parity];
+  $('serialSummary').textContent = [S.port || '未选择串口', valid ? Number(baud)+' 波特' : '波特率无效', frame, $('encoding').value.toUpperCase()].join('  ·  ');
+  $('serialMeaning').textContent = frame+' 表示 '+bits+' 个数据位、'+check+'（'+parity+'）和 '+stops+' 个停止位。';
+  const scope = !S.port ? '未连接设备，设置仅用于本机离线日志。' :
+    (S.profileKey?.startsWith('usb:') ? '按 USB 设备记忆' : '按串口名称记忆') + '，确认后下次连接生效。';
+  $('paramHint').textContent = savingSerial ? '正在保存通信参数…' :
+    S.running ? '采集中，停止采集后可修改参数。' :
+    !valid ? '请输入 1 至 4000000 之间的整数。' : locked && !probing ? '设备忙，暂时无法修改。' : scope;
+  $('probeHint').textContent = probing ? '正在监听常用波特率，约需 3 至 9 秒…' :
+    (!S.port ? '请先选择串口。' : '需设备持续输出文本。探测不发送指令，打开串口可能使部分设备复位。');
+  $('probeBaud').textContent = probing ? '停止探测' : '自动探测波特率';
+  $('probeBaud').disabled = !probing && (!S.port || !valid || locked || busy);
+  $('resetSerial').disabled = locked || busy;
+  $('confirmSerial').hidden = locked && !busy;
+  $('confirmSerial').disabled = locked || busy || !changed || !valid;
+  $('cancelSerial').textContent = locked && !busy ? '关闭' : '取消';
+  $('cancelSerial').disabled = dialog.querySelector('.closeDialog').disabled = savingSerial;
+}
+
+function renderToolbar() {
+  const portSel = $('port');
+
+  const portOptions = (S.ports || []).map(p => '<option value="' + esc(p) + '">' + esc(p) + '</option>').join('');
+  const unavailable = S.env?.basicOk === false;
+  const placeholder = !S.ready ? '检测中…' : unavailable ? '环境未就绪' : portOptions ? '选择串口' : '未发现串口';
+  const choices = (!S.port ? '<option value="">'+placeholder+'</option>' : '') + portOptions;
+  if (portSel.dataset.choices !== choices) {
+    portSel.innerHTML = choices;
+    portSel.dataset.choices = choices;
+  }
+  portSel.value = S.port || '';
+  if (document.activeElement !== $('baud')) displayBaud(S.baud || 115200);
+  $('status').textContent = S.statusText || (S.running ? '采集中' : '未连接');
+  $('status').classList.toggle('live',!!S.running);
+  $('status').classList.toggle('failed',S.status==='error');
+  const locked = !S.ready || S.portBusy || S.running || S.loadingPorts || S.status === 'stopping';
+  portSel.disabled = $('baud').disabled = $('bauds').disabled = !!locked;
+  $('start').disabled = locked || !S.port || S.env?.basicOk === false;
+  $('start').textContent = S.status === 'error' ? '重新连接' : '开始采集';
+  $('reconnect').checked = !!S.reconnect;
+  $('record').checked = S.autoSave !== false;
+  $('record').disabled = !S.ready || savingPreference;
+  $('pause').disabled = !S.running && !S.paused;
+  $('pause').textContent = S.paused ? '继续显示' : '暂停显示';
+  $('pause').classList.toggle('on', !!S.paused);
+  $('clear').disabled = !S.totalFrames;
+  $('rawBytes').disabled = !!S.offline;
+  $('resetFilters').disabled = !(S.keyword || S.exclude || S.tagFilter != null || $('search').value || $('exclude').value ||
+    (S.levelFilter && S.levelFilter !== 'all'));
+  renderModules();
+  $('rate').textContent = S.offline ? S.sessionPort :
+    (S.sessionPort && S.totalFrames && !S.running ? S.sessionPort+' · '+S.sessionBaud+'　' : '') + (S.rate || 0)+' 行/秒 · '+(S.byteRate || 0)+' B/s';
+  $('rate').title = $('rate').textContent;
+  $('importLog').disabled = locked || S.env?.python?.ok === false;
+  $('sendNow').disabled = !S.running || sending || S.portBusy;
+  $('searchNav').classList.toggle('hidden',!S.keyword || !S.frames?.length);
+  renderSerialConfig();
+  refreshCommands();
+  updateScope();
+  $('stop').disabled = !S.running && !S.waitingReconnect;
+  $('stop').textContent = S.waitingReconnect ? '取消重连' : '停止';
+  const scanning = S.loadingPorts || S.scanning;
+  $('refresh').disabled = $('rescan').disabled = !!locked || scanning || S.envChecking || unavailable;
+  $('refresh').textContent = scanning ? '扫描中…' : '扫描';
+  $('rescan').textContent = scanning ? '扫描中…' : '重新扫描';
+  $('refresh').title = S.running ? '请先停止采集再扫描' : unavailable ? '请先完成环境设置' : '重新扫描串口';
+  $('liveDot').className = 'dot' + (S.running ? ' live' : (S.status === 'error' ? ' err' : ''));
+  $('autoScroll').checked = S.autoScroll !== false;
+  $('showNoise').checked = !!S.showNoise;
+  document.querySelectorAll('#levelChips .chip').forEach(c => c.classList.toggle('on', c.dataset.level === (S.levelFilter || 'all')));
+}
+
+function renderModules() {
+  const select = $('tagFilter');
+  const names = Object.keys(S.tags || {});
+  if (S.tagFilter && !names.includes(S.tagFilter)) names.push(S.tagFilter);
+  const key = JSON.stringify(names);
+  if (select.dataset.key !== key) {
+    const options = [new Option('全部模块',''),new Option('无模块','tag:')];
+    for (const name of names.sort()) options.push(new Option(name,'tag:'+name));
+    select.replaceChildren(...options);
+    select.dataset.key = key;
+  }
+  select.value = S.tagFilter == null ? '' : 'tag:'+S.tagFilter;
+  select.title = S.tagFilter || (S.tagFilter === '' ? '无模块' : '全部模块');
+}
+
+/* ---------- 统计 ---------- */
+const levelNames = {error:'错误',warning:'警告',info:'信息',debug:'调试',verbose:'详细'};
+function renderStats() {
+  $('sReceived').textContent = S.received || 0;
+  $('sRetained').textContent = S.totalFrames || 0;
+  const countEl = $('countText');
+  if (countEl) countEl.textContent = (S.paused ? '已暂停 · ' : '') + (S.frames || []).length + ' / ' + (S.totalFrames || 0) + ' 条';
+  const lv = S.levels || {};
+  $('sError').textContent = lv.error || 0;
+  $('sWarn').textContent = lv.warning || 0;
+  renderBars($('levelBars'),Object.entries(lv),S.levelFilter);
+  const topTags = Object.entries(S.tags || {}).sort((a,b) => b[1]-a[1]).slice(0,8);
+  renderBars($('tagBars'),topTags,S.tagFilter);
+}
+
+// 日志连续到达时复用按钮，避免按下鼠标后节点被替换，导致点击丢失。
+function renderBars(container, entries, selected) {
+  const levels = container.id === 'levelBars';
+  if (!entries.length) {
+    container.textContent = levels ? '暂无数据' : '暂无模块数据';
+    return;
+  }
+  const max = Math.max(1,...entries.map(entry => entry[1]));
+  if (!container.children.length) container.replaceChildren();
+  entries.forEach(([key,count],index) => {
+    let row = container.children[index];
+    if (!row || row.dataset.key !== key) {
+      const button = document.createElement('button');
+      button.className = 'bar-row';
+      button.dataset.key = key;
+      button.innerHTML = '<span class="tag-name"></span><span class="bar"><i></i></span><span class="small muted"></span>';
+      const label = levels ? levelNames[key] || key : key;
+      button.title = '筛选 ' + label;
+      button.firstChild.textContent = label;
+      if (levels) button.querySelector('i').style.background = key === 'error' ? 'var(--bad)' : key === 'warning' ? 'var(--warn)' : key === 'info' ? 'var(--info)' : 'var(--muted)';
+      if (row) row.replaceWith(button);
+      else container.append(button);
+      row = button;
+    }
+    row.classList.toggle('on',key === selected);
+    row.querySelector('i').style.width = Math.round(count/max*100)+'%';
+    row.lastChild.textContent = count;
+  });
+  while (container.children.length > entries.length) container.lastChild.remove();
+}
+
+/* ---------- 内存折线图 ---------- */
+const SERIES = [
+  { key: 'free_ram', color: 'var(--accent)' },
+  { key: 'min_free_ram', color: 'var(--good)' },
+  { key: 'max_block', color: 'var(--warn)' },
+  { key: 'total_heap', color: 'var(--muted)' },
+];
+function renderChart() {
+  const points = (S.series || []).slice(-120);
+  $('trend').classList.toggle('hidden', !points.length);
+  if (!$('trend').open) return;
+  const el = $('chart');
+  if (!points.length) {
+    el.innerHTML = '<div class="empty">等待包含内存指标的日志行…</div>';
+    $('metricNote').textContent = '等待包含内存指标的日志行…';
+    return;
+  }
+  const W = 560, H = 150, padL = 6, padR = 6, padT = 8, padB = 18;
+  let max = 0;
+  points.forEach(p => SERIES.forEach(s => { max = Math.max(max, (p.metrics[s.key] || 0)); }));
+  max = max || 1;
+  const x = i => padL + (W - padL - padR) * (points.length === 1 ? 0.5 : i / (points.length - 1));
+  const y = v => padT + (H - padT - padB) * (1 - v / max);
+  let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%" preserveAspectRatio="none">';
+  for (let g = 1; g <= 3; g++) {
+    const gy = padT + (H - padT - padB) * g / 4;
+    svg += '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '" stroke="var(--line-soft)" stroke-width="1"/>';
+  }
+  SERIES.forEach(s => {
+    const d = points.flatMap((p, i) => typeof p.metrics[s.key] === 'number' ? [x(i).toFixed(1) + ',' + y(p.metrics[s.key]).toFixed(1)] : []).map((pt,i)=>(i?'L':'M')+pt).join(' ');
+    if (!d) return;
+    svg += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="1.8" stroke-linejoin="round"/>';
+  });
+  svg += '<text x="' + padL + '" y="' + (H - 3) + '" font-size="10" fill="var(--muted)">' + esc(points[0].time) + '</text>';
+  svg += '<text x="' + (W - padR) + '" y="' + (H - 3) + '" font-size="10" fill="var(--muted)" text-anchor="end">' + esc(points[points.length - 1].time) + '</text>';
+  svg += '</svg>';
+  el.innerHTML = svg;
+  const last = points[points.length - 1].metrics;
+  $('metricNote').textContent = '最新采样 · free ' + fmt(last.free_ram) + ' · min ' + fmt(last.min_free_ram) + ' · block ' + fmt(last.max_block) + ' · heap ' + fmt(last.total_heap);
+}
+function fmt(v) {
+  if (typeof v !== 'number') return '—';
+  return v >= 1024 ? (v / 1024).toFixed(1) + ' KB' : v + ' B';
+}
+
+/* ---------- 日志列表 ---------- */
+function updateScope() {
+  const count = $('scope').value === 'filtered' ? (S.frames || []).length : S.totalFrames;
+  $('copyRows').disabled = $('save').disabled = !count;
+}
+function highlight(value) {
+  const keyword = (S.keyword || '').trim();
+  if (!keyword) return esc(value);
+  const text = String(value), lower = text.toLowerCase(), word = keyword.toLowerCase();
+  let result = '', start = 0, pos;
+  while ((pos = lower.indexOf(word,start)) !== -1) {
+    result += esc(text.slice(start,pos)) + '<mark>' + esc(text.slice(pos,pos+word.length)) + '</mark>';
+    start = pos + word.length;
+  }
+  return result + esc(text.slice(start));
+}
+// 串口可能把长 JSON 拆到相邻帧。仅在连续的显示行之间拼接，避免跨筛选或会话误配。
+let jsonTail = null;
+function jsonSegments(text, seq) {
+  const carry = jsonTail && jsonTail.seq+1 === seq ? jsonTail : null;
+  const result = scanJson(text, seq, carry);
+  jsonTail = result.tail;
+  // 上一行可能已被设备截断，仍要识别当前行独立的完整消息。
+  if (carry && !result.parts.length && /[{\[]/.test(text)) {
+    const current = scanJson(text, seq, null);
+    if (current.parts.length) {
+      if (current.parts[0].start > 0 && !/^\s*"[^"]+"\s*:\s*$/.test(text.slice(0,current.parts[0].start))) {
+        jsonTail = current.tail;
+      }
+      return current.parts;
+    }
+  }
+  return result.parts;
+}
+function scanJson(text, seq, part) {
+  const parts = [];
+  let start = 0;
+  for (let i=0; i<text.length; i++) {
+    const ch = text[i];
+    if (!part) {
+      if (ch !== '{' && ch !== '[') continue;
+      // 跳过 [INFO]、[时间戳] 等普通前缀。
+      if (!/^(?:\{\s*(?:"|}|$)|\[\s*(?:["\d{\[\]\-]|true|false|null|$))/.test(text.slice(i))) continue;
+      start = i;
+      part = {prefix:'',stack:[],quoted:false,escape:false,lines:0};
+    }
+    if (part.quoted) {
+      if (part.escape) part.escape = false;
+      else if (ch === '\\') part.escape = true;
+      else if (ch === '"') part.quoted = false;
+    } else if (ch === '"') {
+      part.quoted = true;
+    } else if (ch === '{' || ch === '[') {
+      part.stack.push(ch === '{' ? '}' : ']');
+    } else if (ch === '}' || ch === ']') {
+      if (part.stack.pop() !== ch) { part = null; continue; }
+      if (part.stack.length) continue;
+      const source = part.prefix + text.slice(start,i+1);
+      try {
+        JSON.parse(source);
+        parts.push({start,end:i+1,source,multiline:part.lines>0});
+      } catch (_) { /* 不完整或非标准 JSON 保留原文。 */ }
+      part = null;
+    }
+  }
+  if (part && part.lines < 256 && part.prefix.length+text.length < 131072) {
+    part.prefix += text.slice(start);
+    part.seq = seq;
+    part.lines++;
+    return {parts,tail:part};
+  }
+  return {parts,tail:null};
+}
+
+// 在已校验的原文上标色，避免把设备的 64 位 ID 转为 JS 浮点数后丢失精度。
+const jsonTokens = /"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s{}[\],:"]+/g;
+function jsonToken(token, key) {
+  const kind = key ? 'key' : token[0] === '"' ? 'string' :
+    token === 'null' ? 'null' : /^(true|false)$/.test(token) ? 'bool' : 'number';
+  return '<span class="json-'+kind+'">'+highlight(token)+'</span>';
+}
+function inlineJson(source) {
+  if (source.length > 2048 || S.keyword) return highlight(source);
+  let html = '', last = 0;
+  for (const m of source.matchAll(jsonTokens)) {
+    const token = m[0];
+    html += esc(source.slice(last,m.index));
+    last = m.index+token.length;
+    html += '{}[],:'.includes(token) ? token : jsonToken(token,token[0]==='"' && /^\s*:/.test(source.slice(last)));
+  }
+  return html + esc(source.slice(last));
+}
+function logMessage(frame, msg) {
+  if (msg !== frame.text) {
+    jsonTail = null;
+    return highlight(msg);
+  }
+  let html = '', last = 0;
+  for (const {start,end,source,multiline} of jsonSegments(msg,frame.seq)) {
+    html += highlight(msg.slice(last,start));
+    if (multiline) html += highlight(msg.slice(start,end))+' ';
+    html += '<button class="json-toggle" aria-expanded="false" title="展开 JSON 结构">'+
+      (multiline ? '跨行 JSON' : 'JSON')+'</button><span class="json-source'+(multiline?' hidden':'')+'">'+
+      (multiline ? esc(source) : inlineJson(source))+'</span>';
+    last = end;
+  }
+  return html + highlight(msg.slice(last));
+}
+
+// 展开时才创建树，连续采集时只渲染新增行。
+function jsonTree(source) {
+  const tokens = source.match(jsonTokens) || [];
+  if (tokens.length > 6000) return esc(source);
+  let html = '', label = '', depth = 0;
+  for (let i=0; i<tokens.length; i++) {
+    const token = tokens[i];
+    if (token === ',') continue;
+    if (tokens[i+1] === ':') {
+      label = jsonToken(token,true)+' : ';
+      i++;
+      continue;
+    }
+    if (token === '{' || token === '[') {
+      if (depth >= 100) return esc(source);
+      const end = token==='{' ? '}' : ']';
+      if (tokens[i+1] === end) {
+        html += '<div>'+label+token+end+'</div>';
+        i++;
+      } else {
+        html += '<details'+(depth<2?' open':'')+'><summary>'+label+token+
+          '<span class="json-fold">…'+end+'</span></summary><div class="json-children">';
+        depth++;
+      }
+    } else if (token === '}' || token === ']') {
+      depth--;
+      html += '</div>'+token+'</details>';
+    } else {
+      html += '<div>'+label+jsonToken(token,false)+'</div>';
+    }
+    label = '';
+  }
+  return html;
+}
+function toggleJson(row, button) {
+  const wasOpen = button.getAttribute('aria-expanded') === 'true';
+  row.querySelector('.json-detail')?.remove();
+  const previous = row.querySelector('.json-toggle[aria-expanded=true]');
+  if (previous) {
+    previous.setAttribute('aria-expanded','false');
+    previous.title = '展开 JSON 结构';
+  }
+  if (wasOpen) return;
+  if (S.autoScroll && S.running) followLatest(false);
+  const source = button.nextElementSibling.textContent;
+  button.setAttribute('aria-expanded','true');
+  button.title = '收起 JSON 结构';
+  const panel = document.createElement('div');
+  panel.className = 'json-detail';
+  panel.title = '';
+  panel.innerHTML = '<div class="json-head"><b>JSON 结构</b><button class="json-copy">复制 JSON</button></div>'+
+    '<div class="json-tree">'+jsonTree(source)+'</div>';
+  panel.querySelector('.json-copy').onclick = () => call('copy',{text:source});
+  row.append(panel);
+  panel.scrollIntoView({block:'nearest'});
+}
+function logRow(f) {
+  const msg = $('rawBytes').checked && f.bytesHex ? f.bytesHex : S.showNoise && f.noiseHex ? f.noiseHex : f.text;
+  const compact = f.noiseBytes && !$('rawBytes').checked && !S.showNoise && !S.keyword;
+  return '<div class="logrow' + (compact ? ' binary' : '') + '" data-seq="' + f.seq + '" title="点击复制原文">' +
+    '<span class="tm">' + esc(f.time) + '</span>' +
+    '<span class="lv ' + esc(f.level) + '">' + esc(levelNames[f.level] || f.level) + '</span>' +
+    '<span class="tg">' + highlight(f.tag || '—') + '</span>' +
+    '<span class="msg' + (Object.keys(f.metrics || {}).length ? ' has-metric' : '') + '">' + logMessage(f,msg) + '</span></div>';
+}
+let logKey = '';
+let warnedNoise = false;
+function emptyLogText() {
+  if (S.totalFrames) return '没有符合筛选条件的日志';
+  if (S.paused) return '已暂停显示';
+  if (S.running) return S.noInput
+    ? '已连接，尚未收到字节。请确认串口选择正确、设备正在输出日志。'
+    : '已连接，等待设备输出';
+  if (!S.ready) return '正在检测环境和串口…';
+  if (S.env?.python?.ok === false) return '请在顶部配置 Python 环境';
+  if (S.env?.basicOk === false) return '请在「环境设置」中检查 pyserial';
+  if (S.waitingReconnect) return '连接中断，正在等待原设备重新接入';
+  if (S.status === 'error') return '串口连接中断';
+  return S.port ? '暂无日志' : '未发现可用串口';
+}
+function renderLogs() {
+  const list = $('loglist'), frames = S.frames || [];
+  if (!frames.length) {
+    list.innerHTML = '<div class="empty">' + emptyLogText() + '</div>';
+    logKey = '';
+    jsonTail = null;
+    return;
+  }
+  // 仅在连续收到大段非文本数据时提醒，跳过上电时的零星杂字节。
+  if (!warnedNoise && S.running && !S.showNoise && !$('rawBytes').checked) {
+    const last = frames[frames.length-1], prev = frames[frames.length-2];
+    if (prev?.noiseBytes && last.noiseBytes && prev.noiseBytes + last.noiseBytes >= 512) {
+      warnedNoise = true;
+      toast('日志波特率 ' + (S.sessionBaud || S.baud) + '，连续收到非文本数据。若设备输出文本，请停止采集，在「通信参数」中自动探测波特率。');
+    }
+  }
+  const key = JSON.stringify([S.keyword,S.exclude,S.tagFilter,S.levelFilter,S.showNoise,$('rawBytes').checked]);
+  if (key !== logKey) list.replaceChildren();
+  logKey = key;
+  const first = frames[0].seq;
+  while (list.firstElementChild && Number(list.firstElementChild.dataset.seq) < first) list.firstElementChild.remove();
+  const last = Number(list.lastElementChild?.dataset.seq || 0);
+  if (last && frames[list.childElementCount-1]?.seq !== last) list.replaceChildren();
+  if (!list.childElementCount) jsonTail = null;
+  const added = frames.slice(list.childElementCount);
+  if (added.length) list.insertAdjacentHTML('beforeend', added.map(logRow).join(''));
+  if (S.autoScroll && !S.paused) list.scrollTop = list.scrollHeight;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------- 设备信息 ---------- */
+function renderDevice() {
+  const scan = S.scan || {};
+  const scanning = S.loadingPorts || S.scanning;
+  const scanningText = scanning ? '扫描中…' : '已扫描';
+  $('scanMeta').textContent = scan.time
+    ? (scanningText + ' · ' + esc(scan.platform) + ' · ' + esc(scan.time))
+    : (scanning ? '扫描中…' : '尚未扫描');
+
+  const usable = scan.usable_ports || [];
+  const ports = scan.ports || [];
+  $('scanPorts').innerHTML = ports.length
+    ? ports.map(p => {
+        const ok = p.kind === 'USB 硬件串口（可用）';
+        return '<div class="dev-row' + (ok ? ' hl' : '') + '">' +
+          '<div class="dev-name"><span class="port-dot' + (ok ? '' : ' virtual') + '"></span>' + esc(p.path) + '</div>' +
+          '<div class="dev-line">' + esc(p.kind) + '</div></div>';
+      }).join('')
+    : '<div class="dev-empty">未检测到串口节点</div>';
+
+  const devices = scan.devices || [];
+  $('scanDevices').innerHTML = devices.length
+    ? devices.map(d => {
+        const isSerial = !!(d.chip || (d.port));
+        const indent = Math.max(0, (d.depth || 1) - 1);
+        return '<div class="dev-row' + (isSerial ? ' hl' : '') + '" style="margin-left:' + (indent * 10) + 'px">' +
+          '<div class="dev-name">' + esc(d.product || d.name) +
+            (d.port ? '<span class="dev-badge">' + esc(d.port) + '</span>' : '') + '</div>' +
+          '<div class="dev-line">' + esc(d.vid_pid) + (d.speed && d.speed !== '-' ? ' · ' + esc(d.speed) : '') +
+            (d.vendor ? ' · ' + esc(d.vendor) : '') + '</div>' +
+          (d.serial ? '<div class="dev-line">SN: ' + esc(d.serial) + '</div>' : '') +
+          (d.chip ? '<div class="dev-chip">' + esc(d.chip) + '</div>' : '') +
+          (d.driver ? '<div class="dev-driver">' + esc(d.driver) + '</div>' : '') +
+          '</div>';
+      }).join('')
+    : '<div class="dev-empty">' + (scanning ? '扫描中…' : '暂无设备数据') + '</div>';
+
+  const unbound = scan.unbound_chips || [];
+  let diag = '';
+  if (usable.length) {
+    diag = '<div class="dev-row hl"><div class="dev-name">检测到 ' + usable.length + ' 个可用硬件串口</div>' +
+      '<div class="dev-line">' + usable.map(esc).join('<br>') + '</div></div>';
+  } else if (scan.platform === 'Windows' && ports.length) {
+    diag = '<div class="dev-empty">未识别到 USB 串口。已列出的其他 COM 口仍可在顶部选择。</div>';
+  } else if (unbound.length) {
+    diag = unbound.map(u => '<div class="dev-row"><div class="dev-name">' + esc(u.product) + ' (' + esc(u.vid_pid) + ')</div>' +
+      '<div class="dev-driver">' + esc(u.driver || '缺少串口驱动') + '</div></div>').join('');
+  } else {
+    diag = '<div class="dev-empty">未检测到可用硬件串口，请检查驱动或重新插拔设备</div>';
+  }
+  $('scanDiagnosis').innerHTML = diag;
+}
+
+/* ---------- 环境设置 ---------- */
+let lastEnvItems = '';
+function renderEnv() {
+  const env = S.env || {};
+  const checking = !!S.envChecking;
+  $('envMeta').textContent = checking ? '检测中…'
+    : (env.time ? '检测于 ' + esc(env.time) : '尚未检测');
+  const toolBusy = toolLocked();
+  $('recheckEnv').disabled = toolBusy;
+
+  const missingRequired = ['python', 'pyserial', 'esptool']
+    .some(k => env[k] && env[k].ok === false && env[k].required === true);
+  const missingFlash = !!(env.esptool && env.esptool.ok === false);
+  let summary = '';
+  if (checking) {
+    summary = '<div class="verdict warn">正在检测运行环境…</div>';
+  } else if (env.error) {
+    summary = '<div class="verdict bad">环境检测失败：' + esc(env.error) + '</div>';
+  } else if (missingRequired) {
+    summary = '<div class="verdict bad"><b>缺少必要环境</b> · 请按下方提示安装后重新检测。</div>';
+  } else if (missingFlash) {
+    summary = '<div class="verdict warn"><b>实时采集可用</b> · 固件烧录需要 esptool，见下方提示。</div>';
+  } else if (env.python) {
+    summary = '<div class="verdict ok"><b>环境就绪</b> · 实时采集与固件烧录所需组件已就绪。</div>';
+  } else {
+    summary = '<div class="verdict warn">尚未检测运行环境，点击上方「重新检测」。</div>';
+  }
+  $('envSummary').innerHTML = summary;
+
+  const installable = env.python?.ok !== true ? [] : ['pyserial', 'esptool']
+    .filter(k => env[k]?.ok === false && (k === 'esptool' ? !S.esptoolPath : env[k].required));
+  const installing = (S.installStatus || '') === 'installing';
+  $('envQuickBar').innerHTML = installable.length && !installing
+    ? '<button id="installAll" class="small primary">一键安装全部缺失项（' + installable.length + '）</button>'
+    : '';
+
+  const order = [
+    ['esptool', 'esptool 烧录工具'],
+    ['python', 'Python 3.12+'],
+    ['pyserial', 'pyserial 串口库'],
+  ];
+  const items = order.map(([key, label]) => {
+    const it = env[key] || {};
+    const ok = it.ok === true;
+    const req = it.required === true;
+    const cls = ok ? 'ok' : (req ? 'bad' : 'warn');
+    const mark = ok ? '✓' : (req ? '✗' : '!');
+    const tag = req ? '必需' : (key === 'esptool' ? '烧录所需' : '可选');
+    let detail = it.detail || (ok ? '已就绪' : '未就绪');
+    if (key === 'esptool' && ok && it.version) {
+      const source = S.esptoolPath ? '手动指定' : '自动匹配' + (it.source ? ' · ' + it.source : '');
+      detail = 'esptool v' + it.version + ' · ' + source;
+    }
+    let html = '<div class="env-item ' + cls + '">' +
+      '<div class="env-head"><span class="env-mark">' + mark + '</span><b>' + esc(label) + '</b>' +
+      '<span class="env-tag">' + esc(tag) + '</span></div>' +
+      '<div class="env-detail">' + esc(detail) + '</div>';
+    if (key === 'esptool') {
+      const path = espPathText(it);
+      if (path) html += '<div class="env-detail" style="overflow-wrap:anywhere">' + esc(path) + '</div>';
+      html += '<div class="env-actions"><button class="small primary" id="pickEsptool" data-tool="pickEsptool">选择工具路径</button>' +
+        '<button class="small" data-tool="autoEsptool">' + (S.esptoolPath ? '恢复自动查找' : '自动查找') + '</button></div>';
+    }
+    if (!ok && it.hint) {
+      html += '<div class="env-hint">安装命令：<code>' + esc(it.hint) + '</code></div>';
+    }
+    if (!ok) {
+      const busy = (S.installStatus || '') === 'installing' && S.installTarget === key;
+      let actions = '';
+      if (key === 'python') {
+        actions = '<button class="small" data-open-guide="1">打开下载页</button>' +
+          (it.hint ? '<button class="small" data-copy-key="python">复制命令</button>' : '');
+      } else if (env.python?.ok === true && !(key === 'esptool' && S.esptoolPath)) {
+        actions = '<button class="small primary" data-install="' + key + '"' + (busy ? ' disabled' : '') + '>' +
+          (busy ? '安装中…' : '一键安装') + '</button>' +
+          '<button class="small" data-copy-key="' + key + '">复制命令</button>';
+      }
+      html += '<div class="env-actions">' + actions + '</div>';
+    }
+    return html + '</div>';
+  }).join('');
+  // 采集刷新时保留工具按钮的焦点和点击状态。
+  if (items !== lastEnvItems) {
+    $('envList').innerHTML = items;
+    lastEnvItems = items;
+  }
+  for (const btn of document.querySelectorAll('[data-tool],[data-install],#installAll')) btn.disabled = toolBusy;
+}
+
+/* ---------- 安装进度 ---------- */
+function renderInstall() {
+  const st = S.installStatus || 'idle';
+  const out = S.installOutput || [];
+  const card = $('installCard');
+  if (st === 'idle' && !out.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  $('installTitle').textContent = '安装进度 · ' + (S.installTarget || '—');
+  $('installMsg').textContent = S.installMessage || '';
+  const term = $('installTerm');
+  term.innerHTML = out.length
+    ? out.map(esc).join('\n')
+    : '<div class="empty">等待安装输出…</div>';
+  term.scrollTop = term.scrollHeight;
+  $('cancelInstall').disabled = st !== 'installing' || !S.canCancelInstall;
+}
+
+/* ---------- 固件烧录 ---------- */
+function fmtSize(n) {
+  if (typeof n !== 'number') return '—';
+  return n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
+}
+function toolLocked() {
+  return !S.ready || S.envChecking || S.portBusy || S.loadingPorts ||
+    S.installStatus === 'installing' || S.flashStatus === 'flashing';
+}
+function espPathText(tool) {
+  return tool.module ? tool.path + ' -m esptool' : tool.path || S.esptoolPath || '';
+}
+function renderFlash() {
+  const fenv = S.env || {};
+  const espEnv = fenv.esptool || {};
+  const checking = S.envChecking || (!S.ready && !fenv.esptool && !fenv.error);
+  const blocked = fenv.flashOk === false || !espEnv.ok;
+  const warning = $('flashEnvWarn');
+  warning.classList.toggle('hidden', checking || !blocked);
+  warning.textContent = checking || !blocked ? '' : fenv.error ||
+    (fenv.python?.ok === false ? '请先在顶部配置 Python 环境'
+      : !espEnv.ok ? (espEnv.detail || '未找到 esptool') + '。请在「环境设置」中选择工具路径。'
+      : '烧录所需的串口依赖未就绪，请在「环境设置」中查看。');
+
+  const fw = S.firmware || {};
+  const chip = S.chip || {};
+  const flashStatus = S.flashStatus || 'idle';
+  const flashing = flashStatus === 'flashing';
+
+  const autoBusy = S.autoBusy || '';
+  $('fwPath').textContent = autoBusy
+    ? autoBusy
+    : (S.firmwarePath ? S.firmwarePath.split(/[\\/]/).pop() : '尚未选择固件');
+  $('fwPath').classList.toggle('busy', !!autoBusy);
+  $('flashPort').value = S.port || '';
+  const flashBaud = S.flashBaud || 460800;
+  if (!savingFlashBaud) $('flashBaud').value = String(flashBaud);
+  $('fwChip').textContent = fw.chip_name || '—';
+  $('devChip').textContent = chip.chip_name || '—';
+  $('fwVer').textContent = fw.version || (fw.name ? '未解析' : '—');
+  $('fwFlash').textContent = fw.flash_mb ? fw.flash_mb + 'MB / ' + (fw.flash_mode || '') : (fw.flash_mb === null ? '自动 / ' + (fw.flash_mode || '') : '—');
+  $('fwSize').textContent = fw.size ? fmtSize(fw.size) : '—';
+  $('fwEntry').textContent = fw.entry || '—';
+
+  // 地址控件
+  const merged = fw.image_type === 'merged';
+  const app = fw.image_type === 'app';
+  const addr = S.flashAddress ?? '';
+  $('imageType').textContent = merged ? '固件整包 · 烧录起点（自动识别）'
+    : app ? '应用 / OTA · 应用分区起始地址' : '镜像类型与烧录地址（待解析）';
+  $('flashWarning').textContent = !app && !merged ? '请选择与设备匹配的固件。整片擦除会删除设备上的所有数据。' : merged
+    ? '此整包从 0x0 写入，修改起点会使引导程序和分区表偏移。' +
+      (fw.app_offset ? '包内应用位于 ' + fw.app_offset + '，无需另选地址。' : '') +
+      '写入范围内的配置会被覆盖，请先备份。'
+    : '应用镜像不含引导程序和分区表，请按实际分区表选址。单独擦除整片 Flash 后，必须先恢复完整固件。';
+  if (merged) {
+    $('flashAddr').value = '0x0';
+    $('flashAddrCustom').classList.add('hidden');
+  } else if (S.customAddress || !['0x10000', '0x20000', '0x110000'].includes(addr)) {
+    $('flashAddr').value = 'custom';
+    if (document.activeElement !== $('flashAddrCustom')) $('flashAddrCustom').value = addr;
+    $('flashAddrCustom').classList.remove('hidden');
+  } else if (['0x10000', '0x20000', '0x110000'].includes(addr)) {
+    $('flashAddr').value = addr;
+    $('flashAddrCustom').classList.add('hidden');
+  }
+  $('skipCheck').checked = !!S.skipChipCheck;
+  if (S.eraseFirst !== undefined) $('eraseFirst').checked = !!S.eraseFirst;
+
+  // 芯片匹配结论
+  const verdict = $('chipVerdict');
+  const match = S.chipMatch;
+  if (autoBusy) {
+    verdict.className = 'verdict warn';
+    verdict.textContent = autoBusy;
+  } else if (match === true) {
+    verdict.className = 'verdict ok';
+    verdict.innerHTML = '<b>芯片匹配</b> · ' + esc(fw.chip_name) + (merged
+      ? '，整包起点 0x0，内含应用位于 ' + esc(fw.app_offset) + '。请另行核对产品型号。' : '，分区地址需单独核对。');
+  } else if (match === false) {
+    verdict.className = 'verdict bad';
+    verdict.innerHTML = '<b>芯片不匹配</b> · 固件 ' + esc(fw.chip_name) + ' ≠ 设备 ' + esc(chip.chip_name) + '。继续烧录可能导致设备变砖。';
+  } else if (fw.chip_name && !chip.chip_name) {
+    verdict.className = 'verdict warn';
+    verdict.innerHTML = '固件为 <b>' + esc(fw.chip_name) + '</b>，可点击「检测芯片」核对硬件型号。';
+  } else if (!fw.chip_name) {
+    verdict.className = 'verdict warn';
+    verdict.textContent = S.firmwarePath ? '请点击「刷新解析」核对镜像类型和地址' : '未选择固件';
+  } else {
+    verdict.className = 'verdict warn';
+    verdict.textContent = '选择固件并检测芯片后，将在此显示匹配校验结果。';
+  }
+
+  // 预演结果
+  const pv = S.preview || {};
+  const pvBox = $('previewBox');
+  if (pv.command) {
+    pvBox.classList.remove('hidden');
+    pvBox.className = 'verdict warn';
+    pvBox.innerHTML = '<b>预演命令（未写入）</b><div class="fw-path">' + esc(pv.command) + '</div>';
+  } else {
+    pvBox.classList.add('hidden');
+  }
+
+  // 设备信息（从设备读回）
+  const di = S.deviceInfo || {};
+  const diBox = $('deviceInfoBox');
+  const diReading = !!S.readingDeviceInfo;
+  const diErr = S.deviceInfoError || '';
+  const diChip = di.chip || {};
+  const diFlash = di.flash || {};
+  const diMac = di.mac || {};
+  const diSec = di.security || {};
+  const securityLabel = value => {
+    switch (String(value).toLowerCase()) {
+      case 'enabled': return '已启用';
+      case 'disabled': return '未启用';
+      default: return '—';
+    }
+  };
+  const diItems = [
+    ['设备芯片', diChip.chip_name || '—'],
+    ['架构 ID', (diChip.chip_id !== undefined && diChip.chip_id !== null) ? String(diChip.chip_id) : '—'],
+    ['Flash 容量', diFlash.size || (di.sfdp && di.sfdp.capacity) || '—'],
+    ['Flash 厂商', diFlash.manufacturer || '—'],
+    ['BASE MAC', diMac.base_mac || diMac.mac || '—'],
+    ['Flash 加密', securityLabel(diSec.flashEncryption)],
+    ['安全启动', securityLabel(diSec.secureBoot)],
+  ];
+  if (diReading) {
+    diBox.innerHTML = '<div class="iv muted" style="grid-column:1/-1">正在读取设备信息，请稍候（约十几秒）…</div>';
+  } else if (diErr) {
+    diBox.innerHTML = '<div class="iv bad" style="grid-column:1/-1">' + esc(diErr) + '</div>';
+  } else if (diItems.some(([,value]) => value !== '—')) {
+    diBox.innerHTML = diItems.map(function (it) {
+      return '<div class="info-item"><div class="ik">' + esc(it[0]) + '</div><div class="iv">' + esc(it[1]) + '</div></div>';
+    }).join('');
+  } else {
+    const hint = !S.port ? '请先在顶部选择串口' : blocked ? '请先在「环境设置」中检查烧录依赖' : '尚未读取芯片、Flash、MAC 和安全配置。';
+    diBox.innerHTML = '<div class="iv muted" style="grid-column:1/-1">' + hint + '</div>';
+  }
+  // 警告（如 Flash 加密导致无法解析固件）
+  const diWarns = di.warnings || [];
+  if (diWarns.length) {
+    diBox.innerHTML += '<div class="verdict warn" style="grid-column:1/-1;margin-top:6px">' +
+      diWarns.map(esc).join('<br>') + '</div>';
+  }
+  // 原始输出折叠展示（仅当至少一项有 raw）
+  const diRawBox = $('deviceInfoRaw');
+  const rawParts = [];
+  const diLabelMap = { chip: '芯片', flash: 'Flash ID', mac: 'MAC', sfdp: 'SFDP', security: '安全配置' };
+  Object.keys(di.items || {}).forEach(function (k) {
+    const it = di.items[k];
+    if (it && it.raw) rawParts.push('【' + (diLabelMap[k] || k) + '】\n' + it.raw);
+  });
+  if (rawParts.length) {
+    diRawBox.classList.remove('hidden');
+    diRawBox.textContent = rawParts.join('\n\n');
+  } else {
+    diRawBox.classList.add('hidden');
+  }
+
+  // 进度
+  const pct = S.flashPercent || 0;
+  const pctText = S.flashText || '未开始';
+  $('flashText').textContent = pctText;
+  $('flashPct').textContent = pct + '%';
+  $('flashProgress').dataset.state = flashStatus;
+  const wrap = $('progressWrap');
+  wrap.setAttribute('aria-valuenow',String(pct));
+  wrap.className = 'progress' + (flashStatus === 'done' ? ' done' : flashStatus === 'error' ? ' err' : '');
+  $('progressBar').style.width = pct + '%';
+
+  // 终端输出
+  const out = S.flashOutput || [];
+  const term = $('flashTerm');
+  if (out.length) term.innerHTML = out.map(esc).join('\n');
+  else term.innerHTML = '<div class="empty">烧录 / 擦除输出将在此实时显示…</div>';
+  term.scrollTop = term.scrollHeight;
+
+  // 按钮状态
+  const busy = !S.ready || S.portBusy || !!S.pickingFirmware || !!autoBusy;
+  $('pickFw').disabled = busy || flashing || fenv.python?.ok === false;
+  $('parseFw').disabled = busy || !S.firmwarePath || flashing || fenv.python?.ok === false;
+  $('flashBaud').disabled = busy || flashing || savingFlashBaud || !S.port || S.envChecking;
+  const offline = busy || savingFlashBaud || toolLocked() || !S.port || blocked;
+  $('flashAddr').disabled = $('flashAddrCustom').disabled = busy || flashing || !app;
+  $('eraseFirst').disabled = busy || flashing || !merged;
+  $('skipCheck').disabled = busy || flashing || !app;
+  $('detectChip').disabled = offline;
+  $('readDeviceInfo').disabled = offline || !!S.readingDeviceInfo;
+  $('readDeviceInfo').textContent = S.readingDeviceInfo ? '读取中…' : '读取设备信息';
+  $('devicePort').textContent = S.port || '未选择串口';
+  $('readDeviceInfo').title = !S.port ? '请先选择串口' : blocked ? '请先在「环境设置」中检查 esptool' : '读取时会停止采集，可能使设备复位';
+
+  const validTarget = merged ? addr === '0x0' && !S.skipChipCheck
+    : app && !S.eraseFirst && Number(addr) >= 0x10000 && Number(addr) % 0x10000 === 0;
+  const pendingAddress = S.customAddress && $('flashAddrCustom').value.trim() !== addr;
+  const validAddress = /^(?:0x[0-9a-f]+|[1-9]\d*)$/i.test(addr) &&
+    Number(addr) + (fw.size || 0) <= (fw.flash_mb || 128) * 1048576;
+  const addressError = app && (!validTarget || !validAddress || pendingAddress);
+  if (addressError) $('flashWarning').textContent = '应用地址须从 0x10000 起，按 64 KiB 对齐，且固件不能超出 Flash 容量。';
+  $('previewFlash').disabled = offline || !fw.ok || !fw.sha256 || !validTarget || addressError || (match === false && !S.skipChipCheck);
+  const stale = Object.keys(pv).length > 0 && (pv.baud !== flashBaud || pv.sha256 !== fw.sha256 ||
+    pv.image_type !== fw.image_type || Number(pv.address) !== Number(addr) || !!pv.eraseFirst !== !!S.eraseFirst);
+  $('doFlash').disabled = $('previewFlash').disabled || stale;
+  $('eraseFlash').disabled = offline;
+  $('resumeLogs').classList.toggle('hidden', flashStatus !== 'done' || S.flashOp !== 'flash' || !!S.running);
+  $('cancelFlash').disabled = !flashing || !S.canCancelFlash;
+}
+
+/* 设备诊断：页面切换只显示已有数据。 */
+let snapshotKey = '';
+const hexAddr = n => '0x'+Number(n).toString(16).padStart(6,'0');
+const partitionColor = p => p.kind===0 ? (p.target?'var(--good)':'var(--accent)') :
+  (p.kind===1 && p.sub===0?'var(--warn)':'#9680c7');
+function renderSnapshot(d) {
+  const parts = d.parts || [];
+  const app = parts.find(p=>p.target);
+  const options = $('backupSelection');
+  options.replaceChildren(new Option('完整 Flash','full'));
+  if(d.tableOk){
+    options.add(new Option('分区表 · 4 KB','table'));
+    for(const p of parts.filter(p=>p.kind===0))options.add(new Option('应用分区 · '+p.name+' · '+hexAddr(p.offset),String(p.offset)));
+  }
+  if(!d.size){
+    $('diagResult').innerHTML='<div class="empty">尚无快照</div>';
+    $('diagMap').replaceChildren();
+    $('diagParts').textContent='';
+    $('backupNote').textContent='读取设备或导入完整备份后可查看分区布局。';
+    return;
+  }
+  const info=[['芯片',d.chip],['MAC',d.mac],['Flash 容量',fmtSize(d.size)],
+    ...(!d.offline && d.baud ? [['读取方式',(d.rom?'ROM 兼容':'标准')+' · '+d.baud]]:[]),
+    ['推断启动分区',d.target],['项目',app?.project],['应用版本',app?.version],
+    ['编译时间',app?.built],['ESP-IDF',app?.idf]];
+  const c=d.comparison;
+  const comparison=!c?'':c.error?'<p class="diag-warn">无法比对 · '+esc(c.error)+'</p>':
+    '<p class="'+(c.matches.length?'diag-ok':'diag-warn')+'">'+esc(c.name)+' · '+
+      (c.matches.length?'字节一致 · '+esc(c.matches.join('、')):'未匹配')+' · '+esc(c.size)+' 字节</p>';
+  $('diagResult').innerHTML='<div class="small muted">'+(d.offline?'离线文件':'设备快照')+' · '+esc(d.source)+' · '+esc(d.time)+'</div>'+
+    '<div class="info-grid">'+info.map(([k,v])=>'<div class="info-item"><div class="ik">'+k+'</div><div class="iv">'+esc(v||'—')+'</div></div>').join('')+'</div>'+
+    ['引导程序','分区表'].map((label,i)=>{const ok=i?d.tableOk:d.bootOk;return '<span class="'+(ok?'diag-ok':'diag-warn')+'">'+label+(ok?'校验通过':'未验证')+'</span>';}).join('　')+
+    '<p class="small muted">启动分区依据 OTA 记录推断，实际启动结果需结合日志确认。</p>'+
+    (d.warnings||[]).map(w=>'<div class="diag-warn">'+esc(w)+'</div>').join('')+comparison+
+    '<details><summary>SHA-256 摘要</summary><div>快照 <code>'+esc(d.sha256)+'</code></div>'+
+    (c?.sha256?'<div>对比文件 <code>'+esc(c.sha256)+'</code></div>':'')+'</details>';
+  let cursor=0;
+  const map=[];
+  const span=(size,label,color)=>'<span style="width:'+(size/d.size*100)+'%;background:'+color+'" title="'+esc(label)+' · '+fmtSize(size)+'"></span>';
+  const gap=n=>{if(n>cursor)map.push(span(n-cursor,'未列入分区表','var(--line)'));};
+  for(const p of parts){
+    gap(p.offset);
+    map.push(span(p.size,p.name,partitionColor(p)));
+    cursor=p.offset+p.size;
+  }
+  gap(d.size);
+  $('diagMap').innerHTML=map.join('');
+  $('diagParts').innerHTML=parts.map(p=>{
+    const status=p.kind===0?p.status:(p.kind===1?'数据区':'自定义分区');
+    const meta=[p.project,p.version,p.built,p.idf].filter(Boolean).map(esc).join(' · ');
+    return '<div class="diag-item"><div class="row"><b><i class="diag-chip" style="background:'+partitionColor(p)+'"></i>'+esc(p.name)+'</b>'+
+      (p.target?'<span class="diag-ok">启动候选</span>':'')+'<code>'+hexAddr(p.offset)+'</code> · '+fmtSize(p.size)+
+      '<span class="spacer"></span><span class="'+(p.valid?'diag-ok':p.target?'diag-bad':'muted')+'">'+esc(status)+'</span></div>'+
+      (meta?'<div class="small muted">'+meta+'</div>':'')+
+      (p.sha256?'<details><summary>镜像 SHA-256 · '+fmtSize(p.imageSize)+'</summary><code>'+esc(p.sha256)+'</code></details>':'')+'</div>';
+  }).join('');
+  $('backupNote').textContent=(d.tableOk?'灰色区域未列入分区表。应用分区按完整分区大小保存。':'分区表不可验证，仅支持完整备份。')+'完整备份可能包含网络配置与凭据，请妥善保管。';
+}
+let readClock;
+function renderReadProgress() {
+  clearInterval(readClock);
+  const active=S.readingFlash && !$('viewDiagnosis').classList.contains('hidden');
+  $('readState').classList.toggle('hidden',!active);
+  $('cancelDiagnosis').disabled=!active;
+  if (!active) return;
+  const pct=S.readPercent;
+  if (pct==null) $('readMeter').removeAttribute('value');
+  else $('readMeter').value=pct;
+  $('cancelDiagnosis').textContent=S.readOffline?'取消分析':'取消读取';
+  $('readStatus').textContent=S.readOffline?'正在分析本地备份…':
+    pct==null?'正在连接设备…':pct===100?'已读取 100%，正在校验…':'读取 '+pct+'%';
+  const started=performance.now()-(S.readElapsed||0)*1000;
+  const formatTime=n=>[Math.floor(n/60),n%60].map(i=>String(i).padStart(2,'0')).join(':');
+  const update=()=>{
+    const elapsed=Math.floor((performance.now()-started)/1000);
+    let timing='已用 '+formatTime(elapsed);
+    if (!S.readOffline && pct>=3 && pct<100 && S.readProgressTime>=10) {
+      const remaining=Math.round(S.readProgressTime*100/pct)-elapsed;
+      if (remaining>0 && elapsed-S.readProgressTime<60) timing+=' · 预计剩余 '+formatTime(remaining);
+    }
+    $('readTiming').textContent=timing;
+  };
+  update();
+  readClock=setInterval(update,1000);
+}
+function renderDiagnosis(){
+  const d=S.diagnosis||{}, log=S.logSummary||{};
+  const key=JSON.stringify(d);
+  if(snapshotKey!==key){renderSnapshot(d);snapshotKey=key;}
+  const busy=toolLocked() || !!S.readingFlash || savingReadBaud;
+  if (!savingReadBaud) $('readBaud').value=String(S.readBaud || 460800);
+  const deviceKey=JSON.stringify([S.port,S.profileKey]);
+  if ($('romRead').dataset.device!==deviceKey) {
+    $('romRead').checked=false;
+    $('romRead').dataset.device=deviceKey;
+  }
+  $('romRead').disabled=$('readBaud').disabled=busy || !S.port;
+  const noPython=S.env?.python?.ok===false;
+  $('diagnose').disabled=busy || !S.port || S.env?.flashOk===false || noPython;
+  $('offlineDiagnosis').disabled=busy || noPython;
+  $('chooseReference').disabled=$('clearReference').disabled=busy;
+  $('referenceName').textContent=S.reference?(d.size?'对比文件 · ':'下次分析时比对 · ')+S.reference:
+    d.size?'可与当前快照直接比对，无需重读设备':'可选，按本地 .bin 文件长度逐字节比对';
+  $('clearReference').hidden=!S.reference;
+  $('saveBackup').disabled=$('backupSelection').disabled=$('clearSnapshot').disabled=busy || !d.size;
+  $('exportDiagnosis').disabled=busy || (!d.size && !log.lines);
+  $('diagHint').textContent=noPython?'请先在顶部配置 Python 环境。':S.env?.flashOk===false?
+    '读取设备需要 esptool 和串口环境，可在「环境设置」检查。离线分析不占用串口。':
+    $('romRead').checked?'兼容读取使用 ROM 小块传输，耗时较长。手动确认后会停止采集，设备可能重启。':
+    '读取会停止采集并可能重启设备，不会写入 Flash。频繁丢包时可尝试兼容读取。';
+  renderReadProgress();
+  const issues=log.issues||[];
+  $('diagIssues').innerHTML='<div class="muted small">'+(log.source?esc(log.source)+' · '+(log.lines||0)+' 条日志':'暂无日志样本')+'</div>'+
+    (issues.length?issues.map(i=>'<div class="diag-item"><b class="diag-warn">'+esc(i.title)+' × '+esc(i.count)+'</b><div class="small muted">'+esc(i.first)+' — '+esc(i.last)+'</div><div>'+esc(i.advice)+'</div></div>').join(''):
+     '<div class="empty">'+(log.lines?'尚未发现已知启动异常':'可采集或导入启动日志进行分析')+'</div>');
+}
+let journal={};
+function renderJournal(){
+  const term=$('journalFilter').value.trim().toLowerCase();
+  for(const [id,items] of [['deviceBook',journal.devices],['flashBook',journal.flashes]]){
+    const rows=(items||[]).filter(x=>Object.values(x).join(' ').toLowerCase().includes(term));
+    $(id).innerHTML=rows.map(x=>{
+      const op=x.op==='erase'?'整片擦除':x.eraseFirst?'擦除并烧录':'固件烧录';
+      const title=x.op?op+' · '+x.result:x.chip||'设备';
+      const details=x.op?[x.file,x.chip,x.mac,x.address,x.baud]:[x.project,x.version,x.target,fmtSize(x.size)];
+      return '<div class="diag-item"><div class="row"><b>'+esc(title)+'</b> '+esc(x.op?'':x.mac)+' · '+esc(x.port)+'<span class="spacer"></span>'+esc(x.time)+'</div>'+
+        '<div class="small muted">'+details.filter(Boolean).map(esc).join(' · ')+'</div>'+
+        (x.sha256?'<details><summary>'+(x.op?'固件':'快照 · '+esc(x.sampled))+' SHA-256</summary><code>'+esc(x.sha256)+'</code></details>':'')+'</div>';
+    }).join('')||'<span class="muted">'+(term?'无匹配记录':'暂无记录')+'</span>';
+  }
+}
+$('journalFilter').oninput=renderJournal;
+$('journalDialog').querySelector('.closeDialog').onclick=()=>$('journalDialog').close();
+$('journalButton').onclick=async()=>{
+  $('journalFilter').value='';
+  $('journalDialog').showModal();
+  $('deviceBook').textContent='加载中…';
+  $('flashBook').textContent='';
+  journal=await call('readJournal')||{};
+  renderJournal();
+};
+$('romRead').onchange=renderDiagnosis;
+$('diagnose').onclick=()=>call('diagnose',{rom:$('romRead').checked});
+for(const id of ['offlineDiagnosis','chooseReference','clearReference','clearSnapshot','exportDiagnosis','cancelDiagnosis']){
+  $(id).onclick=()=>call(id);
+}
+$('saveBackup').onclick=()=>call('saveBackup',{selection:$('backupSelection').value});
+
+/* ---------- 宿主状态 ---------- */
+window.translationHost = function (state) {
+  if ((state.revision || 0) < renderedRevision) return;
+  const firstRender = renderedRevision < 0;
+  renderedRevision = state.revision || 0;
+  if (state.cursor) {
+    const end = S.frames.findIndex(row => row.seq === state.cursor);
+    if (end < 0 || S.filterKey !== state.filterKey) {
+      window.flutter_inappwebview.callHandler('translation',{action:'ackFrames',reset:true,seq:0});
+      return;
+    }
+    state.frames = S.frames.slice(0,end+1).filter(row => row.seq >= state.firstSeq).concat(state.frames);
+  }
+  if (!filtersInitialized) {
+    $('search').value = state.keyword || '';
+    $('exclude').value = state.exclude || '';
+    filtersInitialized = true;
+  }
+  const previousError = S.error;
+  if (state.running && !S.running) warnedNoise = false;
+  S = state;
+  const last = S.frames?.[S.frames.length-1];
+  if (last && S.filterKey && last.seq !== S.cursor) {
+    window.flutter_inappwebview.callHandler('translation',{action:'ackFrames',seq:last.seq,filterKey:S.filterKey});
+  }
+  window.__facSetTheme(S.dark ? 'dark' : 'light');
+  if (S.accent) window.__facSetAccent(S.accent);
+  renderToolbar();
+  renderStats();
+  renderChart();
+  renderLogs();
+  renderDevice();
+  renderEnv();
+  renderInstall();
+  renderFlash();
+  if (!$('viewDiagnosis').classList.contains('hidden')) renderDiagnosis();
+  else if (!state.diagnosis?.size && snapshotKey) {
+    renderSnapshot({});
+    snapshotKey='';
+  }
+  $('status').title = S.error || '';
+  if (S.error && S.error !== previousError) toast(S.error,'state');
+  if (firstRender) window.flutter_inappwebview.callHandler('translation',{action:'serialPageReady'});
+};
+
+/* ---------- 事件 ---------- */
+const sentHistory = [];
+let sending = false;
+function refreshCommands() {
+  const favorites = S.favorites || [];
+  const options = '<option value="">历史与收藏</option>' + [...favorites,...sentHistory.filter(item=>!favorites.includes(item))].map((text,i)=>
+    '<option value="'+esc(text)+'">'+(i<favorites.length?'★ ':'')+esc(text.slice(0,48))+'</option>').join('');
+  if ($('commands').dataset.options !== options) {
+    $('commands').innerHTML = options;
+    $('commands').dataset.options = options;
+  }
+  $('favorite').textContent = favorites.includes($('sendText').value) ? '取消收藏':'收藏';
+}
+for (const [button,id] of [['params','serialConfig'],['openDevice','sideDevice'],['openEnv','sideEnv'],['openHistory','historyDialog']]) {
+  const dialog = $(id);
+  $(button).onclick = () => {
+    if (id === 'serialConfig') {
+      $('serialHelp').open = false;
+      renderSerialConfig();
+    }
+    dialog.showModal();
+    if (id === 'serialConfig') dialog.querySelector('.dialog-body').scrollTop = 0;
+    if (id === 'historyDialog') loadHistory();
+    dialog.scrollTop = 0;
+  };
+  dialog.querySelector('.closeDialog').onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target !== dialog || (id === 'serialConfig' && savingSerial)) return;
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+  };
+}
+for (const field of serialFields) field.onchange = renderSerialConfig;
+$('serialBaud').oninput = renderSerialConfig;
+$('resetSerial').onclick = () => {
+  $('serialBaud').value = '115200';
+  for (const field of serialFields) field.selectedIndex = 0;
+  renderSerialConfig();
+};
+$('serialConfig').onclose = () => {
+  if (probing) call('cancelBaudProbe');
+};
+$('probeBaud').onclick = async () => {
+  if (probing) return call('cancelBaudProbe');
+  const draft = serialDraft();
+  probing = true;
+  renderSerialConfig();
+  const result = await call('probeBaud',draft);
+  probing = false;
+  if ($('serialConfig').open && result?.baud && S.port === draft.port && S.profileKey === draft.profileKey) {
+    $('serialBaud').value = String(result.baud);
+    toast(result.baud === S.baud ? '检测到可读文本，波特率与当前设置一致。' :
+      '建议使用 '+result.baud+'，点击「确认修改」后保存。');
+  }
+  renderSerialConfig();
+};
+$('serialConfig').oncancel = event => {
+  if (savingSerial) event.preventDefault();
+};
+$('cancelSerial').onclick = () => $('serialConfig').close();
+$('confirmSerial').onclick = async () => {
+  const draft = serialDraft();
+  savingSerial = true;
+  renderSerialConfig();
+  const result = await call('setSerialOptions',draft);
+  savingSerial = false;
+  if (!result?.error) {
+    S.serialOptions = draft.options;
+    S.baud = draft.baud;
+    displayBaud(draft.baud);
+    $('serialConfig').close();
+  }
+  renderSerialConfig();
+};
+$('importLog').onclick = () => {
+  if (!S.totalFrames || window.confirm('导入将替换当前缓存，是否继续？')) call('importLog');
+};
+$('sendToggle').onclick = () => $('sendPanel').classList.toggle('hidden');
+$('commands').onchange = e => {
+  if (e.target.value) $('sendText').value = e.target.value;
+  e.target.value = '';
+  refreshCommands();
+};
+$('sendText').oninput = refreshCommands;
+$('favorite').onclick = () => call('favorite',{text:$('sendText').value});
+$('sendNow').onclick = async () => {
+  const text = $('sendText').value;
+  if (!text || sending || !S.running) return;
+  sending = true;
+  $('sendNow').disabled = true;
+  try {
+    const reply = await call('send',{text,hex:$('sendMode').value==='HEX',ending:$('ending').value});
+    if (!reply?.error && !sentHistory.includes(text)) {
+      sentHistory.unshift(text);
+      if (sentHistory.length>30) sentHistory.pop();
+      refreshCommands();
+    }
+  } finally {
+    sending = false;
+    $('sendNow').disabled = !S.running;
+  }
+};
+$('rawBytes').onchange = renderLogs;
+function jump(direction) {
+  const list = $('loglist'), old = list.querySelector('.match');
+  const row = direction>0 ? old?.nextElementSibling || list.firstElementChild : old?.previousElementSibling || list.lastElementChild;
+  if (!row) return;
+  if (S.autoScroll) followLatest(false);
+  old?.classList.remove('match');
+  row.classList.add('match');
+  row.scrollIntoView({block:'center'});
+}
+$('nextHit').onclick = () => jump(1);
+$('prevHit').onclick = () => jump(-1);
+
+$('port').addEventListener('change', e => call('setPort', { port: e.target.value }));
+function displayBaud(value) {
+  $('baud').value = String(value);
+  $('bauds').value = String(value);
+  if ($('bauds').selectedIndex < 0) $('bauds').value = '';
+}
+async function applyBaud(input) {
+  const value = Number(input);
+  if (!/^\d+$/.test(input.trim()) || value < 1 || value > 4000000) {
+    displayBaud(S.baud || 115200);
+    toast('波特率须为 1 至 4000000 的整数');
+    return;
+  }
+  displayBaud(value);
+  const result = await call('setBaud',{baud:value,port:S.port || '',profileKey:S.profileKey || ''});
+  if (result?.error) renderToolbar();
+}
+$('bauds').onchange = e => applyBaud(e.target.value);
+$('baud').onchange = e => applyBaud(e.target.value);
+$('baud').onkeydown = e => {
+  if (e.key === 'Enter') e.target.blur();
+  if (e.key === 'Escape') {
+    displayBaud(S.baud || 115200);
+    e.target.blur();
+  }
+};
+$('refresh').addEventListener('click', () => call('refreshPorts'));
+$('rescan').addEventListener('click', () => call('rescan'));
+$('recheckEnv').addEventListener('click', () => call('checkEnv'));
+$('envList').addEventListener('click', e => {
+  const btn = e.target.closest('[data-tool],[data-install],[data-copy-key],[data-open-guide]');
+  if (!btn) return;
+  if (btn.dataset.tool) return call(btn.dataset.tool);
+  if (btn.dataset.install) {
+    call('installDependency', { target: btn.dataset.install });
+  } else if (btn.dataset.copyKey) {
+    const hint = ((S.env || {})[btn.dataset.copyKey] || {}).hint || '';
+    if (hint) call('copy', { text: hint });
+  } else if (btn.dataset.openGuide) {
+    call('openInstallGuide');
+  }
+});
+$('envQuickBar').addEventListener('click', e => {
+  if (e.target.closest('#installAll')) call('installAll');
+});
+$('cancelInstall').addEventListener('click', () => call('cancelInstall'));
+document.querySelectorAll('.viewtab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.viewtab').forEach(x => {
+      x.classList.toggle('on',x===t);
+      x.setAttribute('aria-pressed',String(x===t));
+    });
+    const flash = t.dataset.view === 'flash';
+    const diag = t.dataset.view === 'diagnosis';
+    $('logRate').classList.toggle('hidden', flash || diag);
+    $('flashRate').classList.toggle('hidden', !flash);
+    $('readRate').classList.toggle('hidden', !diag);
+    $('viewLogs').classList.toggle('hidden', flash || diag);
+    $('viewFlash').classList.toggle('hidden', !flash);
+    $('viewDiagnosis').classList.toggle('hidden', !diag);
+    if (diag) {renderDiagnosis();return;}
+    clearInterval(readClock);
+    if (flash) $('flashTerm').scrollTop = $('flashTerm').scrollHeight;
+    else renderLogs();
+  });
+});
+$('start').addEventListener('click', () => call('start'));
+$('stop').addEventListener('click', () => call('stop'));
+$('clear').onclick = () => { if (window.confirm('清空当前缓存的日志？已保存的文件不受影响。')) call('clear'); };
+$('scope').onchange = updateScope;
+for (const id of ['save','copyRows']) $(id).onclick = () => call(id,{filtered:$('scope').value === 'filtered'});
+$('reconnect').onchange = e => call('setReconnect',{value:e.target.checked});
+$('pause').onclick = () => call('pause');
+$('record').onchange = async e => {
+  const enabled = e.target.checked;
+  savingPreference = true;
+  $('record').disabled = true;
+  const result = await call('record',{value:enabled});
+  savingPreference = false;
+  $('record').checked = result?.error ? S.autoSave !== false : enabled;
+  $('record').disabled = !S.ready;
+};
+$('resetFilters').onclick = () => {
+  clearTimeout(searchTimer);
+  $('search').value = $('exclude').value = $('tagFilter').value = '';
+  call('resetFilters');
+};
+$('trend').ontoggle = renderChart;
+$('options').onclick = () => $('logOptions').classList.toggle('hidden');
+$('showTime').onchange = e => $('loglist').classList.toggle('hide-time', !e.target.checked);
+$('size').onchange = e => $('loglist').style.setProperty('--log-size', e.target.value+'px');
+const narrow = matchMedia('(max-width: 760px)');
+function foldSide(folded) {
+  $('viewLogs').classList.toggle('collapsed',folded);
+}
+foldSide(narrow.matches);
+narrow.addEventListener('change', event => foldSide(event.matches));
+$('toggleSide').onclick = () => foldSide(true);
+$('expandSide').onclick = () => foldSide(false);
+$('focus').onclick = () => {
+  const focus = document.body.classList.toggle('focus');
+  $('viewLogs').classList.toggle('wide',focus);
+  $('focus').textContent = focus ? '退出全屏':'全屏';
+};
+document.addEventListener('keydown',e=>{if(e.key==='Escape' && document.body.classList.contains('focus')) $('focus').click();});
+$('resumeLogs').onclick = () => { document.querySelector('[data-view=logs]').click(); $('start').click(); };
+function followLatest(value) {
+  S.autoScroll = value;
+  $('autoScroll').checked = value;
+  if (value) $('loglist').scrollTop = $('loglist').scrollHeight;
+  call('autoScroll',{value});
+}
+$('autoScroll').onchange = e => followLatest(e.target.checked);
+$('loglist').addEventListener('scroll', e => {
+  const box = e.currentTarget;
+  if (S.autoScroll && S.running && box.clientHeight &&
+      box.scrollHeight - box.clientHeight - box.scrollTop > 60) followLatest(false);
+});
+$('showNoise').addEventListener('change', e => call('setShowNoise', { value: e.target.checked }));
+document.querySelectorAll('#levelChips .chip').forEach(c => {
+  c.addEventListener('click', () => call('setFilter', { level: c.dataset.level }));
+});
+$('tagFilter').onchange = e => call('setModule',{tag:e.target.value ? e.target.value.slice(4) : null});
+$('sideOverview').onclick = e => {
+  const bar = e.target.closest('.bar-row');
+  if (!bar) return;
+  const key = bar.dataset.key;
+  if (bar.parentElement.id === 'tagBars') call('setModule',{tag:S.tagFilter === key ? null : key});
+  else call('setFilter',{level:S.levelFilter === key ? 'all' : key});
+};
+let searchTimer;
+for (const id of ['search','exclude']) {
+  $(id).oninput = () => {
+    clearTimeout(searchTimer);
+    $('resetFilters').disabled = false;
+    searchTimer = setTimeout(() => call('search',{keyword:$('search').value,exclude:$('exclude').value}),180);
+  };
+}
+$('loglist').addEventListener('click', e => {
+  const row = e.target.closest('.logrow');
+  if (!row || e.target.closest('.json-detail')) return;
+  const toggle = e.target.closest('.json-toggle');
+  if (toggle) return toggleJson(row,toggle);
+  const f = (S.frames || []).find(x => String(x.seq) === row.dataset.seq);
+  if (f && !getSelection().toString()) call('copy', { text: $('rawBytes').checked && f.bytesHex ? f.bytesHex : S.showNoise && f.noiseHex ? f.noiseHex : f.raw });
+});
+
+/* 历史日志只读取本地文件快照，既不导入缓存，也不占用串口。 */
+let historyRequest = 0;
+let historyOffsets = [];
+let historyItem;
+async function loadHistory() {
+  const request = ++historyRequest;
+  $('historyIndex').classList.remove('hidden');
+  $('historyDetail').classList.add('hidden');
+  $('historyText').textContent = '';
+  $('historyList').replaceChildren();
+  $('historySummary').textContent = '正在读取历史日志…';
+  const result = await call('listHistory');
+  if (request !== historyRequest || !$('historyDialog').open) return;
+  const items = result?.items || [];
+  const total = items.reduce((bytes,item)=>bytes+item.size,0);
+  $('historySummary').textContent = result?.error ? '' : items.length ? items.length+' 个文件 · '+fmtSize(total) : '暂无历史日志';
+  for (const item of items) {
+    const button = document.createElement('button');
+    button.className = 'history-entry' + (item.active ? ' current' : '');
+    button.title = item.name;
+    for (const text of [item.time,item.port+(item.active?' · 采集中':''),item.baud+' 波特',fmtSize(item.size),'›']) {
+      const span = document.createElement('span');
+      span.textContent = text;
+      button.append(span);
+    }
+    button.onclick = () => {
+      historyItem = item;
+      historyOffsets = [0];
+      readHistory(0);
+    };
+    $('historyList').append(button);
+  }
+}
+async function readHistory(page) {
+  const request = ++historyRequest;
+  const oldPrev = $('historyPrev').disabled, oldNext = $('historyNext').disabled;
+  $('historyPrev').disabled = $('historyNext').disabled = true;
+  const result = await call('readHistory',{name:historyItem.name,offset:historyOffsets[page]});
+  if (request !== historyRequest || !$('historyDialog').open) return;
+  if (result?.error) {
+    $('historyPrev').disabled = oldPrev;
+    $('historyNext').disabled = oldNext;
+    return;
+  }
+  $('historyIndex').classList.add('hidden');
+  $('historyDetail').classList.remove('hidden');
+  $('historyTitle').textContent = historyItem.port+' · '+historyItem.time;
+  $('historyText').textContent = result.text;
+  $('historyText').scrollTop = $('historyDialog').scrollTop = 0;
+  $('historyPage').textContent = '第 '+(page+1)+' 页';
+  $('historyPrev').disabled = page === 0;
+  $('historyNext').disabled = result.next == null;
+  historyOffsets[page+1] = result.next;
+  $('historyPrev').onclick = () => readHistory(page-1);
+  $('historyNext').onclick = () => readHistory(page+1);
+}
+$('historyBack').onclick = $('historyRefresh').onclick = loadHistory;
+$('historyFolder').onclick = () => call('openHistoryFolder');
+$('historyDialog').onclose = () => {
+  historyRequest++;
+  $('historyText').textContent = '';
+  $('historyList').replaceChildren();
+};
+
+/* 固件烧录事件 */
+$('pickFw').addEventListener('click', () => call('pickFirmware'));
+$('parseFw').addEventListener('click', () => call('parseFirmware'));
+$('detectChip').addEventListener('click', () => call('detectChip'));
+$('readDeviceInfo').addEventListener('click', () => call('readDeviceInfo'));
+$('readBaud').onchange = async e => {
+  const baud = Number(e.target.value), port = S.port, profileKey = S.profileKey;
+  savingReadBaud = true;
+  renderDiagnosis();
+  const result = await call('setReadBaud', {baud,port,profileKey});
+  if (!result?.error && port === S.port && profileKey === S.profileKey) {
+    S = {...S, readBaud:baud};
+  }
+  savingReadBaud = false;
+  renderDiagnosis();
+};
+$('flashBaud').onchange = async e => {
+  const baud = Number(e.target.value), port = S.port, profileKey = S.profileKey;
+  savingFlashBaud = true;
+  renderFlash();
+  const result = await call('setFlashBaud', {baud,port,profileKey});
+  if (!result?.error && port === S.port && profileKey === S.profileKey) {
+    S = {...S, flashBaud:baud, preview:{}};
+  }
+  savingFlashBaud = false;
+  renderFlash();
+};
+$('flashAddr').addEventListener('change', e => {
+  $('doFlash').disabled = $('previewFlash').disabled = true;
+  if (e.target.value === 'custom') {
+    $('flashAddrCustom').classList.remove('hidden');
+    $('flashAddrCustom').value = '';
+    $('flashAddrCustom').focus();
+    call('setFlashAddress', { address: '', custom:true });
+  } else {
+    $('flashAddrCustom').classList.add('hidden');
+    call('setFlashAddress', { address: e.target.value });
+  }
+});
+$('flashAddrCustom').oninput = e => {
+  $('doFlash').disabled = $('previewFlash').disabled = true;
+  call('setFlashAddress', {address:e.target.value,custom:true});
+};
+$('skipCheck').addEventListener('change', e => call('setSkipChipCheck', { value: e.target.checked }));
+$('eraseFirst').addEventListener('change', e => call('setEraseFirst', { value: e.target.checked }));
+$('previewFlash').addEventListener('click', () => call('previewFlash'));
+$('eraseFlash').onclick = () => call('eraseFlash');
+$('doFlash').onclick = () => call('flash');
+$('cancelFlash').addEventListener('click', () => call('cancelFlash'));
+
+window.__facEdit = (action, text = '') => {
+  const node = document.activeElement;
+  const input = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+  if (action === 'selectAll') {
+    if (input) node.select();
+    else { const range = document.createRange(); range.selectNodeContents(document.body); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+    return '';
+  }
+  const start = input ? node.selectionStart : null;
+  const end = input ? node.selectionEnd : null;
+  const selected = start !== null ? node.value.slice(start, end) : getSelection().toString();
+  if (action === 'copy') return selected;
+  if (!input || node.readOnly || node.disabled) return '';
+  if (action === 'cut' || action === 'paste') {
+    const replacement = action === 'cut' ? '' : String(text);
+    if (start !== null) {
+      node.setRangeText(replacement, start, end, 'end');
+      node.dispatchEvent(new Event('input', {bubbles: true}));
+    } else {
+      document.execCommand('insertText', false, replacement);
+    }
+  }
+  return action === 'cut' ? selected : '';
+};
+let nativeWheelAt = -Infinity;
+document.addEventListener('wheel', e => {
+  nativeWheelAt = performance.now();
+  // 面板/弹窗内交给自身滚动；其它区域禁止冒泡成整页滑动。
+  if (e.target.closest?.('dialog[open], .body, #loglist, #viewFlash, .main, .term, #trend')) return;
+  e.preventDefault();
+}, {passive: false});
+window.__facWheel = (x, y, dx, dy) => {
+  setTimeout(() => {
+    if (performance.now() - nativeWheelAt < 60) return;
+    if (document.querySelector('dialog[open]')) {
+      const target = document.elementFromPoint(x,y)?.closest('dialog[open] .term') || document.querySelector('dialog[open]');
+      target?.scrollBy(dx,dy);
+      return;
+    }
+    let node = document.elementFromPoint(x, y);
+    while (node) {
+      const overflow = getComputedStyle(node).overflowY;
+      const canScroll = dy > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight : node.scrollTop > 0;
+      if (/auto|scroll/.test(overflow) && canScroll) { node.scrollBy(dx, dy); return; }
+      node = node.parentElement;
+    }
+    document.elementFromPoint(x, y)?.closest('.main, #viewFlash')?.scrollBy(dx, dy);
+  }, 25);
+};
+
+</script></body></html>

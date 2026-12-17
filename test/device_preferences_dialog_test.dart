@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_app_console/relay/relay_server.dart';
+import 'package:flutter_app_console/ui/app_toast.dart';
 import 'package:flutter_app_console/ui/device_preferences_dialog.dart';
 import 'package:flutter_app_console/ui/storage_key_descriptions.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +54,7 @@ void main() {
       );
       await tester.pumpWidget(
         MaterialApp(
+          builder: AppToast.builder,
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
@@ -61,7 +63,10 @@ void main() {
                   builder: (_) => DevicePreferencesDialog(
                     server: server,
                     device: device,
-                    onNotify: messages.add,
+                    onNotify: (message) {
+                      messages.add(message);
+                      AppToast.show(context, message);
+                    },
                   ),
                 ),
                 child: const Text('打开存储'),
@@ -91,6 +96,9 @@ void main() {
         expect(messages, ['已从手机删除：appLocale']);
         expect(find.text('appLocale'), findsNothing);
         expect(find.text('已从手机删除：appLocale'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text('已从手机删除：appLocale'), findsNothing);
+        expect(find.byType(DevicePreferencesDialog), findsOneWidget);
       } else {
         expect(messages, isEmpty);
         expect(find.text('appLocale'), findsOneWidget);

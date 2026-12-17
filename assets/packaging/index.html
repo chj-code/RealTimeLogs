@@ -96,7 +96,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 #split{
   flex:1;min-height:0;display:flex;
-  margin:8px 8px 86px;border:1px solid var(--line);border-radius:12px;
+  margin:8px 8px var(--actions-space,86px);border:1px solid var(--line);border-radius:12px;
   background:var(--panel);overflow:hidden;
 }
 #configPane,#midPane,#logPane{
@@ -262,8 +262,47 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
   display:grid;gap:6px;margin-top:10px;padding:10px 12px;border-radius:10px;
   background:var(--panel);border:1px solid var(--line-soft);font-size:12px;
 }
+.timing-row.meta-grid,.package-info.meta-grid,#resultMeta.meta-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;
+}
+.timing-row .meta-cell,.package-info .meta-cell,#resultMeta .meta-cell{
+  display:flex;gap:6px;align-items:baseline;min-width:0;
+}
+.timing-row .meta-cell.span-2,.package-info .meta-cell.span-2,#resultMeta .meta-cell.span-2{
+  grid-column:1/-1;
+}
+.timing-row .meta-cell strong,.package-info .meta-cell strong,#resultMeta .meta-cell strong{
+  flex:none;color:var(--muted);font-weight:700;
+}
+.timing-row .meta-cell span,.package-info .meta-cell span,#resultMeta .meta-cell span{
+  min-width:0;overflow-wrap:anywhere;
+}
 .timing-row div,.package-info div{display:flex;gap:8px;flex-wrap:wrap}
 .timing-row strong,.package-info strong{font-weight:750}
+.package-progress{
+  display:grid;gap:8px;margin-top:10px;
+}
+.package-progress:empty{display:none}
+.package-progress-row{
+  display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;
+  padding:8px 12px;border-radius:10px;border:1px solid var(--line-soft);
+  background:var(--panel);font-size:12px;
+}
+.package-progress-row[data-state="ready"]{
+  border-color:color-mix(in srgb,var(--good) 35%, var(--line));
+  background:color-mix(in srgb,var(--good) 10%, var(--panel));
+}
+.package-progress-row[data-state="building"]{
+  border-color:color-mix(in srgb,var(--accent) 35%, var(--line));
+  background:color-mix(in srgb,var(--accent) 10%, var(--panel));
+}
+.package-progress-row[data-state="failed"]{
+  border-color:color-mix(in srgb,var(--bad) 35%, var(--line));
+  background:color-mix(in srgb,var(--bad) 8%, var(--panel));
+}
+.package-progress-row .kind{font-weight:750}
+.package-progress-row .file{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.package-progress-row .state-tag{font-weight:700;font-variant-numeric:tabular-nums}
 .flow-banner{
   margin:0 0 12px;padding:10px 12px;border-radius:10px;font-weight:750;font-size:13px;
   color:var(--accent);background:var(--accent-bg);
@@ -285,6 +324,15 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
 #uploadNotesPreview{
   margin:0;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line-soft);
   max-height:220px;overflow:auto;white-space:pre-wrap;
+}
+.result-notes{
+  margin:0 0 12px;padding:12px;border-radius:10px;
+  background:var(--panel);border:1px solid var(--line);
+}
+.result-notes strong{display:block;margin:0 0 8px;font-size:13px;color:var(--muted)}
+#resultNotesBody{
+  margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--line-soft);
+  max-height:180px;overflow:auto;white-space:pre-wrap;font-size:13px;
 }
 .upload-countdown{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -320,6 +368,19 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
 .artifact p{overflow-wrap:anywhere;margin:4px 0}
 .artifact-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .artifact-head strong{flex:1}
+#resultArtifacts .artifact{
+  border:1px solid var(--line-soft);border-radius:12px;padding:12px 14px;margin:0 0 10px;
+  background:var(--panel);border-top:1px solid var(--line-soft);
+}
+#resultArtifacts .artifact:first-of-type{margin-top:0}
+#resultArtifacts .artifact-head{align-items:flex-start;gap:12px}
+#resultArtifacts .artifact-title{flex:1;min-width:140px;display:grid;gap:4px}
+#resultArtifacts .artifact-title strong{font-size:14px}
+#resultArtifacts .artifact-file{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+#resultArtifacts .artifact-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center}
+#resultArtifacts .artifact-actions .primary{min-width:108px}
+#resultArtifacts .artifact-note{margin:8px 0 0;font-size:12px;color:var(--muted)}
+#resultReceipts:empty{display:none}
 .artifact-summary{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   padding:12px 14px;border-radius:10px;border:1px solid var(--line-soft);background:var(--panel2);
@@ -336,16 +397,17 @@ summary{cursor:pointer;font-weight:650;color:var(--muted)}
 .history-row:first-child{border-top:0}
 .history-row span{flex:1;overflow-wrap:anywhere}
 #historyList{max-height:min(420px,55vh);overflow:auto}
-#resultDialog{width:min(520px,92vw);background:color-mix(in srgb,var(--panel) 82%, var(--panel2));border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line))}
+#resultDialog{width:min(640px,94vw);background:color-mix(in srgb,var(--panel) 82%, var(--panel2));border:1px solid color-mix(in srgb,var(--accent) 28%, var(--line))}
 #resultDialog .hint{margin:0 0 10px}
 #resultDialog #resultMeta{margin-top:0;background:var(--panel);border-color:var(--line)}
 #resultArtifacts,#resultReceipts{margin-top:8px}
 .bulk-upload-bar{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  margin:0 0 12px;padding:10px 12px;border-radius:10px;
+  margin:0 0 14px;padding:12px 14px;border-radius:12px;
   background:var(--channel-soft);border:1px solid color-mix(in srgb,var(--channel) 28%, var(--line));
 }
 .bulk-upload-bar .muted{flex:1;min-width:120px}
+.bulk-upload-bar .primary{margin-left:auto}
 .actions{
   position:fixed;bottom:0;left:0;right:0;z-index:5;
   display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;
@@ -398,12 +460,13 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
   margin-top:4px;padding:12px 16px 14px;
   background:var(--panel);border-top:1px solid var(--line-soft);
 }
+#jumpToLog{display:none}
 @media(max-width:1100px){
-  #split{flex-direction:column;margin:12px 12px 86px}
-  #configPane,#midPane,#logPane{flex:none;width:100%!important;max-height:none}
-  #configPane{max-height:34vh;border-bottom:1px solid var(--line)}
-  #midPane{max-height:38vh;border-bottom:1px solid var(--line)}
-  #logPane{min-height:36vh}
+  #jumpToLog{display:inline-flex}
+  #split{flex-direction:column;overflow-y:auto}
+  #configPane,#midPane,#logPane{flex:none;width:100%!important;min-width:0;overflow:visible;border-bottom:1px solid var(--line)}
+  #logPane .progress-card #log{flex:none;height:40vh}
+  .actions{gap:8px;padding:8px 12px}
   .divider{display:none}
   .env-grid,.seg{grid-template-columns:1fr 1fr}
   .actions .muted{display:none}
@@ -504,7 +567,7 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
 
     <details class="card tools"><summary>工具配置</summary>
       <div class="stack" style="margin-top:10px">
-        <label class="field">Python 路径<input id="python" placeholder="python3（自动寻找）"></label>
+        <p class="hint">Python 环境由窗口右上角统一配置。</p>
         <label class="field">Flutter SDK 目录（可选）<input id="sdk" placeholder="默认使用项目 .fvm/flutter_sdk"></label>
         <button type="button" id="connect">重新连接并保存</button>
         <p class="hint">工具配置变更在重新连接后生效。iOS 需要 macOS、Xcode 和本机签名配置。</p>
@@ -568,11 +631,11 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
 
     <section class="card" id="sessionResultCard">
       <div class="card-head">
-        <span class="head-kicker">本次</span>
-        <h3>本次产物与结果</h3>
+        <span class="head-kicker" id="sessionResultKicker">本次</span>
+        <h3 id="sessionResultTitle">本次产物与结果</h3>
         <button type="button" id="openResult" class="primary">打开结果</button>
       </div>
-      <p class="hint">仅展示本窗口当前/刚完成的任务。历史包见下方列表。手动上传会先预览包信息与更新说明。</p>
+      <p class="hint" id="sessionResultHint">仅展示本窗口当前/刚完成的任务。历史包见下方列表。手动上传会先预览包信息与更新说明。</p>
       <div id="artifactSummary" class="artifact-summary muted">
         <strong id="artifactSummaryText">本次暂无产物</strong>
       </div>
@@ -615,6 +678,7 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
           <span class="elapsed-badge" id="elapsed"></span>
         </div>
         <div id="platforms" class="platform-strip"></div>
+        <div id="packageProgress" class="package-progress" aria-live="polite"></div>
         <div id="timing" class="timing-row hidden"></div>
         <div id="packageInfo" class="package-info hidden"></div>
       </div>
@@ -627,6 +691,7 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
 <div class="actions">
   <span class="muted" id="buildSummary"></span>
   <label class="check"><input type="checkbox" id="upload">构建完成后上传内测分发平台<span class="muted small">（完成后先预览，可倒计时自动上传）</span></label>
+  <button type="button" id="jumpToLog">进度与日志</button>
   <button type="button" id="preview">预览命令</button>
   <button type="button" id="build" class="primary">开始构建</button>
 </div>
@@ -637,8 +702,12 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
     <button type="button" class="dialog-close" id="closeResult" aria-label="关闭" title="关闭">×</button>
   </div>
   <div class="dialog-body">
-    <p class="hint" id="resultHint">未勾选自动上传也可点「上传此包」；多个包可用「一键上传」。历史产物请从「历史任务」进入后再上传。</p>
-    <div id="resultMeta" class="package-info"></div>
+    <p class="hint" id="resultHint">每个包可单独上传；双包可用右上「一键上传」。历史产物请从「历史任务」进入后再上传。</p>
+    <div id="resultMeta" class="package-info meta-grid"></div>
+    <div id="resultNotes" class="result-notes hidden">
+      <strong>当时更新说明</strong>
+      <pre id="resultNotesBody"></pre>
+    </div>
     <div id="resultArtifacts"></div>
     <div id="resultReceipts"></div>
   </div>
@@ -710,6 +779,8 @@ const $=id=>document.getElementById(id);
 let S={},draftLoaded=false,saveTimer=null,localBusy=false,uploadIndex=null,uploadNotes='',uploadBatch=null,changeArgs={},lastChanges={};
 let wasRunning=false,lastAutoResult='',expectingPreview=false,localStartAt=null;
 let pendingAutoUpload=false,uploadConfirmAuto=false;
+/** 结果弹窗上下文：当前会话或归档的上次结果。 */
+let resultContext=null;
 const UPLOAD_COUNTDOWN_SEC=30;
 let uploadCountdown={timer:null,left:UPLOAD_COUNTDOWN_SEC,paused:false,active:false};
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node};
@@ -740,6 +811,10 @@ function syncNotesModeUi(){
   $('notesHint').textContent=mode==='shared'
     ?'共用：一份说明同时用于 iOS / Android。手动上传后文本会保留供另一端复用。'
     :'独立：左右分别填写。手动上传按产物平台取对应说明；双端自动上传请改回共用。';
+}
+async function notify(text){
+  try{if(await window.flutter_inappwebview?.callHandler('facToast',text))return}catch(_){}
+  window.alert(text);
 }
 async function send(action,extra={}){
   try{
@@ -894,26 +969,45 @@ for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]')){
   };
 }
 
+// 多行操作栏需为进度和日志留出实际占用的高度。
+const actionsBar=document.querySelector('.actions');
+function fitActions(){
+  document.documentElement.style.setProperty('--actions-space',(actionsBar.offsetHeight+8)+'px');
+}
+new ResizeObserver(fitActions).observe(actionsBar);
+fitActions();
+function projectConnected(){
+  return !!S.root && S.connected !== false;
+}
 function busy(){
   const locked=!!S.busy||localBusy;
   for(const id of ['choose','connect','build','preview','viewHistory','changes','pickPlist','openHistory','leaveHistory']){
     $(id).disabled=locked||!!S.running;
   }
-  $('openResult').disabled=locked||!!S.running||!currentArtifacts().length;
+  syncSessionResultCard();
+  $('openResult').disabled=locked||!!S.running||!(currentArtifacts().length||hasLastResult());
   for(const id of fields)$(id).disabled=locked||!!S.running;
   for(const button of document.querySelectorAll('.seg [data-channel]'))button.disabled=locked||!!S.running;
   for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]'))button.disabled=locked||!!S.running;
-  $('refresh').disabled=locked||!S.root;
+  const offline=!projectConnected();
+  if(offline){
+    for(const id of ['build','preview','changes','viewHistory'])$(id).disabled=true;
+  }
+  $('connect').disabled=locked||!!S.running||!S.root;
+  $('refresh').disabled=locked||!S.root||(offline&&!!S.running);
+  $('refresh').textContent=S.root&&offline?'重新连接':'刷新';
+  $('retry').disabled=locked||(offline&&!!S.running);
+  $('retry').textContent=!S.root?'选择项目':offline?'重新连接':'重试';
   $('cancel').disabled=locked||!S.running;
-  $('approve').disabled=locked;
+  $('approve').disabled=locked||offline;
   $('decline').disabled=locked;
   $('closeConfirm').disabled=locked;
-  $('approveUpload').disabled=locked||!!S.running;
+  $('approveUpload').disabled=locked||!!S.running||offline;
   $('declineUpload').disabled=locked;
   $('closeUpload').disabled=locked;
   if($('pauseUploadCountdown'))$('pauseUploadCountdown').disabled=locked||!!S.running||!uploadCountdown.active;
   for(const button of document.querySelectorAll('#historyList button, #artifacts button, #receipts button, #resultArtifacts button, #resultReceipts button')){
-    button.disabled=locked||!!S.running;
+    button.disabled=locked||!!S.running||offline;
   }
   formRules();
 }
@@ -934,6 +1028,83 @@ function receiptTag(status){
 
 function currentArtifacts(){return (S.buildJob||S.job)?.artifacts||[]}
 function currentReceipts(){return S.receipts||S.job?.uploads||[]}
+function lastResultArtifacts(){
+  const last=S.lastResult||{};
+  return (last.buildJob||last.job||{}).artifacts||[];
+}
+function hasLastResult(){
+  const last=S.lastResult;
+  if(!last)return false;
+  return !!(lastResultArtifacts().length||(last.receipts||[]).length);
+}
+function formatArchivedNotes(notes){
+  if(!notes)return '';
+  if(typeof notes==='string')return notes.trim();
+  const mode=notes.mode==='split'?'split':'shared';
+  if(mode==='split'){
+    const parts=[];
+    if((notes.ios||'').trim())parts.push('【iOS】\n'+notes.ios.trim());
+    if((notes.android||'').trim())parts.push('【Android】\n'+notes.android.trim());
+    return parts.join('\n\n');
+  }
+  return (notes.shared||notes.notes||'').trim();
+}
+function syncSessionResultCard(){
+  const current=currentArtifacts().length>0;
+  const last=hasLastResult();
+  const kicker=$('sessionResultKicker');
+  const title=$('sessionResultTitle');
+  const hint=$('sessionResultHint');
+  const btn=$('openResult');
+  if(!kicker||!title||!btn)return;
+  if(current){
+    kicker.textContent='本次';
+    title.textContent='本次产物与结果';
+    btn.textContent='打开结果';
+    if(hint)hint.textContent='仅展示本窗口当前/刚完成的任务。历史包见下方列表。手动上传会先预览包信息与更新说明。';
+  }else if(last){
+    kicker.textContent='上次';
+    title.textContent='上次产物与结果';
+    btn.textContent='查看上次结果';
+    if(hint)hint.textContent='上传完成后已归档。可查看上次包信息、上传回执与更新说明；新打包不会覆盖此处直到再次上传成功。';
+  }else{
+    kicker.textContent='本次';
+    title.textContent='本次产物与结果';
+    btn.textContent='打开结果';
+    if(hint)hint.textContent='仅展示本窗口当前/刚完成的任务。历史包见下方列表。手动上传会先预览包信息与更新说明。';
+  }
+}
+function allUploadablesUploaded(receipts){
+  const items=uploadableEntries();
+  if(!items.length)return false;
+  const list=receipts||currentReceipts();
+  return items.every(({a})=>{
+    const row=list.find(u=>u.path===a.path);
+    return row&&row.status==='uploaded';
+  });
+}
+function collectNotesPayload(){
+  return {
+    mode:notesMode(),
+    shared:$('notes').value.trim(),
+    ios:$('notesIos').value.trim(),
+    android:$('notesAndroid').value.trim(),
+  };
+}
+function clearNotesFields(){
+  $('notes').value='';
+  $('notesIos').value='';
+  $('notesAndroid').value='';
+}
+async function finishAfterSuccessfulUploads(){
+  const notes=collectNotesPayload();
+  const result=await operation('prepareNextBuild',{notes});
+  clearNotesFields();
+  if(result?.error)return;
+  if($('uploadConfirm').open)$('uploadConfirm').close();
+  if($('resultDialog').open)$('resultDialog').close();
+  openResultDialog({last:true});
+}
 function changesArtifact(){
   const artifact=$('artifact').value;
   if(artifact==='ipa')return 'ipa';
@@ -1063,10 +1234,11 @@ function appVersionLabel(info){
 function paintBranchVersion(){
   const pill=$('branch'),name=$('branchName');
   if(!pill||!name)return;
-  const branch=S.status?.branch||'未连接';
+  const branch=projectConnected()?(S.status?.branch||'未知分支'):'未连接';
   name.textContent=branch;
   let ver=pill.querySelector('.branch-ver');
-  const label=appVersionLabel(S.appInfo||(S.buildJob||{}).app_info||{});
+  // 顶栏跟随当前工程 pubspec，不用上次构建产物版本冒充当前分支。
+  const label=projectConnected()?appVersionLabel(S.projectAppInfo||{}):'';
   if(label){
     if(!ver){
       ver=el('span');
@@ -1081,17 +1253,18 @@ function paintBranchVersion(){
 }
 function fillMetaBox(box,job,build){
   box.replaceChildren();
+  box.classList.add('meta-grid');
   const source=build||job||{};
   syncLocalStart(job);
   const start=clockStart(job,source);
   const end=asEpochSeconds(job.finished_at||source.finished_at);
-  const live=isLiveClock(job)&&end==null;
+  const live=isLiveClock(job)&&end==null&&resultContext?.kind!=='last';
   const started=formatTime(start);
   const finished=formatTime(end);
   const duration=formatDuration(start,live?null:end);
   const env=source.environment||job.environment||'—';
   const platforms=packagingPlatformLabel(job,source);
-  const info=S.appInfo||source.app_info||source.appInfo||job.app_info||{};
+  const info=resultContext?.appInfo||S.appInfo||source.app_info||source.appInfo||job.app_info||{};
   const lines=[
     ...appInfoLines(info),
     ['开始',started||'—'],
@@ -1101,16 +1274,89 @@ function fillMetaBox(box,job,build){
     ['平台',platforms],
   ];
   for(const [label,value] of lines){
-    const row=el('div');
-    row.append(Object.assign(el('strong'),{textContent:label+'：'}),document.createTextNode(value));
-    box.append(row);
+    const cell=el('div');cell.className='meta-cell';
+    cell.append(Object.assign(el('strong'),{textContent:label}),Object.assign(el('span'),{textContent:value}));
+    box.append(cell);
   }
-  const artifacts=currentArtifacts();
+  const artifacts=resultContext?.artifacts||currentArtifacts();
   if(artifacts.length){
-    const list=el('div');
-    list.append(Object.assign(el('strong'),{textContent:'产物：'}));
-    list.append(document.createTextNode(artifacts.map(a=>artifactKind(a.path)+' '+(a.label||a.path?.split(/[\\/]/).pop()||'')).join('； ')));
+    const list=el('div');list.className='meta-cell span-2';
+    list.append(
+      Object.assign(el('strong'),{textContent:'产物'}),
+      Object.assign(el('span'),{textContent:artifacts.map(a=>artifactKind(a.path)+' · '+(a.label||a.path?.split(/[\\/]/).pop()||'')).join('； ')})
+    );
     box.append(list);
+  }
+}
+
+/** 本次构建期望的分包槽位（双包/多包进度用）。 */
+function expectedPackageSlots(job,build){
+  const source=build||job||{};
+  const artifact=source.artifact||job.artifact||S.draft?.artifact||$('artifact')?.value||'';
+  const includeAab=!!(source.include_aab??source.includeAab??job.include_aab??($('includeAab')?.checked));
+  if(artifact==='all')return includeAab?['ipa','apk','aab']:['ipa','apk'];
+  if(['ipa','apk','aab'].includes(artifact))return [artifact];
+  const fromResults=(job.platform_results||source.platform_results||[]).map(p=>String(p.platform||'').toLowerCase()).filter(Boolean);
+  if(fromResults.length)return [...new Set(fromResults)];
+  const fromArts=[];
+  for(const a of currentArtifacts()){
+    if(/\.ipa$/i.test(a.path))fromArts.push('ipa');
+    else if(/\.aab$/i.test(a.path))fromArts.push('aab');
+    else if(/\.apk$/i.test(a.path))fromArts.push('apk');
+  }
+  return [...new Set(fromArts)];
+}
+function artifactForSlot(slot,artifacts){
+  const re=slot==='ipa'?/\.ipa$/i:slot==='aab'?/\.aab$/i:/\.apk$/i;
+  return artifacts.find(a=>re.test(a.path||''));
+}
+function activeBuildSlotFromLog(log){
+  const text=String(log||'');
+  const checks=[
+    ['ipa',/执行命令：flutter build ipa|Building debugging IPA|Building App Store IPA|Archiving |Running Xcode build|✓ Built IPA|Built IPA to |IPA 导出核对/i],
+    ['apk',/执行命令：flutter build apk|Running Gradle task|✓ Built build\/app\/outputs\/flutter-apk|产物位置[：:][^\n]*\.apk/i],
+    ['aab',/执行命令：flutter build appbundle|✓ Built[^\n]*\.aab/i],
+  ];
+  let best=-1,slot='';
+  for(const [name,re] of checks){
+    const r=new RegExp(re.source,re.flags.includes('g')?re.flags:`${re.flags}g`);
+    let m,last=null;
+    while((m=r.exec(text)))last=m;
+    if(last&&last.index>=best){best=last.index;slot=name}
+  }
+  return slot;
+}
+function paintPackageProgress(job){
+  const box=$('packageProgress');
+  if(!box)return;
+  box.replaceChildren();
+  const build=S.buildJob||{};
+  const slots=expectedPackageSlots(job,build);
+  const artifacts=currentArtifacts();
+  const running=!!S.running||['running','cancelling','querying'].includes(job.state);
+  const finished=['succeeded','failed','partial','cancelled'].includes(job.state);
+  if(!slots.length)return;
+  // 单包完成后进度区不再占位；双包/多包或构建中才展示清单。
+  if(slots.length<2&&!running)return;
+  if(!running&&!finished&&!artifacts.length)return;
+  const active=running?activeBuildSlotFromLog(S.log||job.log||''):'';
+  const results=new Map((job.platform_results||[]).map(p=>[String(p.platform||'').toLowerCase(),p]));
+  for(const slot of slots){
+    const art=artifactForSlot(slot,artifacts);
+    const result=results.get(slot);
+    let state='pending',label='等待中';
+    if(art){state='ready';label='已产出'}
+    else if(result&&result.complete===false&&finished){state='failed';label='未完成'}
+    else if(running&&active===slot){state='building';label='构建中'}
+    else if(running){state='pending';label='排队中'}
+    else if(finished){state='failed';label='未产出'}
+    const row=el('div');row.className='package-progress-row';row.dataset.state=state;
+    const kind=el('span',platformTokenLabel(slot)||slot.toUpperCase());kind.className='kind';
+    const file=el('span',art?(art.label||art.path?.split(/[\\/]/).pop()||''):(state==='building'?'正在生成…':state==='pending'?'—':'未生成'));
+    file.className='file';file.title=art?.path||'';
+    const tag=el('span',label);tag.className='state-tag';
+    row.append(kind,file,tag);
+    box.append(row);
   }
 }
 
@@ -1189,7 +1435,7 @@ function prepareUploadConfirmUi(auto){
 }
 function openUploadConfirm(a,index,opts={}){
   const notes=notesForPath(a.path);
-  if(!notes){alert('上传前请填写本次更新说明');return false}
+  if(!notes){notify('上传前请填写本次更新说明');return false}
   uploadBatch=null;
   uploadIndex=index;
   uploadNotes=notes;
@@ -1216,10 +1462,10 @@ function openUploadConfirm(a,index,opts={}){
 }
 function openBulkUploadConfirm(opts={}){
   const items=uploadableEntries();
-  if(items.length<2){alert('至少需要两个可上传的包');return false}
+  if(items.length<2){notify('至少需要两个可上传的包');return false}
   for(const {a} of items){
     if(!notesForPath(a.path)){
-      alert(notesMode()==='split'
+      notify(notesMode()==='split'
         ?'独立模式下请先填写 iOS / Android 各自的更新说明'
         :'上传前请填写本次更新说明');
       return false;
@@ -1252,6 +1498,7 @@ function openBulkUploadConfirm(opts={}){
 }
 /** 勾选「构建完成后上传」且构建成功后，弹出预览+倒计时。 */
 function maybeOfferAutoUpload(job){
+  if(!projectConnected()){pendingAutoUpload=false;return false}
   if(!pendingAutoUpload)return false;
   pendingAutoUpload=false;
   if(!['succeeded','partial'].includes(job.state))return false;
@@ -1259,7 +1506,7 @@ function maybeOfferAutoUpload(job){
   if(!items.length)return false;
   for(const {a} of items){
     if(!notesForPath(a.path)){
-      alert('已勾选自动上传，但更新说明为空，请补全后在结果页手动上传');
+      notify('已勾选自动上传，但更新说明为空，请补全后在结果页手动上传');
       return false;
     }
   }
@@ -1267,49 +1514,104 @@ function maybeOfferAutoUpload(job){
   return openUploadConfirm(items[0].a,items[0].index,{auto:true});
 }
 
-function paintArtifacts(box,receiptsBox){
+function paintArtifacts(box,receiptsBox,opts={}){
   box.replaceChildren();
-  const artifacts=currentArtifacts();
-  const uploadable=uploadableEntries();
-  if(box.id==='resultArtifacts'&&uploadable.length>=2){
+  const artifacts=opts.artifacts||currentArtifacts();
+  const receipts=opts.receipts||currentReceipts();
+  const readOnly=!!opts.readOnly;
+  const uploadable=artifacts
+    .map((a,index)=>({a,index}))
+    .filter(({a})=>isUploadablePath(a.path));
+  const resultView=box.id==='resultArtifacts';
+  if(resultView&&!readOnly&&uploadable.length>=2){
     const bar=el('div');bar.className='bulk-upload-bar';
+    const hint=el('span','还可单独上传下方每个包；一键会按顺序依次上传：'+uploadable.map(({a})=>artifactKind(a.path)).join('、'));
+    hint.className='muted small';
     const btn=el('button',uploadable.length===2?'一键上传两个包':`一键上传 ${uploadable.length} 个包`);
     btn.type='button';btn.id='uploadAll';btn.className='primary';
     btn.disabled=!!S.running||!!S.busy||localBusy;
     btn.onclick=()=>openBulkUploadConfirm();
-    bar.append(btn);
-    const hint=el('span','依次上传：'+uploadable.map(({a})=>artifactKind(a.path)).join('、'));
-    hint.className='muted small';
-    bar.append(hint);
+    bar.append(hint,btn);
     box.append(bar);
   }
   if(!artifacts.length){box.append(el('p','暂无产物'));}
   artifacts.forEach((a,index)=>{
     const row=el('div');row.className='artifact';
-    const head=el('div');head.className='artifact-head';
-    head.append(el('strong',artifactKind(a.path)+' · '+(a.label||a.path?.split(/[\\/]/).pop()||'产物')));
-    const receipt=currentReceipts().find(u=>u.path===a.path);
-    head.append(receiptTag(receipt?.status||''));
-    if(!receipt)head.lastChild.textContent='已构建 · 未上传';
-    row.append(head);
-    const details=el('details');
-    details.append(el('summary','路径与校验信息'),el('p',a.path),el('p',a.sha256?'SHA-256：'+a.sha256:''));
-    row.append(details);
-    const open=el('button','在文件夹中显示');open.type='button';
-    open.onclick=()=>operation('openArtifact',{index});
-    row.append(open);
-    if(isUploadablePath(a.path)){
-      const upload=el('button','上传此包');upload.type='button';upload.className='primary';
-      upload.disabled=!!S.running||!!S.busy;
-      upload.onclick=()=>openUploadConfirm(a,index);
-      row.append(document.createTextNode(' '),upload);
+    const receipt=receipts.find(u=>u.path===a.path);
+    const receiptIndex=receipts.findIndex(u=>u.path===a.path);
+    const fileName=a.label||a.path?.split(/[\\/]/).pop()||'产物';
+    if(resultView){
+      const head=el('div');head.className='artifact-head';
+      const title=el('div');title.className='artifact-title';
+      title.append(el('strong',artifactKind(a.path)));
+      const file=el('div',fileName);file.className='artifact-file';file.title=a.path||'';
+      title.append(file);
+      const tag=receiptTag(receipt?.status||'');
+      if(!receipt)tag.textContent='已构建 · 未上传';
+      head.append(title,tag);
+      row.append(head);
+      const actions=el('div');actions.className='artifact-actions';
+      const open=el('button','在文件夹中显示');open.type='button';
+      open.onclick=()=>operation('openArtifact',{index});
+      actions.append(open);
+      if(receipt?.page&&receiptIndex>=0){
+        const link=el('button','打开安装页');link.type='button';
+        link.onclick=()=>operation('openReceipt',{index:receiptIndex});
+        actions.append(link);
+      }
+      if(!readOnly&&isUploadablePath(a.path)){
+        const upload=el('button','上传此包');
+        upload.type='button';upload.className='primary';
+        upload.disabled=!!S.running||!!S.busy||localBusy;
+        upload.title=receipt?.status==='uploaded'?'已上传过，可再次确认后上传':'上传到内测分发平台';
+        upload.onclick=()=>openUploadConfirm(a,index);
+        actions.append(upload);
+      }
+      row.append(actions);
+      if(receipt?.message){
+        const note=el('p',receipt.message);note.className='artifact-note';
+        row.append(note);
+      }else if(receipt?.status==='uncertain'){
+        const note=el('p','结果待核对，请先查看服务端是否已收到，不要直接重复上传。');
+        note.className='artifact-note';row.append(note);
+      }
+      const details=el('details');
+      details.append(el('summary','路径与校验'),el('p',a.path||''),el('p',a.sha256?'SHA-256：'+a.sha256:''));
+      row.append(details);
+    }else{
+      const head=el('div');head.className='artifact-head';
+      head.append(el('strong',artifactKind(a.path)+' · '+fileName));
+      head.append(receiptTag(receipt?.status||''));
+      if(!receipt)head.lastChild.textContent='已构建 · 未上传';
+      row.append(head);
+      const details=el('details');
+      details.append(el('summary','路径与校验信息'),el('p',a.path),el('p',a.sha256?'SHA-256：'+a.sha256:''));
+      row.append(details);
+      const open=el('button','在文件夹中显示');open.type='button';
+      open.onclick=()=>operation('openArtifact',{index});
+      row.append(open);
+      if(!readOnly&&isUploadablePath(a.path)){
+        const upload=el('button','上传此包');upload.type='button';upload.className='primary';
+        upload.disabled=!!S.running||!!S.busy;
+        upload.onclick=()=>openUploadConfirm(a,index);
+        row.append(document.createTextNode(' '),upload);
+      }
     }
     box.append(row);
   });
   receiptsBox.replaceChildren();
-  for(const [index,u] of currentReceipts().entries()){
+  // 结果弹窗里回执已并入各包卡片；仅展示无法对上产物的孤儿回执。
+  const orphan=resultView
+    ?receipts.map((u,index)=>({u,index})).filter(({u})=>!artifacts.some(a=>a.path===u.path))
+    :receipts.map((u,index)=>({u,index}));
+  for(const {u,index} of orphan){
     const row=el('div');row.className='artifact';
-    row.append(el('strong','上传状态：'+u.status),el('p',u.message||''),el('p',u.page||''));
+    const statusLabel=({uploaded:'已上传',uncertain:'上传待核对',failed:'上传失败'})[u.status]||u.status;
+    row.append(el('strong','上传状态：'+statusLabel),el('p',u.message||''),el('p',u.page||''));
+    if(u.status==='uploaded'&&u.message&&!String(u.message).includes('上传成功')){
+      const tip=el('p','包已上传；上方为附加核对提示，可打开安装页确认。');
+      tip.className='hint';row.append(tip);
+    }
     if(u.status==='uncertain')row.append(el('p','结果待核对，请先查看服务端是否已收到，不要直接重复上传。'));
     if(u.page){
       const link=el('button','打开安装页');link.type='button';
@@ -1326,8 +1628,18 @@ function renderArtifactSummary(){
   const text=$('artifactSummaryText');
   const summary=$('artifactSummary');
   summary.replaceChildren(text);
+  syncSessionResultCard();
   if(!artifacts.length){
-    text.textContent=S.historyBrowse?'历史任务暂无产物记录':'本次暂无产物（重启后不自动带回上次结果）';
+    if(hasLastResult()){
+      const lastArts=lastResultArtifacts();
+      const lastReceipts=S.lastResult?.receipts||[];
+      const names=lastArts.map(a=>artifactKind(a.path)+' '+(a.label||a.path?.split(/[\\/]/).pop()||'')).join(' · ');
+      text.textContent='上次 · '+`共 ${lastArts.length} 个产物`+(lastReceipts.length?` · 上传记录 ${lastReceipts.length}`:'')+(names?('：'+names):'');
+      summary.classList.remove('muted');
+      if(lastReceipts.some(u=>u.status==='uploaded'))summary.append(receiptTag('uploaded'));
+      return;
+    }
+    text.textContent=S.historyBrowse?'历史任务暂无产物记录':'本次暂无产物';
     summary.classList.add('muted');
     return;
   }
@@ -1335,7 +1647,8 @@ function renderArtifactSummary(){
   const uploaded=receipts.filter(u=>u.status==='uploaded').length;
   const uncertain=receipts.filter(u=>u.status==='uncertain').length;
   const failed=receipts.filter(u=>u.status==='failed').length;
-  text.textContent=(S.historyBrowse?'历史 · ':'本次 · ')+`共 ${artifacts.length} 个产物`+(receipts.length?` · 上传记录 ${receipts.length}`:'');
+  const names=artifacts.map(a=>artifactKind(a.path)+' '+(a.label||a.path?.split(/[\\/]/).pop()||'')).join(' · ');
+  text.textContent=(S.historyBrowse?'历史 · ':'本次 · ')+`共 ${artifacts.length} 个产物`+(receipts.length?` · 上传记录 ${receipts.length}`:'')+'：'+names;
   if(uploaded)summary.append(receiptTag('uploaded'));
   if(uncertain)summary.append(receiptTag('uncertain'));
   if(failed)summary.append(receiptTag('failed'));
@@ -1344,24 +1657,59 @@ function renderArtifactSummary(){
 
 function renderArtifacts(){
   paintArtifacts($('artifacts'),$('receipts'));
-  paintArtifacts($('resultArtifacts'),$('resultReceipts'));
+  if($('resultDialog').open&&resultContext){
+    paintArtifacts($('resultArtifacts'),$('resultReceipts'),{
+      artifacts:resultContext.artifacts,
+      receipts:resultContext.receipts,
+      readOnly:resultContext.kind==='last',
+    });
+  }else{
+    paintArtifacts($('resultArtifacts'),$('resultReceipts'));
+  }
   renderArtifactSummary();
 }
 
-function openResultDialog(){
-  const job=S.job||{},build=S.buildJob||{};
+function openResultDialog(opts={}){
+  const useLast=!!opts.last||(!S.historyBrowse&&!currentArtifacts().length&&hasLastResult());
+  const last=S.lastResult||{};
+  const job=useLast?(last.job||{}):(S.job||{});
+  const build=useLast?(last.buildJob||{}):(S.buildJob||{});
+  const artifacts=useLast?lastResultArtifacts():currentArtifacts();
+  const receipts=useLast?(last.receipts||[]):currentReceipts();
+  resultContext={
+    kind:useLast?'last':'session',
+    job,build,artifacts,receipts,
+    appInfo:useLast?(last.appInfo||null):null,
+    notes:useLast?(last.notes||null):null,
+  };
   const names={
     querying:'正在读取任务',unavailable:'任务无法读取',running:'执行中',cancelling:'正在取消',
     cancelled:'已取消',succeeded:'完成',failed:'失败',partial:'部分完成'
   };
   const state=names[job.state]||names[build.state]||'产物与上传结果';
-  $('resultTitle').textContent=(S.historyBrowse?'历史结果':'本次结果')+' · '+state;
+  $('resultTitle').textContent=(useLast?'上次结果':(S.historyBrowse?'历史结果':'本次结果'))+' · '+state;
   const env=build.environment||job.environment;
-  $('resultHint').textContent=env
-    ?`默认启动环境：${env}。手动上传会先预览包信息与更新说明，确认后再开始。`
-    :'手动上传会先预览包信息与更新说明，确认后再开始。历史包请从「历史任务」进入。';
+  $('resultHint').textContent=useLast
+    ?(env?`上次打包默认启动环境：${env}。以下为归档的产物、上传回执与更新说明。`:'以下为归档的产物、上传回执与更新说明。')
+    :(env
+      ?`默认启动环境：${env}。手动上传会先预览包信息与更新说明，确认后再开始。`
+      :'手动上传会先预览包信息与更新说明，确认后再开始。历史包请从「历史任务」进入。');
   fillMetaBox($('resultMeta'),job,build);
-  renderArtifacts();
+  const notesBox=$('resultNotes'),notesBody=$('resultNotesBody');
+  const notesText=formatArchivedNotes(resultContext.notes);
+  if(notesBox&&notesBody){
+    if(useLast&&notesText){
+      notesBox.classList.remove('hidden');
+      notesBody.textContent=notesText;
+    }else{
+      notesBox.classList.add('hidden');
+      notesBody.textContent='';
+    }
+  }
+  paintArtifacts($('resultArtifacts'),$('resultReceipts'),{
+    artifacts,receipts,readOnly:useLast,
+  });
+  renderArtifactSummary();
   if(!$('resultDialog').open)$('resultDialog').showModal();
 }
 
@@ -1449,9 +1797,17 @@ window.__facSetAccent=function(hex){
   set('--soft',soft);set('--accent-bg',soft);set('--accent-deep',deep);
   // 渠道色由 body[data-channel] 决定，内测引用 --internal 跟随主题。
 };
+let requestedHistory=null;
 window.translationHost=function(state){
   if((state.revision||0)<(S.revision||0))return;
+  const started=state.running&&!S.running;
+  const newError=state.error && state.error!==S.error;
   S=state;
+  if(!projectConnected() && uploadCountdown.active){
+    stopUploadCountdown();
+    $('uploadError').textContent='项目连接已断开，自动上传已取消';
+    $('uploadError').classList.remove('hidden');
+  }
   window.__facSetTheme(S.dark?'dark':'light');
   if(S.accent)window.__facSetAccent(S.accent);
   if(!draftLoaded&&S.ready){
@@ -1461,7 +1817,6 @@ window.translationHost=function(state){
         else $(id).value=S.draft[id];
       }
     });
-    $('python').value=S.python||'python3';
     $('sdk').value=S.sdk||'';
     if(!S.mac)$('artifact').value=['all','ipa'].includes($('artifact').value)?'apk':$('artifact').value;
     if($('channel').value==='debug')debugDefaults={artifact:S.mac?'all':'apk',obfuscate:'auto'};
@@ -1473,10 +1828,14 @@ window.translationHost=function(state){
   $('root').title=$('root').textContent;
   $('choose').textContent=S.root?'更改项目':'选择项目';
   paintBranchVersion();
-  $('workspace').textContent=S.status?.working_tree||'工作区无未提交改动（远端情况在构建前检查）';
-  $('tools').textContent=Object.entries(S.status?.tools||{}).map(([k,v])=>k+': '+(v||'未找到')).join('\n');
+  $('workspace').textContent=projectConnected()
+    ? S.status?.working_tree||'工作区无未提交改动（远端情况在构建前检查）'
+    : S.root?'项目未连接，无法检查工作区':'尚未选择项目';
+  $('tools').textContent=Object.entries(projectConnected()?S.status?.tools||{}:{}).map(([k,v])=>k+': '+(v||'未找到')).join('\n');
   if(S.error){$('errorText').textContent=S.error;$('error').classList.remove('hidden')}
   else $('error').classList.add('hidden');
+  if(newError)$('error').scrollIntoView({block:'nearest'});
+  else if(started && matchMedia('(max-width:1100px)').matches)$('jumpToLog').click();
 
   const job=S.job||{},names={
     querying:'正在读取任务',unavailable:'任务无法读取',running:'执行中',cancelling:'正在取消',
@@ -1518,19 +1877,52 @@ window.translationHost=function(state){
     }
   }
   const platforms=$('platforms');platforms.replaceChildren();
-  for(const p of job.platform_results||[]){
-    const chip=el('span');
-    chip.className='platform-chip '+(p.complete?'ok':'bad');
-    chip.textContent=platformTokenLabel(p.platform)||String(p.platform||'').toUpperCase();
-    chip.textContent+=' · '+(p.complete?'完成':'未完成');
-    platforms.append(chip);
+  // 终态仍保留简要 platform_results 胶囊；进行中的明细改走分包进度列表。
+  if(!S.running&&(job.platform_results||[]).length){
+    for(const p of job.platform_results||[]){
+      const chip=el('span');
+      chip.className='platform-chip '+(p.complete?'ok':'bad');
+      chip.textContent=platformTokenLabel(p.platform)||String(p.platform||'').toUpperCase();
+      chip.textContent+=' · '+(p.complete?'完成':'未完成');
+      platforms.append(chip);
+    }
   }
+  paintPackageProgress(job);
   renderTimingAndPackage(job,useJobStatus);
   refreshElapsed();
   renderArtifacts();
+  syncSessionResultCard();
   if($('resultDialog').open){
-    $('resultTitle').textContent=(S.historyBrowse?'历史结果':'本次结果')+' · '+stateLabel;
-    fillMetaBox($('resultMeta'),job,S.buildJob||{});
+    if(resultContext?.kind==='last'&&hasLastResult()){
+      const last=S.lastResult||{};
+      $('resultTitle').textContent='上次结果 · '+(names[last.job?.state]||names[last.buildJob?.state]||stateLabel);
+      resultContext={
+        ...resultContext,
+        job:last.job||{},
+        build:last.buildJob||{},
+        artifacts:lastResultArtifacts(),
+        receipts:last.receipts||[],
+        appInfo:last.appInfo||null,
+        notes:last.notes||null,
+      };
+      fillMetaBox($('resultMeta'),resultContext.job,resultContext.build);
+      paintArtifacts($('resultArtifacts'),$('resultReceipts'),{
+        artifacts:resultContext.artifacts,
+        receipts:resultContext.receipts,
+        readOnly:true,
+      });
+    }else{
+      resultContext={
+        kind:'session',
+        job,build:S.buildJob||{},
+        artifacts:currentArtifacts(),
+        receipts:currentReceipts(),
+        appInfo:null,
+        notes:null,
+      };
+      $('resultTitle').textContent=(S.historyBrowse?'历史结果':'本次结果')+' · '+stateLabel;
+      fillMetaBox($('resultMeta'),job,S.buildJob||{});
+    }
   }
 
   const finished=['succeeded','failed','partial','cancelled'].includes(job.state);
@@ -1581,13 +1973,20 @@ window.translationHost=function(state){
     button.type='button';
     button.disabled=!!S.running||!!S.busy||localBusy;
     button.onclick=async()=>{
-      await operation('history',{jobId:option.value});
-      if(!S.running)openResultDialog();
+      requestedHistory=option.value;
+      const result=await operation('history',{jobId:requestedHistory});
+      if(result?.error)requestedHistory=null;
     };
+    row.append(button);
     historyList.append(row);
   }
   if(!history.options.length)historyList.append(el('p','暂无历史任务'));
 
+  // 原生回调和状态推送可能先后到达，只展示所选任务返回的结果。
+  if(requestedHistory && !S.busy && S.historyBrowse && job.job_id===requestedHistory && job.state!=='querying'){
+    requestedHistory=null;
+    if(!S.error && !S.running)openResultDialog();
+  }
   if(S.confirmation){
     $('warnings').textContent=(S.confirmation.warnings||[]).join('\n\n');
     if(!$('confirm').open)$('confirm').showModal();
@@ -1598,14 +1997,19 @@ window.translationHost=function(state){
 setInterval(refreshElapsed,1000);
 
 $('dismissError').onclick=()=>operation('dismissError');
-$('retry').onclick=()=>operation('refresh');
+function refreshProject(){
+  if(!S.root)return $('choose').click();
+  return projectConnected()?operation('refresh'):operation('connect',{sdk:$('sdk').value});
+}
+$('retry').onclick=refreshProject;
 $('pickPlist').onclick=async()=>{
   const result=await operation('pickExportOptions');
   if(result?.path){$('exportOptionsPlist').value=result.path;formRules();send('saveDraft',{draft:draft()})}
 };
-$('choose').onclick=()=>operation('choose',{python:$('python').value,sdk:$('sdk').value});
-$('connect').onclick=()=>operation('connect',{python:$('python').value,sdk:$('sdk').value});
-$('refresh').onclick=()=>operation('refresh');
+$('choose').onclick=()=>operation('choose',{sdk:$('sdk').value});
+$('connect').onclick=()=>operation('connect',{sdk:$('sdk').value});
+$('refresh').onclick=refreshProject;
+$('jumpToLog').onclick=()=>$('progressCard').scrollIntoView({block:'start'});
 $('openHistory').onclick=()=>{
   const card=$('historyCard');
   card?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -1613,7 +2017,7 @@ $('openHistory').onclick=()=>{
   setTimeout(()=>card?.classList.remove('accent'),1200);
 };
 $('openResult').onclick=()=>openResultDialog();
-$('closeResult').onclick=()=>$('resultDialog').close();
+$('closeResult').onclick=()=>{resultContext=null;$('resultDialog').close()};
 $('closePreview').onclick=()=>{expectingPreview=false;$('previewDialog').close()};
 $('leaveHistory').onclick=async()=>{
   if($('resultDialog').open)$('resultDialog').close();
@@ -1624,10 +2028,10 @@ for(const [id,preview] of [['build',false],['preview',true]]){
     const wantUpload=!!$('upload').checked;
     const a=args(preview);
     if(wantUpload&&notesMode()==='split'&&a.artifact==='all'){
-      alert('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
+      notify('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
       return;
     }
-    if(wantUpload&&!notesForArtifact(a.artifact)){alert('请先填写本次更新说明');return}
+    if(wantUpload&&!notesForArtifact(a.artifact)){notify('请先填写本次更新说明');return}
     if(S.historyBrowse&&!preview){
       if($('resultDialog').open)$('resultDialog').close();
       await operation('clearSession');
@@ -1678,6 +2082,7 @@ $('approveUpload').onclick=async()=>{
   const email=$('email').value.trim();
   if(uploadBatch?.length){
     const queue=uploadBatch.slice();
+    let latestReceipts=currentReceipts();
     for(let i=0;i<queue.length;i++){
       const item=queue[i];
       $('approveUpload').textContent=`正在上传 ${i+1}/${queue.length}…`;
@@ -1689,9 +2094,11 @@ $('approveUpload').onclick=async()=>{
         $('approveUpload').textContent=uploadBatch.length===1?'重试上传':'重试剩余上传';
         return;
       }
+      if(Array.isArray(result?.receipts)) latestReceipts=result.receipts;
     }
     uploadBatch=null;
     if($('uploadConfirm').open)$('uploadConfirm').close();
+    if(allUploadablesUploaded(latestReceipts)) await finishAfterSuccessfulUploads();
     return;
   }
   const result=await operation('upload',{index:uploadIndex,notes:uploadNotes,email});
@@ -1699,7 +2106,11 @@ $('approveUpload').onclick=async()=>{
     $('uploadError').textContent=result.error+'\n请先核对任务或平台状态再重试，避免重复上传。';
     $('uploadError').classList.remove('hidden');
     $('approveUpload').textContent='重试上传';
-  }else if(result)$('uploadConfirm').close();
+  }else if(result){
+    if($('uploadConfirm').open)$('uploadConfirm').close();
+    const receipts=result.receipts||currentReceipts();
+    if(allUploadablesUploaded(receipts)) await finishAfterSuccessfulUploads();
+  }
 };
 async function loadChanges(){
   const result=await operation('changes',{arguments:changeArgs});

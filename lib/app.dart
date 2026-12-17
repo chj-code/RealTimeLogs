@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'home/relay_home_page.dart';
+import 'ui/app_toast.dart';
 import 'ui/shell_theme.dart';
 import 'webview/app_web_view_environment.dart';
 import 'webview/web_view_runtime_gate.dart';
@@ -78,6 +79,7 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
     return MaterialApp(
       title: 'FlutterAppConsole',
       debugShowCheckedModeBanner: false,
+      builder: AppToast.builder,
       theme: ShellTheme.light(_accent),
       darkTheme: ShellTheme.dark(_accent),
       themeMode: _mode,

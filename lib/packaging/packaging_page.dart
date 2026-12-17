@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../app_support_paths.dart';
+import '../translation/translation_python.dart';
 import '../translation/translation_directory_access.dart';
 import '../translation/translation_web_view.dart';
 import '../ui/shell_theme.dart';
@@ -25,11 +26,13 @@ class _PackagingPageState extends State<PackagingPage> {
   final _settings = AppSupportPaths.file('packaging.json');
   PackagingMcpClient? _client;
   String? _root, _error;
-  String _python = 'python3', _sdk = '', _log = '';
+  String _sdk = '', _log = '';
   Map<String, dynamic> _status = {}, _job = {}, _draft = {};
   Map<String, dynamic>? _confirmation, _pendingBuild;
   Map<String, dynamic> _buildJob = {};
   Map<String, dynamic> _savedUploads = {};
+  /// 上传成功并清空工作台后保留的「上次结果」，便于再次查看产物与说明。
+  Map<String, dynamic>? _lastResult;
   /// 项目 pubspec / 产物内嵌的 App 版本信息。
   PackagingAppInfo? _projectAppInfo;
   PackagingAppInfo? _buildAppInfo;
@@ -56,20 +59,89 @@ class _PackagingPageState extends State<PackagingPage> {
   @override
   void initState() {
     super.initState();
+    PythonEnvironment.shared.addListener(_pythonChanged);
     unawaited(_restore());
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_busy && !_polling && _client?.connected == false) {
+        _client = null;
+        _confirmation = _pendingBuild = null;
+        if (_running || _job['state'] == 'querying') {
+          _job = {..._job, 'state': 'unavailable', 'managed_here': false};
+        }
+        _error = '打包服务已断开，请重新连接并核对历史任务';
+        _publish();
+        _reconnectWhenIdle();
+        return;
+      }
+      unawaited(_poll());
+    });
+  }
+
+  bool _pythonChangedPending = false;
+
+  void _pythonChanged() {
+    _pythonChangedPending = true;
+    _reconnectWhenIdle();
+  }
+
+  void _reconnectWhenIdle() {
+    if (!mounted || !_pythonChangedPending || _busy || _running || _polling) {
+      return;
+    }
+    _pythonChangedPending = false;
+    unawaited(_reconnectPython());
+  }
+
+  Future<void> _reconnectPython() async {
+    _busy = true;
+    _error = null;
+    _confirmation = _pendingBuild = null;
+    _publish();
+    try {
+      await _client?.close();
+      _client = null;
+      if (!mounted) return;
+      if (PythonEnvironment.shared.version.isEmpty) {
+        _error = '请在顶部配置 Python 环境';
+      } else if (_root == null) {
+        await _restore();
+      } else {
+        final client = PackagingMcpClient();
+        try {
+          await client.connect(_root!, sdk: _sdk);
+          _status = await client.call('iot_status');
+          if (!mounted) {
+            await client.close();
+            return;
+          }
+          _client = client;
+        } catch (_) {
+          await client.close();
+          rethrow;
+        }
+      }
+    } catch (error) {
+      _error = '切换 Python 环境失败：$error';
+    } finally {
+      _busy = false;
+      _publish();
+      _reconnectWhenIdle();
+    }
   }
 
   Future<void> _restore() async {
     try {
       if (!await _settings.exists()) return;
       final saved = jsonDecode(await _settings.readAsString()) as Map;
-      _python = saved['python'] as String? ?? 'python3';
       _sdk = saved['sdk'] as String? ?? '';
       _draft = Map<String, dynamic>.from(saved['draft'] as Map? ?? {});
       _savedUploads = Map<String, dynamic>.from(
         saved['savedUploads'] as Map? ?? {},
       );
+      final last = saved['lastResult'];
+      _lastResult = last is Map
+          ? Map<String, dynamic>.from(last)
+          : null;
       final history = saved['historyArtifacts'] as Map? ?? {};
       _historyArtifacts
         ..clear()
@@ -82,6 +154,7 @@ class _PackagingPageState extends State<PackagingPage> {
         });
       final root = saved['root'] as String?;
       if (root != null) {
+        _root = root;
         _flow = '正在恢复项目连接…';
         _publish();
         final jobId = saved['jobId'] as String?;
@@ -105,13 +178,13 @@ class _PackagingPageState extends State<PackagingPage> {
       _ready = true;
       _flow = null;
       _publish();
+      _reconnectWhenIdle();
     }
   }
 
   Future<void> _save() {
     final snapshot = jsonEncode({
       'root': _root,
-      'python': _python,
       'sdk': _sdk,
       'draft': _draft,
       // 只持久化进行中的真实构建任务，便于崩溃后续跑；已结束的不在启动时回填。
@@ -119,6 +192,7 @@ class _PackagingPageState extends State<PackagingPage> {
       'buildContext': _running ? _buildJob : <String, dynamic>{},
       'savedUploads': _savedUploads,
       'historyArtifacts': _historyArtifacts,
+      'lastResult': _lastResult,
     });
     _saveQueue = _saveQueue.catchError((Object _) {}).then((_) async {
       await _settings.parent.create(recursive: true);
@@ -156,11 +230,13 @@ class _PackagingPageState extends State<PackagingPage> {
   Map<String, dynamic> _state() => {
     'revision': _revision,
     'ready': _ready,
+    'connected': _client?.connected == true,
     'root': _root,
     'status': _status,
     'job': _job,
     'buildJob': _buildJob,
     'receipts': _receipts,
+    'lastResult': _lastResult,
     'log': _displayLog,
     'previewLog': _previewLog,
     'showBuildLog': _showBuildLog,
@@ -169,11 +245,12 @@ class _PackagingPageState extends State<PackagingPage> {
     'flow': _flow,
     'historyBrowse': _historyBrowse,
     'historyLocal': _historyLocalExisting(),
+    // 顶栏分支旁版本跟当前工程 pubspec；结果/上传区再用 appInfo（可含产物探测）。
+    'projectAppInfo': _projectAppInfo?.toJson(),
     'appInfo': _displayAppInfo()?.toJson(),
     'error': _error,
     'confirmation': _confirmation,
     'draft': _draft,
-    'python': _python,
     'sdk': _sdk,
     'windows': Platform.isWindows,
     'mac': Platform.isMacOS,
@@ -384,7 +461,7 @@ class _PackagingPageState extends State<PackagingPage> {
     _client = null;
     final client = PackagingMcpClient();
     try {
-      await client.connect(root, python: _python, sdk: _sdk);
+      await client.connect(root, sdk: _sdk);
       final status = await client.call('iot_status');
       if (!mounted) throw StateError('页面已关闭');
       _client = client;
@@ -477,6 +554,51 @@ class _PackagingPageState extends State<PackagingPage> {
     _showBuildLog = false;
     _confirmation = null;
     _pendingBuild = null;
+  }
+
+  /// 将当前构建/上传结果归档为「上次」，并清空日志与工作台，方便开始下一次打包。
+  void _prepareNextBuild({Map<String, dynamic>? notes}) {
+    final artifacts = (_buildJob['artifacts'] as List?) ??
+        (_job['artifacts'] as List?) ??
+        const [];
+    if (artifacts.isNotEmpty || _receipts.isNotEmpty) {
+      _lastResult = {
+        'buildJob': Map<String, dynamic>.from(_buildJob),
+        'job': Map<String, dynamic>.from(_job)..remove('log'),
+        'receipts': [
+          for (final row in _receipts) Map<String, dynamic>.from(row),
+        ],
+        'appInfo': _buildAppInfo?.toJson() ?? _displayAppInfo()?.toJson(),
+        if (notes != null) 'notes': Map<String, dynamic>.from(notes),
+        'archivedAt': DateTime.now().toIso8601String(),
+      };
+    }
+    _clearSessionResults();
+  }
+
+  List<Map<String, dynamic>> _sessionOrLastArtifacts() {
+    final current = _buildJob['artifacts'] as List? ??
+        (_job['artifacts'] as List?) ??
+        const [];
+    if (current.isNotEmpty) {
+      return [
+        for (final row in current) Map<String, dynamic>.from(row as Map),
+      ];
+    }
+    final archived = (_lastResult?['buildJob'] as Map?)?['artifacts'] as List? ??
+        (_lastResult?['job'] as Map?)?['artifacts'] as List? ??
+        const [];
+    return [
+      for (final row in archived) Map<String, dynamic>.from(row as Map),
+    ];
+  }
+
+  List<Map<String, dynamic>> _sessionOrLastReceipts() {
+    if (_receipts.isNotEmpty) return _receipts;
+    return [
+      for (final row in _lastResult?['receipts'] as List? ?? const [])
+        Map<String, dynamic>.from(row as Map),
+    ];
   }
 
   Future<void> _poll({bool force = false}) async {
@@ -592,6 +714,7 @@ class _PackagingPageState extends State<PackagingPage> {
       _error = '状态查询失败，结果待核对。可刷新状态或重新连接项目：$error';
     } finally {
       _polling = false;
+      _reconnectWhenIdle();
       if (force || before != _pollSignature()) _publish();
     }
   }
@@ -610,6 +733,24 @@ class _PackagingPageState extends State<PackagingPage> {
       await _save();
       _publish();
       return {};
+    }
+    if (action == 'prepareNextBuild') {
+      if (_running) return {'error': '任务运行中不能重置工作台'};
+      final notes = request['notes'] is Map
+          ? Map<String, dynamic>.from(request['notes'] as Map)
+          : null;
+      _prepareNextBuild(notes: notes);
+      _draft = {
+        ..._draft,
+        'notes': '',
+        'notesIos': '',
+        'notesAndroid': '',
+        if (notes != null && notes['mode'] != null) 'notesMode': notes['mode'],
+      };
+      _applyPreviewForDraft();
+      await _save();
+      _publish();
+      return {'lastResult': _lastResult};
     }
     if (action == 'saveDraft') {
       final previous = _previewCacheKeyFromDraft(_draft);
@@ -659,7 +800,6 @@ class _PackagingPageState extends State<PackagingPage> {
         return {'path': picked.isEmpty ? null : picked.single.path};
       } else if (action == 'choose' || action == 'connect') {
         if (_running) throw StateError('任务运行中不能更换项目或工具配置');
-        _python = (request['python'] as String?)?.trim() ?? _python;
         _sdk = (request['sdk'] as String?)?.trim() ?? _sdk;
         final path = action == 'choose'
             ? await _access.pick(initialPath: _root)
@@ -671,9 +811,15 @@ class _PackagingPageState extends State<PackagingPage> {
         }
       } else {
         final client = _client;
-        if (client == null) throw StateError('请先选择并连接项目');
+        if (client == null || !client.connected) {
+          throw StateError('项目未连接，请先选择项目或重新连接');
+        }
         if (action == 'refresh') {
           _status = await client.call('iot_status');
+          // 分支切换后 pubspec 版本可能已变；刷新时一并重读，避免顶栏卡在旧号。
+          if (_root != null) {
+            _projectAppInfo = await PackagingAppInfo.readPubspec(_root!);
+          }
           await _poll(force: true);
         } else if (action == 'build' || action == 'confirmBuild') {
           if (_running) throw StateError('当前已有运行中的任务');
@@ -757,10 +903,40 @@ class _PackagingPageState extends State<PackagingPage> {
             historyBrowse: _historyBrowse,
             waitUntilDone: true,
           );
+          final state = '${_job['state'] ?? ''}';
+          if (state != 'succeeded') {
+            return {
+              'error':
+                  _job['error']?.toString() ?? '上传未成功，请核对回执',
+            };
+          }
+          final artifacts = _buildJob['artifacts'] as List? ?? const [];
+          final index = request['index'] as int? ?? -1;
+          Map<String, dynamic>? mine;
+          if (index >= 0 && index < artifacts.length) {
+            final artifactPath =
+                (artifacts[index] as Map)['path'] as String?;
+            for (final row in _receipts) {
+              if (row['path'] == artifactPath) {
+                mine = row;
+                break;
+              }
+            }
+          }
+          if (mine != null && mine['status'] != 'uploaded') {
+            return {
+              'error':
+                  mine['message']?.toString() ??
+                  '上传结果待核对，请先查看服务端，勿直接重复上传',
+            };
+          }
+          return {'ok': true, 'receipts': _receipts};
         } else if (action == 'openArtifact') {
-          final artifacts = _buildJob['artifacts'] as List? ?? [];
+          final artifacts = _sessionOrLastArtifacts();
           final index = request['index'] as int;
-          if (index < 0 || index >= artifacts.length) throw StateError('无效产物');
+          if (index < 0 || index >= artifacts.length) {
+            throw StateError('无效产物');
+          }
           await _revealLocalPath(artifacts[index]['path'] as String);
         } else if (action == 'openHistoryLocal') {
           final jobId = request['jobId'] as String? ?? '';
@@ -788,9 +964,11 @@ class _PackagingPageState extends State<PackagingPage> {
             }
           }
         } else if (action == 'openReceipt') {
-          final receipts = _receipts;
+          final receipts = _sessionOrLastReceipts();
           final index = request['index'] as int;
-          if (index < 0 || index >= receipts.length) throw StateError('无效上传结果');
+          if (index < 0 || index >= receipts.length) {
+            throw StateError('无效上传结果');
+          }
           final uri = Uri.tryParse(receipts[index]['page'] as String? ?? '');
           if (uri == null ||
               !{'http', 'https'}.contains(uri.scheme) ||
@@ -822,11 +1000,13 @@ class _PackagingPageState extends State<PackagingPage> {
       _busy = false;
       _flow = null;
       _publish();
+      _reconnectWhenIdle();
     }
   }
 
   @override
   void dispose() {
+    PythonEnvironment.shared.removeListener(_pythonChanged);
     _timer?.cancel();
     unawaited(_client?.close() ?? Future<void>.value());
     super.dispose();

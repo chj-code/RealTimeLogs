@@ -1,4 +1,8 @@
 import '../app_features.dart';
+import '../translation/translation_python.dart';
+import '../ui/python_environment_button.dart';
+import '../ui/app_help.dart';
+import '../ui/app_toast.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -15,6 +19,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../analytics/analytics_document_store.dart';
+import '../app_process_registry.dart';
 import '../app_support_paths.dart';
 import '../build_metadata.dart';
 import '../console_log/console_log.dart';
@@ -28,6 +33,7 @@ import '../translation_maintenance/dart_translation_collaboration_page.dart';
 import '../translation/translation_collaborator_window.dart';
 import '../translation_maintenance/translation_maintenance_page.dart';
 import '../packaging/packaging_page.dart';
+import '../device_log/device_log_page.dart';
 import '../ui/device_panel.dart';
 import '../ui/shell_theme.dart';
 import '../webview/app_web_view_environment.dart';
@@ -118,9 +124,6 @@ class _RelayHomePageState extends State<RelayHomePage>
   /// 分析器页面当前保留的日志字节数；还没读到时用中转缓存的大小。
   int? _viewerBytes;
   Timer? _uiTimer;
-  Timer? _centerTipTimer;
-  String? _centerTip;
-  int _centerTipSeq = 0;
   String? _error;
   bool _panelExpanded = true;
   bool _showExpanded = true;
@@ -150,6 +153,8 @@ class _RelayHomePageState extends State<RelayHomePage>
   bool _showTranslation = false;
   bool _showMaintenance = false;
   bool _showPackaging = false;
+  final _deviceLogKey = GlobalKey<DeviceLogPageState>();
+  bool _showDeviceLog = false;
   bool _showCollaboratorTest = false;
   int _translationTitleTaps = 0;
   DateTime? _lastTranslationTitleTap;
@@ -161,6 +166,7 @@ class _RelayHomePageState extends State<RelayHomePage>
       _showTranslation = true;
       _showMaintenance = false;
       _showPackaging = false;
+      _showDeviceLog = false;
       if (_showCollaboratorTest || TranslationCollaboratorWindow.enabled) {
         return;
       }
@@ -179,6 +185,7 @@ class _RelayHomePageState extends State<RelayHomePage>
       _showTranslation = false;
       _showMaintenance = false;
       _showPackaging = false;
+      _showDeviceLog = false;
       _translationTitleTaps = 0;
       _lastTranslationTitleTap = null;
     });
@@ -204,11 +211,16 @@ class _RelayHomePageState extends State<RelayHomePage>
       duration: const Duration(milliseconds: 220),
       value: 1,
     );
-    if (Platform.isWindows || Platform.isLinux) {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      // 所有桌面平台都监听窗口事件：需要拦截关闭以统一回收子进程。
       windowManager.addListener(this);
-      windowManager.isMaximized().then((value) {
-        if (mounted) setState(() => _isMaximized = value);
-      });
+      // 阻止默认关闭，改由 onWindowClose 先清理再 destroy，避免子进程残留。
+      unawaited(windowManager.setPreventClose(true));
+      if (Platform.isWindows || Platform.isLinux) {
+        windowManager.isMaximized().then((value) {
+          if (mounted) setState(() => _isMaximized = value);
+        });
+      }
     }
     _showTranslation =
         AppFeatures.workspaceTools && TranslationCollaboratorWindow.enabled;
@@ -255,6 +267,7 @@ class _RelayHomePageState extends State<RelayHomePage>
             _showTranslation = true;
             _showMaintenance = false;
             _showPackaging = false;
+            _showDeviceLog = false;
           });
           unawaited(
             windowManager
@@ -283,6 +296,28 @@ class _RelayHomePageState extends State<RelayHomePage>
     } catch (_) {
       // 版本读取失败时静默忽略，不挡主流程。
     }
+  }
+
+  @override
+  void onWindowFocus() {
+    unawaited(PythonEnvironment.shared.refresh());
+  }
+
+  @override
+  void onWindowClose() {
+    // 退出前同步强杀所有登记的子进程（串口采集 / 烧录 / pip 安装 / MCP），
+    // 否则 Process.start 拉起的独立进程会在引擎退出后残留并占用串口。
+    AppProcessRegistry.instance.killAllSync();
+    // 解除拦截后真正关闭；destroy 比 close 更彻底，确保进程随之退出。
+    unawaited(() async {
+      try {
+        await _deviceLogKey.currentState?.flushOnClose();
+      } catch (error) {
+        ConsoleLog.w('device-log', '退出时保存串口设置失败', data: error);
+      }
+      await windowManager.setPreventClose(false);
+      await windowManager.destroy();
+    }());
   }
 
   @override
@@ -391,15 +426,16 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   @override
   void dispose() {
-    if (Platform.isWindows || Platform.isLinux) {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       windowManager.removeListener(this);
     }
+    // 兜底：若退出未经窗口关闭回调（如引擎回收），这里再同步清理一次。
+    AppProcessRegistry.instance.killAllSync();
     if (AppFeatures.collaboration) _dartCollaboration.dispose();
     unawaited(_mirrorClient.dispose());
     _panelWidth.dispose();
     _panelCtrl.dispose();
     _uiTimer?.cancel();
-    _centerTipTimer?.cancel();
     _wheelTimer?.cancel();
     _serverSub?.cancel();
     unawaited(_disposeServerAfterStart());
@@ -805,75 +841,13 @@ class _RelayHomePageState extends State<RelayHomePage>
       context: context,
       accent: widget.accent,
       onAccentChanged: widget.onAccentChanged,
-      openLogText: (name, text) async {
-        if (_showTranslation) _openLogs();
-        await _openLogText(name, text);
-      },
+      openLogText: _openLogText,
       onNotify: _notify,
     );
   }
 
-  /// 窗口居中提示：新消息直接替换旧消息，永远只显示最新一条。
-  void _notify(String msg) {
-    if (!mounted) return;
-    final text = msg.trim();
-    if (text.isEmpty) return;
-    _centerTipTimer?.cancel();
-    final seq = ++_centerTipSeq;
-    setState(() => _centerTip = text);
-    _centerTipTimer = Timer(const Duration(seconds: 3), () {
-      if (!mounted || seq != _centerTipSeq) return;
-      setState(() => _centerTip = null);
-    });
-  }
-
-  Widget _buildCenterTip() {
-    final tip = _centerTip;
-    if (tip == null) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
-    return IgnorePointer(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Material(
-            color: Colors.transparent,
-            child: AnimatedOpacity(
-              opacity: 1,
-              duration: const Duration(milliseconds: 120),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.inverseSurface.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.22),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  child: Text(
-                    tip,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: scheme.onInverseSurface,
-                      fontSize: 13.5,
-                      height: 1.35,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+  void _notify(String message) {
+    if (mounted) AppToast.show(context, message);
   }
 
   Future<bool> _confirmShareOffer(IncomingShareOffer offer) async {
@@ -1149,6 +1123,9 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (opened == null || opened.error != null || opened.value != true) {
       throw StateError('日志分析器打开失败：${opened?.error ?? "未完成"}');
     }
+    if (mounted && (_showTranslation || _showDeviceLog || _showMaintenance || _showPackaging)) {
+      _openLogs();
+    }
     await _pullLogBytes();
     if (mounted) setState(() {});
   }
@@ -1160,65 +1137,76 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   @override
   Widget build(BuildContext context) {
+    // IndexedStack 子项按条件插入，索引需动态计算，避免 Windows 下错位。
+    // children[0] 固定为主界面 Row，其后依次是协作页、工作区工具、设备日志。
+    final collabCount = AppFeatures.collaboration ? 1 : 0;
+    final workspaceCount = AppFeatures.workspaceTools ? 2 : 0;
+    final translationIndex = 1;
+    final maintenanceIndex = 1 + collabCount;
+    final packagingIndex = maintenanceIndex + 1;
+    final deviceLogIndex = 1 + collabCount + workspaceCount;
     return Scaffold(
-      body: Stack(
+      body: Column(
         children: [
-          Column(
-            children: [
-              _buildTitleBar(),
-              Expanded(
-                child:
-                    AppFeatures.workspaceTools &&
-                        TranslationCollaboratorWindow.enabled
-                    ? DartTranslationCollaborationPage(
-                        prepareReceiver: _prepareCollaborationReceiver,
-                        collaboration: _dartCollaboration,
-                      )
-                    : IndexedStack(
-                        // 显式 LOGS_ONLY 固定日志页；Windows 默认另保留索引 1 的协作页。
-                        index: AppFeatures.logsOnly
-                            ? 0
-                            : _showPackaging
-                            ? 3
-                            : _showMaintenance
-                            ? 2
-                            : _showTranslation
-                            ? 1
-                            : 0,
+          _buildTitleBar(),
+          Expanded(
+            child:
+                AppFeatures.workspaceTools &&
+                    TranslationCollaboratorWindow.enabled
+                ? DartTranslationCollaborationPage(
+                    prepareReceiver: _prepareCollaborationReceiver,
+                    collaboration: _dartCollaboration,
+                  )
+                : IndexedStack(
+                    // 显式 LOGS_ONLY 固定日志页；其余按当前平台动态索引。
+                    index: AppFeatures.logsOnly
+                        ? 0
+                        : _showDeviceLog
+                        ? deviceLogIndex
+                        : _showPackaging
+                        ? packagingIndex
+                        : _showMaintenance
+                        ? maintenanceIndex
+                        : _showTranslation
+                        ? translationIndex
+                        : 0,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              _buildPanelShell(),
-                              _PanelResizeHandle(
-                                enabled: _panelExpanded,
-                                onDrag: _resizePanel,
-                                onReset: _resetPanelWidth,
-                              ),
-                              Expanded(
-                                child: _viewerPort != null
-                                    ? _buildViewer()
-                                    : _buildPlaceholder(),
-                              ),
-                            ],
+                          _buildPanelShell(),
+                          _PanelResizeHandle(
+                            enabled: _panelExpanded,
+                            onDrag: _resizePanel,
+                            onReset: _resetPanelWidth,
                           ),
-                          if (AppFeatures.collaboration)
-                            DartTranslationCollaborationPage(
-                              prepareReceiver: _prepareCollaborationReceiver,
-                              collaboration: _dartCollaboration,
-                            ),
-                          if (AppFeatures.workspaceTools) ...[
-                            TranslationMaintenancePage(
-                              accent: widget.accent,
-                              collaboration: _dartCollaboration,
-                            ),
-                            PackagingPage(accent: widget.accent),
-                          ],
+                          Expanded(
+                            child: _viewerPort != null
+                                ? _buildViewer()
+                                : _buildPlaceholder(),
+                          ),
                         ],
                       ),
-              ),
-            ],
+                      if (AppFeatures.collaboration)
+                        DartTranslationCollaborationPage(
+                          prepareReceiver: _prepareCollaborationReceiver,
+                          collaboration: _dartCollaboration,
+                        ),
+                      if (AppFeatures.workspaceTools) ...[
+                        TranslationMaintenancePage(
+                          accent: widget.accent,
+                          collaboration: _dartCollaboration,
+                        ),
+                        PackagingPage(accent: widget.accent),
+                      ],
+                      if (AppFeatures.deviceLog)
+                        DeviceLogPage(
+                          key: _deviceLogKey,
+                          accent: widget.accent,
+                          active: _showDeviceLog,
+                        ),
+                    ],
+                  ),
           ),
-          if (_centerTip != null) _buildCenterTip(),
         ],
       ),
     );
@@ -1258,8 +1246,114 @@ class _RelayHomePageState extends State<RelayHomePage>
     final brightness = Theme.of(context).brightness;
     final isMac = Platform.isMacOS;
     final showWinButtons = Platform.isWindows || Platform.isLinux;
-
-    return Container(
+    // 窄窗口将页签独立成行，右侧工具和窗口控制按钮不再挤占导航空间。
+    final compact = !TranslationCollaboratorWindow.enabled &&
+        !AppFeatures.logsOnly &&
+        MediaQuery.sizeOf(context).width < (showWinButtons ? 1320 : 1240);
+    final tabs = <Widget>[
+      if (!TranslationCollaboratorWindow.enabled)
+        _titleNavTab(
+          label: 'App端日志',
+          selected:
+              !_showTranslation &&
+              !_showMaintenance &&
+              !_showPackaging &&
+              !_showDeviceLog,
+          onPressed: _openLogs,
+        ),
+      if (AppFeatures.deviceLog &&
+          !TranslationCollaboratorWindow.enabled)
+        _titleNavTab(
+          label: '硬件设备串口',
+          selected: _showDeviceLog,
+          onPressed: () => setState(() {
+            _showDeviceLog = true;
+            _showPackaging = false;
+            _showMaintenance = false;
+            _showTranslation = false;
+          }),
+        ),
+      if (AppFeatures.workspaceTools &&
+          !TranslationCollaboratorWindow.enabled)
+        ListenableBuilder(
+          listenable: _dartCollaboration,
+          builder: (context, child) => Badge(
+            isLabelVisible: _dartCollaboration.pendingCount > 0,
+            child: _titleNavTab(
+              label: '翻译维护',
+              selected: _showMaintenance,
+              onPressed: () => setState(() {
+                _showMaintenance = true;
+                _showPackaging = false;
+                _showTranslation = false;
+                _showDeviceLog = false;
+              }),
+            ),
+          ),
+        ),
+      if (AppFeatures.workspaceTools &&
+          !TranslationCollaboratorWindow.enabled)
+        _titleNavTab(
+          label: '打包上传',
+          selected: _showPackaging,
+          onPressed: () => setState(() {
+            _showPackaging = true;
+            _showMaintenance = false;
+            _showTranslation = false;
+            _showDeviceLog = false;
+          }),
+        ),
+      if (AppFeatures.collaboration && _translationNavVisible)
+        _titleNavTab(
+          label: '翻译协作',
+          selected: _showTranslation,
+          onPressed: _openTranslation,
+        ),
+      if (AppFeatures.collaboration &&
+          _translationNavVisible &&
+          _showTranslation &&
+          !TranslationCollaboratorWindow.enabled)
+        Tooltip(
+          message: '翻译协作与日志共用监听端口；点击配置。关闭监听后无法接收新邀请。',
+          child: TextButton.icon(
+            onPressed: _openLogs,
+            icon: const Icon(Icons.settings_ethernet, size: 14),
+            label: Text(
+              _server?.isRunning == true
+                  ? '协作端口 ${_server!.port} · 配置'
+                  : '协作未监听 · 配置',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ),
+      if (TranslationCollaboratorWindow.enabled)
+        TextButton.icon(
+          onPressed: _server?.isRunning == true
+              ? () => _copy('127.0.0.1:${_server!.port}')
+              : null,
+          icon: const Icon(Icons.copy, size: 14),
+          label: Text(
+            _server?.isRunning == true
+                ? '协作者 · 127.0.0.1:${_server!.port}'
+                : '协作者 · 启动中…',
+            style: const TextStyle(fontSize: 12),
+          ),
+        )
+      else if (_showCollaboratorTest)
+        _titleNavTab(
+          label: '协作者测试',
+          selected: false,
+          onPressed: () async {
+            try {
+              await TranslationCollaboratorWindow.open();
+              _notify('协作者窗口已打开；复制其顶部地址，在本窗口“邀请协作”中输入');
+            } catch (e) {
+              _notify('打开协作者窗口失败：$e');
+            }
+          },
+        ),
+    ];
+    final title = Container(
       height: _titleBarHeight,
       decoration: BoxDecoration(
         color: scheme.surface,
@@ -1280,92 +1374,7 @@ class _RelayHomePageState extends State<RelayHomePage>
                   if (!TranslationCollaboratorWindow.enabled)
                     _statusRow(_listening, _started, _server),
                   const SizedBox(width: 12),
-                  if (!TranslationCollaboratorWindow.enabled)
-                    _titleNavTab(
-                      label: '日志工作台',
-                      selected:
-                          !_showTranslation &&
-                          !_showMaintenance &&
-                          !_showPackaging,
-                      onPressed: _openLogs,
-                    ),
-                  if (AppFeatures.workspaceTools &&
-                      !TranslationCollaboratorWindow.enabled)
-                    ListenableBuilder(
-                      listenable: _dartCollaboration,
-                      builder: (context, child) => Badge(
-                        isLabelVisible: _dartCollaboration.pendingCount > 0,
-                        child: _titleNavTab(
-                          label: '翻译维护',
-                          selected: _showMaintenance,
-                          onPressed: () => setState(() {
-                            _showMaintenance = true;
-                            _showPackaging = false;
-                            _showTranslation = false;
-                          }),
-                        ),
-                      ),
-                    ),
-                  if (AppFeatures.workspaceTools &&
-                      !TranslationCollaboratorWindow.enabled)
-                    _titleNavTab(
-                      label: '打包上传',
-                      selected: _showPackaging,
-                      onPressed: () => setState(() {
-                        _showPackaging = true;
-                        _showMaintenance = false;
-                        _showTranslation = false;
-                      }),
-                    ),
-                  if (AppFeatures.collaboration && _translationNavVisible)
-                    _titleNavTab(
-                      label: '翻译协作',
-                      selected: _showTranslation,
-                      onPressed: _openTranslation,
-                    ),
-                  if (AppFeatures.collaboration &&
-                      _translationNavVisible &&
-                      _showTranslation &&
-                      !TranslationCollaboratorWindow.enabled)
-                    Tooltip(
-                      message: '翻译协作与日志共用监听端口；点击配置。关闭监听后无法接收新邀请。',
-                      child: TextButton.icon(
-                        onPressed: _openLogs,
-                        icon: const Icon(Icons.settings_ethernet, size: 14),
-                        label: Text(
-                          _server?.isRunning == true
-                              ? '协作端口 ${_server!.port} · 配置'
-                              : '协作未监听 · 配置',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ),
-                  if (TranslationCollaboratorWindow.enabled)
-                    TextButton.icon(
-                      onPressed: _server?.isRunning == true
-                          ? () => _copy('127.0.0.1:${_server!.port}')
-                          : null,
-                      icon: const Icon(Icons.copy, size: 14),
-                      label: Text(
-                        _server?.isRunning == true
-                            ? '协作者 · 127.0.0.1:${_server!.port}'
-                            : '协作者 · 启动中…',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    )
-                  else if (_showCollaboratorTest)
-                    _titleNavTab(
-                      label: '协作者测试',
-                      selected: false,
-                      onPressed: () async {
-                        try {
-                          await TranslationCollaboratorWindow.open();
-                          _notify('协作者窗口已打开；复制其顶部地址，在本窗口“邀请协作”中输入');
-                        } catch (e) {
-                          _notify('打开协作者窗口失败：$e');
-                        }
-                      },
-                    ),
+                  if (!compact) ...tabs,
                 ],
               ),
             ),
@@ -1383,8 +1392,23 @@ class _RelayHomePageState extends State<RelayHomePage>
               child: const DragToMoveArea(child: SizedBox.expand()),
             ),
           ),
+          if (!AppFeatures.logsOnly)
+            PythonEnvironmentButton(environment: PythonEnvironment.shared),
+          AppHelpButton(
+            section: _showDeviceLog
+                ? '硬件设备串口'
+                : _showPackaging
+                ? '打包上传'
+                : _showMaintenance
+                ? '翻译维护'
+                : _showTranslation || TranslationCollaboratorWindow.enabled
+                ? '翻译协作'
+                : 'App端日志',
+          ),
           IconButton(
-            tooltip: '设置',
+            tooltip: compact && _appVersionLabel != null
+                ? '设置 · v$_appVersionLabel · ${DesktopBuildMetadata.buildTime}'
+                : '设置',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
@@ -1410,7 +1434,7 @@ class _RelayHomePageState extends State<RelayHomePage>
               color: scheme.onSurfaceVariant,
             ),
           ),
-          if (_appVersionLabel != null)
+          if (_appVersionLabel != null && !compact)
             Padding(
               padding: EdgeInsets.only(
                 left: 10,
@@ -1452,6 +1476,21 @@ class _RelayHomePageState extends State<RelayHomePage>
           ],
         ],
       ),
+    );
+    if (!compact) return title;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        title,
+        Material(
+          color: scheme.surface,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Row(children: tabs),
+          ),
+        ),
+      ],
     );
   }
 
@@ -2524,6 +2563,7 @@ class _RelayHomePageState extends State<RelayHomePage>
             ]),
             onWebViewCreated: (controller) {
               _webController = controller;
+              AppToast.bindWebView(context, controller);
               _canGoBack = false;
               controller.addJavaScriptHandler(
                 handlerName: 'analyticsDocument',
@@ -2579,10 +2619,6 @@ class _RelayHomePageState extends State<RelayHomePage>
               unawaited(_pushLiveState());
               unawaited(_pushThemeToWeb(widget.light));
               unawaited(_pushAccentToWeb(widget.accent));
-              final theme = await controller.evaluateJavascript(
-                source: "document.documentElement.dataset.theme || 'dark'",
-              );
-              _applyWebTheme(theme);
             },
             onReceivedError: (controller, request, error) {
               if (request.isForMainFrame == true) {

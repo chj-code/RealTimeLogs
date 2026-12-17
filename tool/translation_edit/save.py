@@ -95,6 +95,7 @@ def with_templates(entry, desired_templates):
     updated['templates'] = desired_templates
     updated['zh'] = flatten_parts(desired_templates['zh'])
     if entry.get('mode') == 'plural':
+        updated['en'] = flatten_parts(desired_templates['other'])
         updated['plural'] = {
             'one': flatten_parts(desired_templates['one']),
             'other': flatten_parts(desired_templates['other']),
@@ -140,16 +141,14 @@ def save(root, changes, sdk=None, baseline=None, verify=True):
             relative = entry['source']['file']
             path = safe_path(root, relative)
             content = read_source(path)
-            # Fast auto-sync still reads the live file; refuse when it no longer
-            # contains the expected method name near the remembered location.
-            method_name = key.rsplit('.', 1)[-1]
-            if f'{method_name}(' not in content and f'{method_name} (' not in content:
-                raise ValueError(f'{key} 源文件中找不到对应方法，请刷新后重试；草稿已保留')
+            # patch.dart checks live getter/method names and original templates
+            # against the parsed source before any file is replaced.
             group = groups.setdefault(relative, {'file': relative, 'content': content, 'edits': []})
             desired[key] = templates(values, entry)
             group['edits'].append({
                 'key': key,
                 'line': entry['source']['line'],
+                'before': entry['templates'],
                 'templates': desired[key],
             })
         if not groups:
@@ -170,14 +169,6 @@ def save(root, changes, sdk=None, baseline=None, verify=True):
                     raise ValueError('保存期间源文件发生变化')
                 atomic(path, texts['after'])
             if not verify:
-                # Still spot-check edited keys by method name after a fast write.
-                for key, template in desired.items():
-                    entry = entries[key]
-                    relative = entry['source']['file']
-                    method_name = key.rsplit('.', 1)[-1]
-                    after = backup[relative]['after']
-                    if f'{method_name}(' not in after and f'{method_name} (' not in after:
-                        raise ValueError(f'{key} 写回后方法丢失')
                 merged = {key: with_templates(entry, desired[key]) if key in desired else entry
                           for key, entry in json.loads(json.dumps(entries)).items()}
                 journal.unlink()

@@ -50,7 +50,11 @@ class _TranslationInviteDialogState extends State<TranslationInviteDialog> {
           children: [
             TextField(
               controller: address,
-              decoration: const InputDecoration(
+              autofocus: true,
+              decoration: InputDecoration(
+                errorText: address.text.contains(':')
+                    ? '请检查地址和端口（1024–65535）'
+                    : null,
                 labelText: '对方 IP / 主机名',
                 hintText: '可粘贴 IP:端口',
               ),
@@ -73,7 +77,10 @@ class _TranslationInviteDialogState extends State<TranslationInviteDialog> {
             TextField(
               controller: port,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
+                errorText: PeerTarget.parsePort(port.text.trim()) == null
+                    ? '请输入 1024–65535 之间的整数'
+                    : null,
                 labelText: '端口（1024–65535）',
                 hintText: '8787',
               ),

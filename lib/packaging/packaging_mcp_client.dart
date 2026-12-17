@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../app_process_registry.dart';
 import '../translation/translation_python.dart';
 
 /// Local stdio MCP client. Commands are exposed only through named MCP tools.
@@ -42,6 +43,7 @@ class PackagingMcpClient {
       workingDirectory: root,
       environment: environment,
     );
+    AppProcessRegistry.instance.register(process, 'packaging-mcp');
     _process = process;
     process.stdout
         .transform(utf8.decoder)
@@ -151,5 +153,6 @@ class PackagingMcpClient {
     } on TimeoutException {
       process.kill();
     }
+    AppProcessRegistry.instance.unregister(process.pid);
   }
 }

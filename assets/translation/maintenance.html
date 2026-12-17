@@ -78,9 +78,9 @@ header{
 .busyBar{height:3px;background:transparent;overflow:hidden}
 .busyBar>i{display:block;height:100%;width:35%;background:linear-gradient(90deg,transparent,var(--blue),transparent);animation:busy 1s linear infinite}
 @keyframes busy{from{transform:translateX(-120%)}to{transform:translateX(320%)}}
-#workspace{display:flex;flex:1;min-height:0;margin:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+#workspace{display:flex;flex:1;min-height:0;margin:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow-x:auto;overflow-y:hidden}
 #filters{
-  width:var(--filters);flex:none;overflow:auto;padding:12px 10px 16px;
+  flex:0 1 var(--filters);min-width:160px;overflow:auto;padding:12px 10px 16px;
   background:var(--panel-elevated);
 }
 .section{font-size:10px;color:var(--muted);margin:14px 8px 6px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
@@ -116,7 +116,7 @@ header{
 .chipRow button.active{color:var(--blue);background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue) 40%, var(--line));font-weight:650}
 .toggleRow{display:flex;align-items:center;gap:8px;margin:4px 8px 8px;font-size:12px;color:var(--muted);user-select:none}
 input[type="checkbox"],input[type="radio"]{accent-color:var(--blue)}
-.mainCol{flex:1;min-width:0;display:flex;flex-direction:column}
+.mainCol{flex:1 0 300px;min-width:300px;display:flex;flex-direction:column}
 .listHead{
   display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;
   padding:10px 14px;border-bottom:1px solid var(--line-soft);background:var(--panel-elevated);
@@ -128,7 +128,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--blue)}
 .divider:hover::after,.divider.dragging::after{background:var(--blue)}
 .divider:hover,.divider.dragging{background:color-mix(in srgb,var(--blue) 14%, transparent)}
 #detailPane{
-  width:var(--aside);flex:none;overflow:auto;padding:14px 14px 22px;
+  flex:0 1 var(--aside);min-width:240px;overflow:auto;padding:14px 14px 22px;
   background:color-mix(in srgb,var(--blue) 5%, var(--panel-elevated));
   border-left:1px solid var(--line);
 }
@@ -156,7 +156,14 @@ body.show-keys tbody tr[data-key] td.zh,body.show-keys tbody tr[data-key] td.en{
 .changed{margin-left:6px;font-size:10px;font-weight:700;color:var(--edited)}
 .emptyHint{color:var(--danger);font-style:italic;font-weight:600}
 .pluralBadge{display:inline-block;margin-right:6px;font-size:10px;padding:1px 6px;border-radius:10px;background:var(--panel-elevated);border:1px solid var(--line);color:var(--muted);font-weight:650}
-.empty{padding:72px 28px;text-align:center;color:var(--muted);line-height:1.8}
+@media(max-width:1050px){
+  header,.statusStrip,.listHead,.pager{gap:6px;padding:6px 8px}
+  .headerActions,.headerActions .btn-group{max-width:100%;flex-wrap:wrap}
+  .headerActions .btn-group button,.headerProjectOps button{padding:4px 6px}
+  #detailPane{padding:10px}
+  .chipRow button{padding:4px 6px}
+}
+.empty{padding:clamp(12px,5vh,72px) 16px;text-align:center;color:var(--muted);line-height:1.8}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line-soft);background:var(--panel-elevated)}
 .detailHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 #detailPane>.detailHead{flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--line-soft)}
@@ -509,10 +516,15 @@ $('textAlign').onchange=()=>{if(listLayout==='columns')columnAlign=$('textAlign'
 applyListDisplay();
 function sourcePath(entry){return (entry.source?.file||'未标注来源').replaceAll('\\','/').replace(/^\.\//,'')}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
-function notify(text){
-  if(!text){$('toast').classList.add('hidden');return}
+async function notify(text){
+  clearTimeout(toastTimer);
+  $('toast').classList.add('hidden');
+  if(!text)return;
+  if(window.flutter_inappwebview?.callHandler){
+    try{if(await window.flutter_inappwebview.callHandler('facToast',text))return}catch(_){}
+  }
   $('toastText').textContent=text;$('toast').classList.remove('hidden');
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),4500);
+  toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),4500);
 }
 $('closeToast').onclick=()=>notify('');
 
@@ -523,7 +535,7 @@ async function send(action,extra={}){
     const result=await window.flutter_inappwebview.callHandler('translation',{action,branch:S.branch,...extra});
     if(result?.error){notify(result.error);return null}
     if(result?.state)window.translationHost(result.state);
-    if(result?.notice)notify(result.notice);
+    if(result?.notice && result.notice!==result.state?.notice)notify(result.notice);
     return result||{};
   }catch(e){notify(String(e&&e.message||e));return null}
 }
@@ -732,7 +744,17 @@ function render(){
     body.append(tr);
   }
   $('empty').style.display=keysCache.length?'none':'block';
-  $('empty').textContent=total?(changeFilter!=='all'||moduleFilter||searchTokens.length?'没有匹配的翻译':'没有翻译条目'):'选择项目后，从 Dart 源码提取中英文对照';
+  if(!keysCache.length){
+    const empty=$('empty');
+    empty.textContent=total?'没有匹配的翻译':S.mode==='collaboration'
+      ? (S.connected?'当前协作项目没有翻译条目':'尚未收到协作项目')
+      : S.root?'当前项目没有翻译条目':'尚未选择翻译项目';
+    if(total){
+      const reset=el('button','清除全部筛选');
+      reset.onclick=resetFilters;
+      empty.append(el('br'),reset);
+    }
+  }
   $('pageInfo').textContent=keysCache.length?`${page+1} / ${Math.ceil(keysCache.length/size)} 页 · ↑↓ 切换`:'';
   $('prev').disabled=page===0;$('next').disabled=(page+1)*size>=keysCache.length;
   updateDraftStatus();
@@ -1102,6 +1124,20 @@ $('rerunRisks').onclick=()=>{
   runRiskCheck(lastRiskKinds,true);
 };
 
+function resetFilters(){
+  clearTimeout(queryTimer);
+  $('query').value='';
+  syncSearchUi();
+  searchScope=changeFilter='all';
+  moduleFilter='';
+  page=0;
+  for(const chip of document.querySelectorAll('[data-scope],[data-change]')){
+    chip.classList.toggle('active',(chip.dataset.scope||chip.dataset.change)==='all');
+  }
+  renderFilters();
+  render();
+  $('query').focus();
+}
 $('query').oninput=scheduleSearch;
 $('clearQuery').onclick=()=>{$('query').value='';syncSearchUi();page=0;render();$('query').focus()};
 $('scopeChips').onclick=e=>{
@@ -1209,14 +1245,14 @@ function bindDivider(id,onMove){
 }
 bindDivider('dividerLeft',event=>{
   const box=$('workspace').getBoundingClientRect();
-  const aside=cssVar('--aside',340);
-  const left=Math.min(Math.max(160,event.clientX-box.left),box.width-aside-280);
+  const aside=$('detailPane').offsetWidth;
+  const left=Math.max(160,Math.min(420,event.clientX-box.left,box.width-aside-318));
   document.documentElement.style.setProperty('--filters',Math.round(left)+'px');
 });
 bindDivider('dividerRight',event=>{
   const box=$('workspace').getBoundingClientRect();
-  const filters=cssVar('--filters',220);
-  const right=Math.min(Math.max(240,box.right-event.clientX),box.width-filters-280);
+  const filters=$('filters').offsetWidth;
+  const right=Math.max(240,Math.min(560,box.right-event.clientX,box.width-filters-318));
   document.documentElement.style.setProperty('--aside',Math.round(right)+'px');
 });
 
@@ -1491,7 +1527,7 @@ function updateCollaborationUi(){
   $('submissionHistory').classList.toggle('hidden',!remote);
   const statuses={pending:'已提交 · 待审核',merged:'已合入主端草稿',written:'已写入源码',rejected:'主端未采用'};
   $('submissionHistory').textContent=remote?Object.values(S.submitted||{}).slice(-4).map(s=>`${Object.keys(s.changes||{}).length} 条：${statuses[s.status]||s.status}`).join('；'):'';
-  if(remote&&!Object.keys(S.entries||{}).length)$('empty').textContent='接受主端邀请后将在这里展示翻译，无需安装 Flutter 或 Python';
+
 }
 function excelModule(key,entry){
   const path=(entry.source?.file||'').replaceAll('\\','/').replace(/^\.?\/?lib\/lang\/(texts|text|generated)\//,'');
@@ -1561,7 +1597,7 @@ $('applyExcelImport').onclick=async()=>{
 };
 
 $('prepareReceiver').onclick=async()=>{const button=$('prepareReceiver');button.disabled=true;try{await send('prepareReceiver')}finally{button.disabled=false}};
-$('copyReceiver').onclick=async()=>{await send('copyReceiver');notify('接收地址已复制')};
+$('copyReceiver').onclick=async()=>{if(await send('copyReceiver'))notify('接收地址已复制')};
 $('invite').onclick=async()=>{await draftWrites;await send('invite')};
 $('syncRemote').onclick=async()=>{await draftWrites;localDrafts={};await send('sync')};
 $('disconnect').onclick=()=>send('disconnect');
