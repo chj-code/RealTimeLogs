@@ -71,6 +71,15 @@ checks=r'''
  state={...state,revision:3.6,log:'执行命令：flutter build ipa\n✓ Built IPA to build/ios/ipa'};window.translationHost(state);
  const afterIos=[...document.querySelectorAll('#packageProgress .package-progress-row')];
  check(afterIos[0].dataset.state==='ready'&&afterIos[1].dataset.state==='building'&&!afterIos[1].textContent.includes('排队'),'next slot is preparing, not queued, after iOS finished');
+ const realLogIpaDone='本轮统一归档目录：/project/build_iot\n执行命令：flutter build ipa --release\n✓ Built IPA to build/ios/ipa (27.2MB)\nIPA 导出核对：已读取本次产物内的主应用描述文件\n产物：/project/build_iot/packages/BIQU Hub-env-dev-local-development.ipa.partial\n构建成功。统一归档目录：/project/build_iot；日志：/project/build_iot/logs/ipa；符号：/project/build_iot/symbols/ipa\n';
+ state={...state,revision:3.7,running:true,log:realLogIpaDone,job:{job_id:'real1',state:'running',artifact:'all',started_at:(Date.now()/1000)-90},buildJob:{job_id:'real1',artifact:'all'}};window.translationHost(state);
+ const liveRows1=[...document.querySelectorAll('#packageProgress .package-progress-row')];
+ check(liveRows1[0].dataset.state==='ready'&&liveRows1[0].textContent.includes('BIQU Hub-env-dev-local-development.ipa')&&!liveRows1[0].textContent.includes('.partial')&&liveRows1[0].textContent.includes('已产出'),'real iot build marks ipa ready before artifacts manifest exists');
+ check(liveRows1[1].dataset.state==='building'&&liveRows1[1].textContent.includes('准备构建')&&!liveRows1[1].textContent.includes('待前一个包完成'),'apk shows preparing right after ipa finishes');
+ state={...state,revision:3.8,log:realLogIpaDone+'执行命令：flutter build apk --release\nRunning Gradle task \'assembleRelease\'...\n'};window.translationHost(state);
+ const liveRows2=[...document.querySelectorAll('#packageProgress .package-progress-row')];
+ check(liveRows2[0].dataset.state==='ready'&&liveRows2[0].textContent.includes('已产出')&&!liveRows2[0].textContent.includes('待前一个包完成'),'ipa stays ready while apk is building without artifacts array');
+ check(liveRows2[1].dataset.state==='building'&&liveRows2[1].textContent.includes('构建中'),'apk shows building while gradle runs');
  state={...state,revision:4,running:false,job:{job_id:'abc',state:'partial',started_at:1700000000,finished_at:1700000120,environment:'prod',artifacts:[{path:'/project/build_iot/app.apk',sha256:'hash'}],platform_results:[{platform:'ipa',complete:false},{platform:'apk',complete:true}],uploads:[{status:'uncertain',page:'https://example.test/install'}]},buildJob:{job_id:'abc',environment:'prod',artifacts:[{path:'/project/build_iot/app.apk',sha256:'hash'}]}};window.translationHost(state);
  check(document.querySelector('#state').textContent==='部分完成','partial not success');check(document.querySelector('#progressCard').dataset.tone==='warn','partial tone');check(document.querySelector('#resultDialog').open,'finished job opens result dialog');
  check(document.querySelector('#resultMeta').classList.contains('meta-grid'),'result meta uses two-column grid');

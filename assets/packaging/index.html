@@ -1316,8 +1316,8 @@ function activeBuildSlotFromLog(log){
   const text=String(log||'');
   const checks=[
     ['ipa',/执行命令：flutter build ipa|Building debugging IPA|Building App Store IPA|Archiving |Running Xcode build|✓ Built IPA|Built IPA to |IPA 导出核对/i],
-    ['apk',/执行命令：flutter build apk|Running Gradle task|✓ Built build\/app\/outputs\/flutter-apk|产物位置[：:][^\n]*\.apk/i],
-    ['aab',/执行命令：flutter build appbundle|✓ Built[^\n]*\.aab/i],
+    ['apk',/执行命令：flutter build apk|Running Gradle task(?![^\n]*bundle)|✓ Built build\/app\/outputs\/flutter-apk|产物位置[：:][^\n]*\.apk/i],
+    ['aab',/执行命令：flutter build appbundle|Running Gradle task[^\n]*bundle|✓ Built[^\n]*\.aab|产物位置[：:][^\n]*\.aab/i],
   ];
   let best=-1,slot='';
   for(const [name,re] of checks){
@@ -1327,6 +1327,46 @@ function activeBuildSlotFromLog(log){
     if(last&&last.index>=best){best=last.index;slot=name}
   }
   return slot;
+}
+// MCP 在整轮多包构建全部结束前不会返回 artifacts；运行中从实时日志识别已归档完成的平台与包名。
+const liveSlotCache={jobId:'',items:{}};
+function logSlotArtifacts(job,log,slots,rawActive){
+  const jobId=String(job?.job_id||S.buildJob?.job_id||'');
+  if(liveSlotCache.jobId!==jobId){liveSlotCache.jobId=jobId;liveSlotCache.items={}}
+  const text=String(log||'');
+  if(!text)return liveSlotCache.items;
+  const paths={};
+  const pathRe=/^\s*(?:产物(?:位置)?|(?:iOS|Android)\s+[^\r\n：:]+)[：:]\s*([^\r\n]+?\.(ipa|apk|aab))(?:\.partial)?\s*$/gmi;
+  let m;
+  while((m=pathRe.exec(text))){
+    const p=m[1].trim(),ext=m[2].toLowerCase();
+    if(!paths[ext]||!/-appstore\.ipa$/i.test(p))paths[ext]=p;
+  }
+  const iotLog=/本轮统一归档目录[：:]|本次打包[：:]/.test(text);
+  const done={
+    ipa:/构建成功。[^\r\n]*[\\/]+logs[\\/]+ipa\b/.test(text)
+      ||(!iotLog&&/✓\s*Built IPA\b/i.test(text))
+      ||(/✓\s*Built IPA\b/i.test(text)&&/执行命令[：:]\s*flutter build (?:apk|appbundle)/i.test(text)),
+    apk:/构建成功。[^\r\n]*[\\/]+logs[\\/]+apk\b/.test(text)
+      ||/产物位置[：:][^\r\n]*\.apk\b/i.test(text)
+      ||(!iotLog&&/✓\s*Built [^\r\n]*\.apk\b/i.test(text)),
+    aab:/构建成功。[^\r\n]*[\\/]+logs[\\/]+aab\b/.test(text)
+      ||/产物位置[：:][^\r\n]*\.aab\b/i.test(text)
+      ||(!iotLog&&/✓\s*Built [^\r\n]*\.aab\b/i.test(text)),
+  };
+  // 多包按顺序串行且任一失败即中止；若超长日志截断了前序段落但后一平台已在构建，前序平台必已完成。
+  const activeIdx=rawActive?slots.indexOf(rawActive):-1;
+  if(activeIdx>0&&text.startsWith('[界面仅保留最近日志')){
+    for(let i=0;i<activeIdx;i++)done[slots[i]]=true;
+  }
+  const defaults={ipa:'IPA 已归档',apk:'APK 已归档',aab:'AAB 已归档'};
+  for(const slot of ['ipa','apk','aab']){
+    if(!done[slot])continue;
+    const p=paths[slot]||liveSlotCache.items[slot]?.path||'';
+    const label=p?p.split(/[\\/]/).pop():(liveSlotCache.items[slot]?.label||defaults[slot]);
+    liveSlotCache.items[slot]={path:p,label,fromLog:true};
+  }
+  return liveSlotCache.items;
 }
 function paintPackageProgress(job){
   const box=$('packageProgress');
@@ -1341,16 +1381,20 @@ function paintPackageProgress(job){
   // 单包完成后进度区不再占位；双包/多包或构建中才展示清单。
   if(slots.length<2&&!running)return;
   if(!running&&!finished&&!artifacts.length)return;
-  let active=running?activeBuildSlotFromLog(S.log||job.log||''):'';
+  const logText=S.log||job.log||'';
+  const rawActive=running?activeBuildSlotFromLog(logText):'';
+  const fromLog=running&&!S.historyBrowse?logSlotArtifacts(job,logText,slots,rawActive):{};
+  const slotArt=slot=>artifactForSlot(slot,artifacts)||fromLog[slot];
+  let active=rawActive;
   // 日志里最后命中的包已经产出（如 iOS 刚完成）时，当前正在做的是下一个还没产物的包，而不是「排队」。
   let inferred='';
-  if(running&&(!active||artifactForSlot(active,artifacts))){
-    inferred=slots.find(slot=>!artifactForSlot(slot,artifacts))||'';
+  if(running&&(!active||slotArt(active))){
+    inferred=slots.find(slot=>!slotArt(slot))||'';
     active=inferred;
   }
   const results=new Map((job.platform_results||[]).map(p=>[String(p.platform||'').toLowerCase(),p]));
   for(const slot of slots){
-    const art=artifactForSlot(slot,artifacts);
+    const art=slotArt(slot);
     const result=results.get(slot);
     let state='pending',label='等待中';
     if(art){state='ready';label='已产出'}
@@ -1853,7 +1897,12 @@ window.translationHost=function(state){
   const stateLabel=S.flow?'处理中':(names[job.state]||'尚未开始');
   $('state').textContent=stateLabel;
   // 进度说明跟在状态后同一行；执行中优先用日志智能摘要。
-  const smart=S.running||job.state==='running'?smartPhaseFromLog(S.log):'';
+  let smart=S.running||job.state==='running'?smartPhaseFromLog(S.log):'';
+  // 多包时「依赖已就绪」等通用阶段分不清是哪个包，补上当前平台。
+  if(smart&&!/IPA|APK|AAB|iOS|Android|Xcode|Gradle/i.test(smart)&&expectedPackageSlots(job,S.buildJob||{}).length>1){
+    const slot=activeBuildSlotFromLog(S.log);
+    if(slot)smart=`${platformTokenLabel(slot)||slot.toUpperCase()}：${smart}`;
+  }
   const phaseText=S.flow
     ||job.error
     ||(job.state==='running'&&job.managed_here===false?'此任务由其它服务启动或服务曾中断，状态待核对；可刷新查询，不能在此取消。'

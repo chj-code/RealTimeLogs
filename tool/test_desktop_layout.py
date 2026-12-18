@@ -32,11 +32,11 @@ CASES = {
       const e=toEntry({id:1,time:'2026-12-08T12:00:00',type:'route',message:'home'},{name:'s',label:'A'});
       S.imports=[{id:'example',name:'sample',entries:[e]}]; S.source='example';
       S.f.q=S.qInput='absent'; refresh();
-      check($('#btnIssue').disabled && $('#btnFilterJsonl').disabled && !$('#btnJsonl').disabled, 'empty export enabled');
+      check($('#btnFilterJsonl').disabled && !$('#btnJsonl').disabled, 'empty export enabled');
       const clear=$('#listBox [data-act="resetAll"]');
       check(!!clear,'missing empty list reset');
       clear?.click();
-      check(!$('#btnIssue').disabled && !$('#btnFilterJsonl').disabled, 'filtered export stays disabled');
+      check(!$('#btnFilterJsonl').disabled, 'filtered export stays disabled');
       check(S.view.length===1 && S.source==='example','reset changed source or missed logs');
       if(innerWidth<695){
         selectEntry(e,false);
