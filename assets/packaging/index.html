@@ -58,7 +58,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* 与翻译顶栏对齐：页签/分支 → 项目操作 → 路径 → 右侧状态 */
 .toolbarLead{display:inline-flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}
 .btn-group{display:inline-flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel2)}
-.toolbarProjectOps{flex:none}
+.toolbarProjectOps{flex:none;max-width:100%;flex-wrap:wrap}
 .toolbarProjectOps button{font-size:12px;padding:5px 10px}
 .toolbar .pageTag{
   font-size:10px;font-weight:600;padding:3px 8px;border-radius:10px;white-space:nowrap;
@@ -215,6 +215,7 @@ body[data-channel="env"] .seg button[data-channel="env"][aria-pressed="true"]:ho
 .env-chip[aria-pressed="true"] span{color:inherit;opacity:.85}
 .env-chip strong{display:block;font-size:12px}
 .env-chip span{display:block;margin-top:2px;font-size:11px;color:var(--muted);font-weight:500}
+body[data-channel="release"] .env-grid{grid-template-columns:1fr}
 #environmentField.locked .env-chip{opacity:.45}
 #environmentField.locked .env-chip[aria-pressed="true"]{opacity:.9}
 .hint{margin:0;color:var(--muted);font-size:12px}
@@ -460,6 +461,31 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
   margin-top:4px;padding:12px 16px 14px;
   background:var(--panel);border-top:1px solid var(--line-soft);
 }
+#inspectIde{display:inline-flex;align-items:center;gap:5px;font-weight:700;border-color:color-mix(in srgb,var(--accent) 44%,var(--line))}
+#inspectIde svg{color:var(--accent)}
+#entryControl{padding:10px 11px;border:1px solid var(--line);background:var(--panel2);border-radius:10px;font-size:15px;font-weight:750;cursor:pointer}
+#entryControl:has(input:disabled){cursor:default}
+#entryControl:has(input:checked){background:color-mix(in srgb,var(--good) 9%,var(--panel));border-color:color-mix(in srgb,var(--good) 65%,var(--panel))}
+#debugEntry{appearance:none;-webkit-appearance:none;margin:0;padding:0;display:grid;place-items:center;flex:none;width:21px;height:21px;border:2px solid var(--muted);border-radius:6px;background:var(--panel);cursor:inherit;opacity:1}
+#debugEntry:checked{background:var(--good);border-color:var(--good)}
+#debugEntry:checked:after{content:"";width:5px;height:10px;border:solid var(--panel);border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
+#entryState{margin-left:auto;font-size:13px;font-weight:750}
+#debugEntry:checked~#entryState{color:var(--good)}
+#entryHint{font-size:12px;line-height:1.55}
+#ideDialog{width:min(660px,94vw);background:var(--panel)}
+#ideIntro{margin:0 0 14px;font-size:13px;line-height:1.65}
+.ide-section{margin-top:16px}
+.ide-section h4{font-size:14px;margin:0 0 7px}
+.ide-table{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ide-row{display:grid;grid-template-columns:1.22fr 1.15fr .85fr 1fr;gap:8px;padding:10px 12px;align-items:center;border-top:1px solid var(--line-soft);overflow-wrap:anywhere}
+.ide-row small{display:block;color:var(--muted);font-size:12px}
+.ide-header{font-size:12px;background:var(--panel2);border:0;color:var(--muted)}
+.ide-env{font-weight:750;font-size:15px}
+.ide-enabled{color:var(--good);font-weight:700}
+.ide-error{color:var(--bad);grid-column:1/-1;overflow-wrap:anywhere}
+#ideNotes{margin-top:13px;color:var(--muted);font-size:12px;line-height:1.6}
+#ideNotes p{margin:5px 0}
+@media(max-width:540px){.ide-row{font-size:12px;padding:9px 7px;gap:4px}.ide-env{font-size:13px}}
 #jumpToLog{display:none}
 @media(max-width:1100px){
   #jumpToLog{display:inline-flex}
@@ -485,6 +511,10 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
     <button type="button" id="choose" class="primary">选择项目</button>
     <button type="button" id="refresh">刷新</button>
     <button type="button" id="openHistory">历史任务</button>
+    <button type="button" id="inspectIde" aria-haspopup="dialog" title="仅预览 Android Studio 和 Xcode 直接打包时的配置">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5M7 10.5l2.5 2.5 4.5-5"/></svg>
+      IDE 直接打包预览
+    </button>
   </div>
   <span class="path" id="root" title="">选择包含 iot 打包工具的 Flutter 项目</span>
   <div class="toolbarTail">
@@ -495,13 +525,15 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
 <div id="split">
   <aside id="configPane">
     <section class="card accent block">
-      <div class="block-head"><h2>构建配置</h2></div>
+      <div class="block-head">
+        <h2>构建配置</h2>
+      </div>
       <div class="stack">
         <div>
           <div class="hint" style="margin-bottom:6px">包类型</div>
           <div class="seg" role="radiogroup" aria-label="包类型">
             <button type="button" data-channel="debug" aria-pressed="false">Debug<small>Android UI 验收</small></button>
-            <button type="button" data-channel="env" aria-pressed="true">内测<small>可切环境</small></button>
+            <button type="button" data-channel="env" aria-pressed="true">内测<small>团队测试</small></button>
             <button type="button" data-channel="beta" aria-pressed="false">公测<small>对外试用</small></button>
             <button type="button" data-channel="release" aria-pressed="false">上线<small>正式发布</small></button>
           </div>
@@ -528,6 +560,14 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
             <option value="dev_expo">dev_expo · 展会</option>
           </select>
           <p class="hint" id="environmentHint" style="margin-top:8px"></p>
+        </div>
+
+        <div>
+          <label class="check" id="entryControl">
+            <input type="checkbox" id="debugEntry" role="switch" aria-label="调试入口" aria-describedby="entryHint">
+            <span>调试入口</span><span id="entryState" aria-hidden="true">已关闭</span>
+          </label>
+          <p class="hint" id="entryHint" style="margin-top:5px"></p>
         </div>
 
         <label class="field">构建平台
@@ -570,7 +610,7 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
         <p class="hint">Python 环境由窗口右上角统一配置。</p>
         <label class="field">Flutter SDK 目录（可选）<input id="sdk" placeholder="默认使用项目 .fvm/flutter_sdk"></label>
         <button type="button" id="connect">重新连接并保存</button>
-        <p class="hint">工具配置变更在重新连接后生效。iOS 需要 macOS、Xcode 和本机签名配置。</p>
+        <p class="hint">重新连接后使用指定的 SDK，留空使用项目 FVM。iOS 构建需要 Xcode、CocoaPods 和有效的签名配置。</p>
       </div>
     </details>
 
@@ -762,6 +802,21 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
     <button type="button" id="nextDiff">读取下一页</button>
   </div>
 </dialog>
+<dialog id="ideDialog" aria-labelledby="ideTitle">
+  <div class="dialogHead">
+    <h3 id="ideTitle">IDE 直接打包预览</h3>
+    <button type="button" class="dialog-close" id="closeIde" aria-label="关闭">×</button>
+  </div>
+  <div class="dialog-body" aria-live="polite">
+    <p id="ideIntro"></p>
+    <div id="ideResults"></div>
+    <div id="ideNotes"></div>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" id="repeatIde">重新检测</button>
+    <button type="button" class="primary" id="finishIde">完成</button>
+  </div>
+</dialog>
 <dialog id="previewDialog">
   <div class="dialogHead">
     <h3>命令预览</h3>
@@ -784,12 +839,16 @@ let resultContext=null;
 const UPLOAD_COUNTDOWN_SEC=30;
 let uploadCountdown={timer:null,left:UPLOAD_COUNTDOWN_SEC,paused:false,active:false};
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node};
-const fields=['channel','environment','artifact','includeAab','iosMethod','exportOptionsPlist','obfuscate','upload','email','notes','notesMode','notesIos','notesAndroid'];
+const fields=['channel','environment','debugEntry','artifact','includeAab','iosMethod','exportOptionsPlist','obfuscate','upload','email','notes','notesMode','notesIos','notesAndroid'];
 let debugDefaults=null;
 const channelLabels={debug:'Debug 验收包',env:'内测包',beta:'公测包',release:'上线包'};
 const channelEnvDefaults={debug:'prod',env:'prod',beta:'preprod',release:'prod'};
 
-function draft(){return Object.fromEntries(fields.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]))}
+function draft(){
+  const data=Object.fromEntries(fields.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]));
+  if(data.channel==='beta'&&data.debugEntry)data.betaEntryOptIn=true;
+  return data;
+}
 function notesMode(){return $('notesMode').value==='split'?'split':'shared'}
 function notesForArtifact(artifact){
   if(notesMode()==='shared')return $('notes').value.trim();
@@ -842,6 +901,30 @@ function syncEnvironmentUi(){
   }
 }
 
+function legacyTools(){
+  return !!S.status?.selectors && S.status.debug_entry_supported!==true;
+}
+
+function syncDebugEntry(channel,environment,locked){
+  const entry=$('debugEntry');
+  const key=channel+'|'+environment;
+  const automatic=channel==='debug'||(channel==='env'&&['preprod','dev-local'].includes(environment));
+  if(legacyTools()){
+    entry.checked=channel==='env'||channel==='debug';
+    entry.disabled=true;
+    entry.dataset.key='';
+    $('entryHint').textContent='当前项目打包脚本不支持独立配置，请更新后重新连接。';
+    return;
+  }
+  if(entry.dataset.key!==key||channel==='release'||channel==='debug')entry.checked=automatic;
+  entry.dataset.key=key;
+  entry.disabled=locked||channel==='debug';
+  $('entryHint').textContent=channel==='release'?'上线包固定关闭。'
+    :channel==='debug'?'Debug 验收包固定开启。'
+    :(entry.checked===automatic?'随环境自动设置':'已手动调整，切换环境后恢复自动设置')+
+      (entry.checked?'。保留隐藏解锁入口，可切换环境。':'。不提供调试解锁入口。');
+}
+
 function formRules(){
   const debug=$('channel').value==='debug';
   if(debug){
@@ -857,32 +940,41 @@ function formRules(){
   const artifact=$('artifact').value,ios=['all','ipa'].includes(artifact);
   const environment=$('environment');
   const prev=environment.dataset.activeChannel||'';
-  // 切换包类型时，环境跟着切到该类型默认值（或该类型上次选过的环境）。
-  if(channel!==prev){
-    if(prev)environment.dataset['env_'+prev]=environment.value;
-    if(channel==='release'){
-      environment.value='prod';
-    }else if(prev){
-      environment.value=environment.dataset['env_'+channel]||channelEnvDefaults[channel]||'prod';
-    }else{
-      // 首次进入：保留草稿/页面已有值，并记为该类型的环境。
-      if(!environment.value)environment.value=channelEnvDefaults[channel]||'prod';
-      environment.dataset['env_'+channel]=environment.value;
-    }
-    environment.dataset.activeChannel=channel;
-  }else if(channel==='release'){
-    environment.value='prod';
-  }else{
-    environment.dataset['env_'+channel]=environment.value;
+  const plist=$('exportOptionsPlist');
+  if(prev&&prev!==channel){
+    // 同一份导出配置不能跨内测和 App Store 分发渠道复用。
+    plist.dataset['path_'+prev]=plist.value;
+    plist.value=plist.dataset['path_'+channel]||'';
+    environment.dataset['env_'+prev]=environment.value;
+    environment.value=environment.dataset['env_'+channel]||channelEnvDefaults[channel];
   }
+  // 草稿和渠道记忆可能来自还允许公测选择开发环境的旧版本。
+  const allowed=env=>channel==='release'?env==='prod'
+    :channel!=='beta'||env==='preprod'||env==='prod';
+  if(!environment.value||!allowed(environment.value)){
+    environment.value=channelEnvDefaults[channel];
+    $('debugEntry').dataset.key='';
+  }
+  environment.dataset.activeChannel=channel;
+  environment.dataset['env_'+channel]=environment.value;
   const locked=channel==='release'||!!S.running||!!S.busy||localBusy;
   environment.disabled=locked;
+  syncDebugEntry(channel,environment.value,locked);
+  const fixed=channel==='release'||channel==='debug'||legacyTools();
+  $('entryState').textContent=(fixed?'固定':'已')+($('debugEntry').checked?'开启':'关闭');
   $('environmentField').classList.toggle('locked',locked);
-  for(const button of document.querySelectorAll('#environmentChips [data-env]'))button.disabled=locked;
+  for(const option of environment.options){
+    option.hidden=option.disabled=!allowed(option.value);
+  }
+  for(const button of document.querySelectorAll('#environmentChips [data-env]')){
+    const visible=allowed(button.dataset.env);
+    button.classList.toggle('hidden',!visible);
+    button.disabled=locked||!visible;
+  }
   $('environmentHint').textContent=channel==='release'
     ?'上线包只能使用 prod 生产环境。'
     :channel==='beta'
-      ?'公测包默认 preprod 预发布；切换包类型时会带回该类型上次环境。'
+      ?'公测包仅可选预发布和生产环境，默认 preprod。'
       :'切换包类型时环境会跟着切换；可再按需修改。';
   $('iosField').classList.toggle('hidden',!internal||!ios);
   $('iosMethod').disabled=!!$('exportOptionsPlist').value.trim()||!!S.running||!!S.busy||localBusy;
@@ -891,14 +983,14 @@ function formRules(){
   $('aabField').classList.toggle('hidden',artifact!=='all');
   $('upload').disabled=artifact==='aab'||S.running||S.busy||localBusy;
   if(artifact==='aab')$('upload').checked=false;
-  $('buildSummary').textContent=$('channel').selectedOptions[0].text+' · '+$('environment').value+' · '+$('artifact').selectedOptions[0].text;
+  $('buildSummary').textContent=$('channel').selectedOptions[0].text+' · '+$('environment').value+' · '+$('artifact').selectedOptions[0].text+' · 调试入口'+($('debugEntry').checked?'开':'关');
   $('policy').textContent=debug
     ?'Debug APK：用于 UI 调试验收，不混淆，保留调试入口。'
     :channel==='beta'
-      ?'公测包默认启动 preprod；可改环境。iOS 导出规则由现有公测脚本处理。'
+      ?'公测包保留 BETA 标识，iOS 导出 App Store 和 Ad Hoc 包。'
       :channel==='release'
         ?'上线包固定 prod，无环境切换入口。iOS 导出规则由现有上线脚本处理。'
-        :'内测包保留环境切换入口；iOS 默认 Development。';
+        :'内测包 iOS 默认 Development。';
   syncEnvironmentUi();
   syncChannelUi();
 }
@@ -909,6 +1001,7 @@ function args(preview=false){
   // 预览仍带上 upload，便于命令预览展示上传相关参数。
   const a={artifact:d.artifact,internal:['env','debug'].includes(d.channel),beta:d.channel==='beta',upload:!!(preview&&d.upload),dry_run:preview};
   if(d.channel==='debug')a.debug=true;
+  if(!legacyTools()&&(a.internal||a.beta))a.debug_entry=d.debugEntry;
   if(a.internal||a.beta){
     a.environment=d.environment;
     if(a.internal&&['all','ipa'].includes(d.artifact)&&!d.exportOptionsPlist.trim())a.ios_export_method=d.iosMethod;
@@ -927,7 +1020,7 @@ function args(preview=false){
 fields.forEach(id=>$(id).addEventListener('input',()=>{
   formRules();
   // 切换包类型/环境时，立刻切换到该配置的内存预览（未预览则清空）。
-  if(id==='channel'||id==='environment'||id==='artifact'){
+  if(['channel','environment','debugEntry','artifact','includeAab','obfuscate','iosMethod','exportOptionsPlist','upload'].includes(id)){
     send('syncPreview',{draft:draft()});
   }
   clearTimeout(saveTimer);
@@ -990,6 +1083,8 @@ function busy(){
   for(const button of document.querySelectorAll('.seg [data-channel]'))button.disabled=locked||!!S.running;
   for(const button of document.querySelectorAll('.notes-mode [data-notes-mode]'))button.disabled=locked||!!S.running;
   const offline=!projectConnected();
+  $('inspectIde').disabled=locked||offline||!!S.running;
+  $('repeatIde').disabled=$('inspectIde').disabled;
   if(offline){
     for(const id of ['build','preview','changes','viewHistory'])$(id).disabled=true;
   }
@@ -1272,7 +1367,8 @@ function fillMetaBox(box,job,build){
     ['开始',started||'—'],
     ['结束',finished||(live||S.running?'进行中':'—')],
     ['耗时',duration||'—'],
-    ['环境',env],
+    ['环境',env==='—'?'prod':env],
+    ...(typeof source.debug_entry==='boolean'?[['调试入口',source.debug_entry?'开启':'关闭']]:[]),
     ['平台',platforms],
   ];
   for(const [label,value] of lines){
@@ -1869,6 +1965,14 @@ window.translationHost=function(state){
         else $(id).value=S.draft[id];
       }
     });
+    const environment=$('environment');
+    // 首次页面初始化可能早于草稿返回。清除默认渠道记录，避免覆盖已保存的环境。
+    delete environment.dataset.activeChannel;
+    if(!S.draft?.environment)environment.value=channelEnvDefaults[$('channel').value]||'prod';
+    // 旧版预发布公测自动勾选，不能把旧草稿里的 true 视为手动开启。
+    const legacyBeta=$('channel').value==='beta'&&environment.value==='preprod'&&S.draft?.betaEntryOptIn!==true;
+    $('debugEntry').dataset.key=!legacyBeta&&typeof S.draft?.debugEntry==='boolean'
+      ?$('channel').value+'|'+environment.value:'';
     $('sdk').value=S.sdk||'';
     if(!S.mac)$('artifact').value=['all','ipa'].includes($('artifact').value)?'apk':$('artifact').value;
     if($('channel').value==='debug')debugDefaults={artifact:S.mac?'all':'apk',obfuscate:'auto'};
@@ -2001,7 +2105,7 @@ window.translationHost=function(state){
       ?[
         (()=>{const t=asEpochSeconds(h.started_at);return t?new Date(t*1000).toLocaleString():''})(),
         (()=>{const t=asEpochSeconds(h.finished_at);return t?('至 '+new Date(t*1000).toLocaleTimeString()):''})(),
-        h.operation==='upload'?'上传':h.debug?'Debug 构建':'Release 构建',
+        h.operation==='upload'?'上传':h.debug?'Debug 构建':h.beta?'公测构建':h.environment?'内测构建':'上线构建',
         packagingPlatformLabel(h,h),
         h.environment||'正式渠道',
         names[h.state]||h.state,
@@ -2061,11 +2165,63 @@ function refreshProject(){
 $('retry').onclick=refreshProject;
 $('pickPlist').onclick=async()=>{
   const result=await operation('pickExportOptions');
-  if(result?.path){$('exportOptionsPlist').value=result.path;formRules();send('saveDraft',{draft:draft()})}
+  if(result?.path){$('exportOptionsPlist').value=result.path;$('exportOptionsPlist').dispatchEvent(new Event('input'))}
 };
 $('choose').onclick=()=>operation('choose',{sdk:$('sdk').value});
 $('connect').onclick=()=>operation('connect',{sdk:$('sdk').value});
 $('refresh').onclick=refreshProject;
+function renderIde(report){
+  const envNames={prod:'生产',preprod:'预发布','dev-local':'本地开发',dev_expo:'展会'};
+  const names={release:'上线',internal:'内测',debug:'调试',beta:'公测'};
+  const groups=[['Android Studio',['androidRelease','androidDebug']],['Xcode · Runner',['archive','run']]];
+  const labels={androidRelease:'Release',androidDebug:'Debug',archive:'Archive',run:'Run'};
+  $('ideIntro').textContent='仅预览 IDE 直接打包的首次启动配置。脚本和控制台打包以各自的构建参数为准。';
+  for(const [title,actions] of groups){
+    const section=el('section');section.className='ide-section';
+    const table=el('div');table.className='ide-table';
+    const head=el('div');head.className='ide-row ide-header';
+    for(const label of ['构建方式','启动环境','调试入口','Firebase 项目'])head.append(el('span',label));
+    table.append(head);
+    for(const action of actions){
+      const row=report.rows.find(r=>r.action===action);
+      const line=el('div');line.className='ide-row';
+      const label=el('div');label.append(el('strong',labels[action]));
+      const detail=[...(action==='archive'||action==='run'?[row?.configuration]:[]),names[row?.channel]].filter(Boolean).join(' · ');
+      if(detail)label.append(el('small',detail));
+      const env=el('div',row?.environment||'—');env.className='ide-env';
+      if(envNames[row?.environment])env.append(el('small',envNames[row.environment]));
+      const entry=el('span',row?.entry===true?'开启':row?.entry===false?'关闭':'—');
+      if(row?.entry)entry.className='ide-enabled';
+      line.append(label,env,entry,el('span',row?.firebase||'—'));
+      if(!row||row.error){
+        const warning=el('div',row?.error||'无法确定此项配置');
+        warning.className='ide-error';line.append(warning);
+      }
+      table.append(line);
+    }
+    section.append(el('h4',title),table);$('ideResults').append(section);
+  }
+  const notes=['Android Studio 的 Build 菜单按 Build Variants 中的选择打包。Xcode 归档请看 Archive。',...(report.notes||[])];
+  if(report.rows.some(r=>r.entry))notes.push('开启调试入口后，设备上保存的环境选择可能影响实际启动环境。');
+  notes.push('预览只读取项目文件，不包含 IDE 临时参数、签名和导出设置。');
+  for(const note of notes)$('ideNotes').append(el('p',note));
+}
+
+async function inspectIde(){
+  if(localBusy)return;
+  $('ideResults').replaceChildren();$('ideNotes').replaceChildren();
+  $('ideIntro').textContent='正在读取项目配置…';
+  if(!$('ideDialog').open)$('ideDialog').showModal();
+  const result=await operation('inspectIde');
+  if(!Array.isArray(result?.ide?.rows)){
+    $('ideIntro').textContent=result?.error||'无法预览 IDE 直接打包配置，请重新连接项目。';
+    return;
+  }
+  renderIde(result.ide);
+}
+$('inspectIde').onclick=$('repeatIde').onclick=inspectIde;
+$('closeIde').onclick=$('finishIde').onclick=()=>$('ideDialog').close();
+
 $('jumpToLog').onclick=()=>$('progressCard').scrollIntoView({block:'start'});
 $('openHistory').onclick=()=>{
   const card=$('historyCard');
@@ -2083,6 +2239,10 @@ $('leaveHistory').onclick=async()=>{
 for(const [id,preview] of [['build',false],['preview',true]]){
   $(id).onclick=async()=>{
     const wantUpload=!!$('upload').checked;
+    if(legacyTools()&&$('channel').value==='beta'){
+      notify('当前项目不支持公测环境选择，请更新打包脚本并重新连接。');
+      return;
+    }
     const a=args(preview);
     if(wantUpload&&notesMode()==='split'&&a.artifact==='all'){
       notify('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
@@ -2181,7 +2341,11 @@ async function loadChanges(){
 $('changes').onclick=()=>{
   changeArgs={artifact:changesArtifact(),internal:['env','debug'].includes($('channel').value),include_diff:true};
   if($('channel').value==='debug'){changeArgs.debug=true;changeArgs.artifact='apk'}
-  if(changeArgs.internal)changeArgs.environment=$('environment').value;
+  if($('channel').value==='beta'){
+    if(legacyTools()){notify('请先更新项目打包脚本并重新连接。');return}
+    changeArgs.beta=true;
+  }
+  if(changeArgs.internal||changeArgs.beta)changeArgs.environment=$('environment').value;
   loadChanges();
 };
 $('nextDiff').onclick=()=>{

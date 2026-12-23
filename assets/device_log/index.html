@@ -405,6 +405,24 @@ body.splitting *{cursor:col-resize!important}
   .toolbar .viewtab{padding-inline:6px}
   .toolbar #port{max-width:135px}
 }
+/* 上下分屏时优先保留采集按钮和日志正文，工具栏可横向滚动。 */
+#filterToggle{display:none}
+@media(max-height:430px){
+  .toolbar,.main>.log-header{flex-wrap:nowrap;overflow-x:auto;padding:3px 7px;gap:6px;scrollbar-width:thin}
+  .toolbar .row,.toolbar .view-settings,.toolbar .device-actions,.capture-controls{flex-wrap:nowrap;flex:none;order:0;padding:0}
+  .toolbar .brand,.toolbar .spacer{display:none}
+  .toolbar .row{flex-basis:auto}
+  .toolbar .viewtab,.toolbar button{padding:4px 7px}
+  .content{padding:4px;gap:5px}
+  .main>.log-header{order:-1}
+  #trend{order:1}
+  #filterToggle{display:inline-flex;white-space:nowrap}
+  #filterToggle[aria-expanded=true],#filterToggle.on{background:var(--accent-bg);color:var(--accent)}
+  .filters:not(.expanded){display:none}
+  .capture-controls button,.log-tools button{padding:3px 7px}
+  .log-tools{padding:3px 8px;flex:none}
+  .main .loglist{min-height:82px}
+}
 </style></head><body>
 
 <div class="toolbar">
@@ -619,10 +637,11 @@ body.splitting *{cursor:col-resize!important}
         <button id="pause">暂停显示</button>
         <label class="tool-check"><input type="checkbox" id="autoScroll" checked>跟随最新</label>
       </span>
+      <button id="filterToggle" aria-controls="logFilters" aria-expanded="false">筛选与导出</button>
       <span class="log-caption">实时日志 <span id="countText"></span></span>
       <span id="rate"></span>
     </h3>
-    <div class="filters">
+    <div class="filters" id="logFilters">
       <div class="filter-row">
         <div class="chips" id="levelChips">
           <span class="chip on" data-level="all">全部</span>
@@ -927,6 +946,7 @@ function renderToolbar() {
   $('rawBytes').disabled = !!S.offline;
   $('resetFilters').disabled = !(S.keyword || S.exclude || S.tagFilter != null || $('search').value || $('exclude').value ||
     (S.levelFilter && S.levelFilter !== 'all'));
+  $('filterToggle').classList.toggle('on', !$('resetFilters').disabled);
   renderModules();
   $('rate').textContent = S.offline ? S.sessionPort :
     (S.sessionPort && S.totalFrames && !S.running ? S.sessionPort+' · '+S.sessionBaud+'　' : '') + (S.rate || 0)+' 行/秒 · '+(S.byteRate || 0)+' B/s';
@@ -2056,6 +2076,10 @@ $('resetFilters').onclick = () => {
   call('resetFilters');
 };
 $('trend').ontoggle = renderChart;
+$('filterToggle').onclick = () => {
+  const expanded = $('logFilters').classList.toggle('expanded');
+  $('filterToggle').setAttribute('aria-expanded', String(expanded));
+};
 $('options').onclick = () => $('logOptions').classList.toggle('hidden');
 $('showTime').onchange = e => $('loglist').classList.toggle('hide-time', !e.target.checked);
 $('size').onchange = e => $('loglist').style.setProperty('--log-size', e.target.value+'px');
@@ -2305,9 +2329,16 @@ window.__facEdit = (action, text = '') => {
   }
   return action === 'cut' ? selected : '';
 };
+function scrollToolbar(target, dx, dy) {
+  const bar = target?.closest?.('.toolbar, .log-header');
+  if (!bar || bar.scrollWidth <= bar.clientWidth) return false;
+  bar.scrollLeft += dx || dy;
+  return true;
+}
 let nativeWheelAt = -Infinity;
 document.addEventListener('wheel', e => {
   nativeWheelAt = performance.now();
+  if (scrollToolbar(e.target, e.deltaX, e.deltaY)) { e.preventDefault(); return; }
   // 面板/弹窗内交给自身滚动；其它区域禁止冒泡成整页滑动。
   if (e.target.closest?.('dialog[open], .body, #loglist, .flashview, .main, .term, #trend')) return;
   e.preventDefault();
@@ -2321,6 +2352,7 @@ window.__facWheel = (x, y, dx, dy) => {
       return;
     }
     let node = document.elementFromPoint(x, y);
+    if (scrollToolbar(node, dx, dy)) return;
     while (node) {
       const overflow = getComputedStyle(node).overflowY;
       const canScroll = dy > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight : node.scrollTop > 0;

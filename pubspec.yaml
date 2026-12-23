@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # macOS / Windows 版本统一在此维护，修改后须重新构建。
 # Windows 安装器跟随构建后的 EXE 版本；构建时间另见 lib/build_metadata.dart。
-version: 1.1.0+3
+version: 1.2.0+4
 
 environment:
   sdk: ^3.11.5
@@ -40,6 +40,7 @@ dependencies:
   file_picker: ^13.4.1
   window_manager: ^0.5.2
   package_info_plus: ^10.2.2
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import '../replay/replay_api.dart';
 import 'lan_address.dart';
 
 /// 手机设备信息（在线 / 断联均用于桌面端列表展示；仅在线设备可发交互命令）。
@@ -334,7 +335,11 @@ class RelayServer {
     required this.loadViewer,
     this.maxFrameBytes = 4 * 1024 * 1024,
     this.maxBufferBytes = defaultMaxBufferBytes,
-  });
+    ReplayApi? replayApi,
+  }) : replayApi = replayApi ?? ReplayApi();
+
+  /// 日志页「重写请求」：桌面端直接发请求，`/api/replay/*`。
+  final ReplayApi replayApi;
 
   /// 读取分析器页面的 HTML。
   final Future<String> Function() loadViewer;
@@ -806,6 +811,7 @@ class RelayServer {
           await _acceptViewer(request);
         case '/':
         case '/index.html':
+        case '/replay':
           await _servePage(request);
         case '/api':
         case '/api/':
@@ -817,6 +823,11 @@ class RelayServer {
           await _serveApiLogs(request, asJsonl: false);
         case '/api/logs.jsonl':
           await _serveApiLogs(request, asJsonl: true);
+        case final path when path.startsWith('/api/replay/'):
+          if (!_isTrustedLocalRequest(request)) {
+            return _reply(request, HttpStatus.forbidden, 'API 只允许本机可信来源访问');
+          }
+          await replayApi.handle(request);
         default:
           await _reply(request, HttpStatus.notFound, 'not found');
       }

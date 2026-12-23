@@ -8,6 +8,11 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 checks = r'''<script>
 (async()=>{try {
+ if(U.wrap!==1||U.wrapSet||$('#wrapSel').value!=='1'||!$('#listBox').className.includes('lm1'))throw Error('日志列表默认应为单行');
+ const wsel=$('#wrapSel');wsel.value='3';wsel.dispatchEvent(new Event('change',{bubbles:true}));
+ const savedUi=JSON.parse(localStorage.getItem(UI_KEY));
+ if(U.wrap!==3||savedUi.wrap!==3||savedUi.wrapSet!==true||!$('#listBox').className.includes('lm3'))throw Error('选择行数后未记住');
+ wsel.value='1';wsel.dispatchEvent(new Event('change',{bubbles:true}));
  for(const mode of ['light','dark']){
    window.__facSetTheme(mode);
    for(const accent of ['#14b8a6','#ec4899']){

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../replay/replay_settings_dialog.dart';
 import '../ui/shell_theme.dart';
 import 'console_log.dart';
 import 'console_log_store.dart';
@@ -14,6 +15,7 @@ Future<void> showConsoleSettingsDialog({
   required ValueChanged<Color> onAccentChanged,
   required Future<void> Function(String name, String text) openLogText,
   required void Function(String message) onNotify,
+  VoidCallback? onReplayConfigSaved,
 }) {
   return showDialog<void>(
     context: context,
@@ -22,6 +24,7 @@ Future<void> showConsoleSettingsDialog({
       onAccentChanged: onAccentChanged,
       openLogText: openLogText,
       onNotify: onNotify,
+      onReplayConfigSaved: onReplayConfigSaved,
     ),
   );
 }
@@ -32,12 +35,14 @@ class _ConsoleSettingsDialog extends StatefulWidget {
     required this.onAccentChanged,
     required this.openLogText,
     required this.onNotify,
+    this.onReplayConfigSaved,
   });
 
   final Color accent;
   final ValueChanged<Color> onAccentChanged;
   final Future<void> Function(String name, String text) openLogText;
   final void Function(String message) onNotify;
+  final VoidCallback? onReplayConfigSaved;
 
   @override
   State<_ConsoleSettingsDialog> createState() => _ConsoleSettingsDialogState();
@@ -402,6 +407,37 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
         ),
         const SizedBox(height: 16),
         Text(
+          '接口重放签名',
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '日志页「重写请求」按域名匹配环境并用对应密钥重新签名，密钥只保存在本机。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: () => showReplaySettingsDialog(
+                context: context,
+                onNotify: widget.onNotify,
+                onSaved: widget.onReplayConfigSaved,
+              ),
+              icon: const Icon(Icons.key, size: 16),
+              label: const Text('配置环境与密钥'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
           '控制台日志',
           style: Theme.of(
             context,
@@ -427,11 +463,12 @@ class _ConsoleSettingsDialogState extends State<_ConsoleSettingsDialog> {
         const SizedBox(height: 10),
       ],
     );
+    final maxH = (MediaQuery.sizeOf(context).height - 220).clamp(220.0, 520.0);
     return AlertDialog(
       title: const Text('设置', style: TextStyle(fontSize: 16)),
       content: SizedBox(
         width: 560,
-        height: 520,
+        height: maxH,
         child: ListView.separated(
           itemCount: _loading || _sessions.isEmpty ? 2 : _sessions.length + 1,
           separatorBuilder: (_, _) =>

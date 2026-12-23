@@ -153,3 +153,54 @@ with tempfile.TemporaryDirectory() as tmp:
                 failures.append((page, width))
     if failures:
         raise SystemExit(f'Failed {failures}')
+
+
+    # 直接给 iframe 设置分屏后的内容尺寸，避免浏览器最小窗口尺寸掩盖溢出。
+    sizes = [(330, 630), (860, 210), (1190, 285), (1280, 148)]
+    frames = []
+    for panel in ['viewer', 'device_log']:
+        source = (ROOT/'assets'/panel/'index.html').read_text()
+        (Path(tmp)/f'{panel}.html').write_text(source)
+        frames.extend(f'<iframe src="{panel}.html" width="{w}" height="{h}"></iframe>'
+                      for w, h in sizes)
+    path = Path(tmp)/'split.html'
+    path.write_text(''.join(frames) + '''<script>
+      window.onload = () => setTimeout(() => {
+        const errors = [];
+        for (const frame of document.querySelectorAll('iframe')) {
+          const doc = frame.contentDocument;
+          const get = id => doc.getElementById(id);
+          const check = (ok, message) => {
+            if (!ok) errors.push(frame.src + ' ' + frame.width + 'x' + frame.height + ' ' + message);
+          };
+          const rect = (get('loglist') || get('listBox')).getBoundingClientRect();
+          check(Math.min(+frame.height, rect.bottom) - rect.top >= 32, 'no visible log rows');
+          if (get('start')) {
+            check(get('start').getBoundingClientRect().bottom <= +frame.height, 'capture hidden');
+            if (+frame.height <= 430) {
+              const toggle = get('filterToggle');
+              check(toggle.offsetWidth && !get('search').offsetWidth, 'compact filters');
+              toggle.click();
+              check(get('search').offsetWidth, 'filter controls inaccessible');
+              toggle.click();
+              const bar = doc.querySelector('.toolbar');
+              bar.scrollLeft = bar.scrollWidth;
+              check(get('openEnv').getBoundingClientRect().right <= +frame.width, 'environment hidden');
+            }
+          } else {
+            get('menuExport').open = true;
+            const popup = get('menuExport').querySelector('.mp');
+            check(popup.getBoundingClientRect().bottom <= +frame.height, 'export clipped');
+          }
+        }
+        document.body.dataset.split = errors.join(' / ') || 'PASS';
+      }, 350);
+    </script>''')
+    result = subprocess.run([CHROME, '--headless', '--disable-gpu', '--no-first-run',
+        '--allow-file-access-from-files', '--user-data-dir='+str(Path(tmp)/'profile'),
+        '--virtual-time-budget=2500', '--dump-dom', path.as_uri()],
+        capture_output=True, text=True, timeout=40, check=True)
+    report = re.search(r'data-split="([^"]*)"', result.stdout)
+    if not report or report[1] != 'PASS':
+        raise SystemExit(report[1] if report else 'missing split report')
+    print('split panes', sizes, 'PASS')

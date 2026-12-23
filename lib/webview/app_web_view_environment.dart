@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -23,7 +24,9 @@ class AppWebViewEnvironment {
     if (!Platform.isWindows || instance != null) return;
     initializationError = null;
     try {
-      final version = await WebViewEnvironment.getAvailableVersion();
+      final version = await WebViewEnvironment.getAvailableVersion().timeout(
+        const Duration(seconds: 5),
+      );
       if (version == null || version.trim().isEmpty) {
         initializationError = '未检测到 WebView2 Runtime，请安装后重新检测。';
         ConsoleLog.w('webview', '未检测到 WebView2 Runtime');
@@ -36,8 +39,12 @@ class AppWebViewEnvironment {
           userDataFolder: folder.path,
           additionalBrowserArguments: '--disk-cache-size=$diskCacheBytes',
         ),
-      );
+      ).timeout(const Duration(seconds: 20));
       ConsoleLog.i('webview', 'WebView2 环境已就绪', data: folder.path);
+    } on TimeoutException {
+      // 启动时原生回调未返回，也要进入可重试的运行库检测页。
+      initializationError = 'WebView2 初始化超时，请重新检测。如果仍然超时，请修复运行库。';
+      ConsoleLog.e('webview', 'WebView2 初始化超时');
     } catch (error) {
       initializationError = 'WebView2 初始化失败，请安装或修复运行库后重新检测。\n$error';
       ConsoleLog.e('webview', 'WebView2 环境初始化失败', data: error);

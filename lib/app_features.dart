@@ -13,5 +13,7 @@ abstract final class AppFeatures {
   /// 否则 Windows 发布包（build.ps1 传入该标志）会丢失串口日志入口。
   static bool get deviceLog => !logsOnlyBuild;
   static bool get collaboration => !logsOnlyBuild;
+  /// 网络工具只依赖系统命令与 dart:io，macOS 与 Windows 均可用。
+  static bool get netTools => !logsOnlyBuild;
   static bool get logsOnly => logsOnlyBuild;
 }

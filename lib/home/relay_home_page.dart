@@ -24,6 +24,8 @@ import '../app_support_paths.dart';
 import '../build_metadata.dart';
 import '../console_log/console_log.dart';
 import '../console_log/console_log_settings.dart';
+import '../replay/replay_settings_dialog.dart';
+import '../replay/replay_window.dart';
 import '../relay/peer_client.dart';
 import '../relay/relay_server.dart';
 import '../relay/lan_address.dart';
@@ -34,9 +36,16 @@ import '../translation/translation_collaborator_window.dart';
 import '../translation_maintenance/translation_maintenance_page.dart';
 import '../packaging/packaging_page.dart';
 import '../device_log/device_log_page.dart';
+import '../net_tools/net_tools_page.dart';
+import '../net_tools/tools_query.dart';
+import '../net_tools/mqtt_archive.dart';
+import '../net_tools/protocol_tools_page.dart';
 import '../ui/device_panel.dart';
 import '../ui/shell_theme.dart';
 import '../webview/app_web_view_environment.dart';
+
+import 'panel_window.dart';
+import 'panel_workspace.dart';
 
 class RelayHomePage extends StatefulWidget {
   const RelayHomePage({
@@ -46,9 +55,11 @@ class RelayHomePage extends StatefulWidget {
     required this.onThemeChanged,
     required this.onAccentChanged,
     this.collaboration,
+    this.openPanelWindow,
   });
 
   final DartTranslationCollaboration? collaboration;
+  final Future<bool> Function(ConsolePanel)? openPanelWindow;
   final bool light;
   final Color accent;
   final ValueChanged<bool> onThemeChanged;
@@ -65,7 +76,9 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   static const _defaultPort = 8787;
   static const _viewerAsset = 'assets/viewer/index.html';
-  static const _railWidth = 68.0;
+
+  /// 折叠后只剩一列 36px 图标按钮，左右各留 8px。
+  static const _railWidth = 52.0;
   static const _titleBarHeight = 38.0;
   static const _macTrafficLightsWidth = 76.0;
 
@@ -117,6 +130,16 @@ class _RelayHomePageState extends State<RelayHomePage>
   /// 分析器页面当前使用的端口；为空表示还没开始过监听。
   int? _viewerPort;
   InAppWebViewController? _webController;
+  late final ReplayWindow _replayWindow = ReplayWindow(
+    onOpenSettings: () => _openReplaySettings(fromReplayWindow: true),
+    latestToken: _latestTokenFromViewer,
+    theme: () => (
+      light: widget.light,
+      accentHex: ThemeStore.hex(
+        widget.light ? widget.accent : ShellTheme.accentForDark(widget.accent),
+      ),
+    ),
+  );
 
   /// 内嵌网页是否还能后退。网页进入第二页后，侧栏的返回按钮据此可用。
   bool _canGoBack = false;
@@ -126,6 +149,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   Timer? _uiTimer;
   String? _error;
   bool _panelExpanded = true;
+  bool _keepSidebarOpen = false;
   bool _showExpanded = true;
   int _panelGen = 0;
 
@@ -150,11 +174,94 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   /// 独立协作入口，与本地工程工具的可用性分离。
   static const _translationNavVisible = true;
-  bool _showTranslation = false;
-  bool _showMaintenance = false;
-  bool _showPackaging = false;
+  final _solo = PanelWindows.shared.current;
+  late ConsolePanel _tab = _solo ?? ConsolePanel.logs;
+  late ConsolePanel _first = _tab;
+  ConsolePanel? _second;
+  int _splitGeneration = 0;
+  Axis _axis = Axis.horizontal;
+
+  bool _visible(ConsolePanel panel) => panel == _first || panel == _second;
+
+  void _select(ConsolePanel panel) {
+    if (_solo != null && panel != _solo) return;
+    if (!_visible(panel)) {
+      if (_tab == _second) {
+        _second = panel;
+      } else {
+        _first = panel;
+      }
+    }
+    _tab = panel;
+  }
+
+  void _split(Axis axis) => setState(() {
+    _axis = axis;
+    if (_second != null) return;
+    _splitGeneration++;
+    _second = _first == ConsolePanel.logs
+        ? ConsolePanel.device
+        : ConsolePanel.logs;
+    _tab = _second!;
+  });
+
+  void _closePane(ConsolePanel panel) => setState(() {
+    if (panel == _first) _first = _second!;
+    _second = null;
+    _keepSidebarOpen = false;
+    _tab = _first;
+  });
+
+  Future<void> _openWindow(ConsolePanel panel) async {
+    final generation = _splitGeneration;
+    try {
+      final open = widget.openPanelWindow ?? PanelWindows.shared.open;
+      final ready = await open(panel);
+      // 等待启动期间可能已退出分屏、替换面板或重新分屏。
+      if (mounted &&
+          ready &&
+          _second != null &&
+          generation == _splitGeneration &&
+          _visible(panel)) {
+        _closePane(panel);
+      }
+    } catch (e) {
+      if (mounted) _notify('无法打开${panel.label}窗口 · $e');
+    }
+  }
+
   final _deviceLogKey = GlobalKey<DeviceLogPageState>();
-  bool _showDeviceLog = false;
+  final _reports = AppFeatures.netTools ? NetworkReports() : null;
+  final _netToolsKey = GlobalKey<NetToolsPageState>();
+
+  Future<Map> _parseNetworkCurl(String text) async {
+    final web = _webController;
+    final port = _viewerPort;
+    if (web == null ||
+        port == null ||
+        (await web.getUrl())?.toString() != 'http://127.0.0.1:$port/') {
+      throw const FormatException('请等待 App 端日志加载完成后再解析 cURL');
+    }
+    final result = await web.callAsyncJavaScript(
+      functionBody: '''
+        if (location.origin !== expectedOrigin) return null;
+        try { return JSON.stringify(parseCurl(command)); }
+        catch (e) { return JSON.stringify({error: e.message}); }
+      ''',
+      arguments: {'command': text, 'expectedOrigin': 'http://127.0.0.1:$port'},
+    );
+    final value = result?.value;
+    if (value is! String) throw const FormatException('无法解析 cURL');
+    final parsed = jsonDecode(value);
+    if (parsed is! Map) throw const FormatException('cURL 格式错误');
+    if (parsed['error'] != null) {
+      throw FormatException(parsed['error'].toString());
+    }
+    return parsed;
+  }
+
+  void _openTab(ConsolePanel tab) => setState(() => _select(tab));
+
   bool _showCollaboratorTest = false;
   int _translationTitleTaps = 0;
   DateTime? _lastTranslationTitleTap;
@@ -163,10 +270,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (!AppFeatures.collaboration) return;
     final now = DateTime.now();
     setState(() {
-      _showTranslation = true;
-      _showMaintenance = false;
-      _showPackaging = false;
-      _showDeviceLog = false;
+      _select(ConsolePanel.translation);
       if (_showCollaboratorTest || TranslationCollaboratorWindow.enabled) {
         return;
       }
@@ -182,10 +286,7 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   void _openLogs() {
     setState(() {
-      _showTranslation = false;
-      _showMaintenance = false;
-      _showPackaging = false;
-      _showDeviceLog = false;
+      _select(ConsolePanel.logs);
       _translationTitleTaps = 0;
       _lastTranslationTitleTap = null;
     });
@@ -222,9 +323,15 @@ class _RelayHomePageState extends State<RelayHomePage>
         });
       }
     }
-    _showTranslation =
-        AppFeatures.workspaceTools && TranslationCollaboratorWindow.enabled;
+    if (AppFeatures.workspaceTools && TranslationCollaboratorWindow.enabled) {
+      _select(ConsolePanel.translation);
+    }
     _loadAppVersion();
+    if (_solo == ConsolePanel.device ||
+        _solo == ConsolePanel.protocols ||
+        _solo == ConsolePanel.packaging) {
+      return;
+    }
     if (AppFeatures.collaboration) {
       _dartCollaboration.onNotice = _notify;
       _dartCollaboration.onInvite = (offer) async {
@@ -242,9 +349,9 @@ class _RelayHomePageState extends State<RelayHomePage>
                     '${offer['editable'] == true ? '可编辑翻译并提交主端审核' : '仅可查看翻译及搜索引用'}\n'
                     '接受后将进入翻译协作面板。'
                     '${offer['willArchiveLocalWork'] == true ? '\n\n当前有未处理草稿'
-                          '${(offer['localDraftCount'] as int?) != null && (offer['localDraftCount'] as int) > 0 ? ' ${offer['localDraftCount']} 条' : ''}'
-                          '${offer['hasPendingSubmission'] == true ? '，以及待确认提交' : ''}。'
-                          '接受将把它们归档到本机，可稍后在原项目中恢复。' : ''}',
+                              '${(offer['localDraftCount'] as int?) != null && (offer['localDraftCount'] as int) > 0 ? ' ${offer['localDraftCount']} 条' : ''}'
+                              '${offer['hasPendingSubmission'] == true ? '，以及待确认提交' : ''}。'
+                              '接受将把它们归档到本机，可稍后在原项目中恢复。' : ''}',
                   ),
                 ),
                 actions: [
@@ -263,12 +370,7 @@ class _RelayHomePageState extends State<RelayHomePage>
             ) ??
             false;
         if (accepted && mounted) {
-          setState(() {
-            _showTranslation = true;
-            _showMaintenance = false;
-            _showPackaging = false;
-            _showDeviceLog = false;
-          });
+          _openTab(ConsolePanel.translation);
           unawaited(
             windowManager
                 .show()
@@ -315,6 +417,7 @@ class _RelayHomePageState extends State<RelayHomePage>
       } catch (error) {
         ConsoleLog.w('device-log', '退出时保存串口设置失败', data: error);
       }
+      if (AppFeatures.netTools) await MqttArchive.shared.flush();
       await windowManager.setPreventClose(false);
       await windowManager.destroy();
     }());
@@ -391,8 +494,10 @@ class _RelayHomePageState extends State<RelayHomePage>
       unawaited(_pushThemeToWeb(widget.light));
       // 深浅切换后强调色提亮规则也会变，需同步推到日志页。
       unawaited(_pushAccentToWeb(widget.accent));
+      unawaited(_replayWindow.pushTheme());
     } else if (oldWidget.accent.toARGB32() != widget.accent.toARGB32()) {
       unawaited(_pushAccentToWeb(widget.accent));
+      unawaited(_replayWindow.pushTheme());
     }
   }
 
@@ -433,6 +538,8 @@ class _RelayHomePageState extends State<RelayHomePage>
     AppProcessRegistry.instance.killAllSync();
     if (AppFeatures.collaboration) _dartCollaboration.dispose();
     unawaited(_mirrorClient.dispose());
+    unawaited(_replayWindow.close());
+    _reports?.dispose();
     _panelWidth.dispose();
     _panelCtrl.dispose();
     _uiTimer?.cancel();
@@ -463,16 +570,14 @@ class _RelayHomePageState extends State<RelayHomePage>
     return width;
   }
 
-  void _resizePanel(DragUpdateDetails details) {
-    final total = MediaQuery.sizeOf(context).width;
+  void _resizePanel(DragUpdateDetails details, double total) {
     _panelWidth.value = _clampPanel(
       _panelWidth.value + details.delta.dx,
       total,
     );
   }
 
-  void _resetPanelWidth() {
-    final total = MediaQuery.sizeOf(context).width;
+  void _resetPanelWidth(double total) {
     _panelWidth.value = _clampPanel(_panelDefaultWidth, total);
   }
 
@@ -481,6 +586,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     final gen = ++_panelGen;
     setState(() {
       _panelExpanded = next;
+      _keepSidebarOpen = next && _second != null;
       if (next) _showExpanded = true;
     });
     final anim = next ? _panelCtrl.forward() : _panelCtrl.reverse();
@@ -574,7 +680,10 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Future<void> _start() async {
-    final port = _port;
+    final port =
+        _solo == ConsolePanel.translation || _solo == ConsolePanel.maintenance
+        ? 0
+        : _port;
     if (port == null) {
       setState(() => _error = '端口需在 1024–65535 之间');
       return;
@@ -843,7 +952,72 @@ class _RelayHomePageState extends State<RelayHomePage>
       onAccentChanged: widget.onAccentChanged,
       openLogText: _openLogText,
       onNotify: _notify,
+      onReplayConfigSaved: _reloadReplayConfigInWeb,
     );
+    _reloadReplayConfigInWeb();
+  }
+
+  Future<void> _openReplaySettings({bool fromReplayWindow = false}) async {
+    if (!mounted) return;
+    if (fromReplayWindow) {
+      // 设置弹窗在主窗口里，先把主窗口带到前面。
+      try {
+        await windowManager.show();
+        await windowManager.focus();
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    await showReplaySettingsDialog(
+      context: context,
+      onNotify: _notify,
+      onSaved: _reloadReplayConfigInWeb,
+    );
+    _reloadReplayConfigInWeb();
+  }
+
+  void _reloadReplayConfigInWeb() {
+    unawaited(_replayWindow.reloadConfig());
+    final web = _webController;
+    if (web == null) return;
+    unawaited(
+      web
+          .evaluateJavascript(
+            source:
+                'window.__facReloadReplayConfig&&window.__facReloadReplayConfig()',
+          )
+          .catchError((_) {}),
+    );
+  }
+
+  Future<bool> _openReplayWindow(Object? draft) async {
+    final port = _viewerPort ?? _server?.viewerPort;
+    if (port == null) {
+      _notify('分析器服务尚未就绪');
+      return false;
+    }
+    try {
+      await _replayWindow.open(port: port, draft: draft);
+      return true;
+    } catch (error) {
+      _notify('打开接口调试窗口失败：$error');
+      return false;
+    }
+  }
+
+  /// 接口调试窗口里「使用同设备最新 Token」：日志都在日志页里，到那边查。
+  Future<Object?> _latestTokenFromViewer(Object? query) async {
+    final web = _webController;
+    if (web == null) return null;
+    try {
+      final result = await web.callAsyncJavaScript(
+        functionBody:
+            'return window.__facLatestToken ? window.__facLatestToken(q) : null;',
+        arguments: {'q': query},
+      );
+      return result?.value;
+    } catch (_) {
+      return null;
+    }
   }
 
   void _notify(String message) {
@@ -1123,7 +1297,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     if (opened == null || opened.error != null || opened.value != true) {
       throw StateError('日志分析器打开失败：${opened?.error ?? "未完成"}');
     }
-    if (mounted && (_showTranslation || _showDeviceLog || _showMaintenance || _showPackaging)) {
+    if (mounted && _tab != ConsolePanel.logs) {
       _openLogs();
     }
     await _pullLogBytes();
@@ -1137,14 +1311,6 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   @override
   Widget build(BuildContext context) {
-    // IndexedStack 子项按条件插入，索引需动态计算，避免 Windows 下错位。
-    // children[0] 固定为主界面 Row，其后依次是协作页、工作区工具、设备日志。
-    final collabCount = AppFeatures.collaboration ? 1 : 0;
-    final workspaceCount = AppFeatures.workspaceTools ? 2 : 0;
-    final translationIndex = 1;
-    final maintenanceIndex = 1 + collabCount;
-    final packagingIndex = maintenanceIndex + 1;
-    final deviceLogIndex = 1 + collabCount + workspaceCount;
     return Scaffold(
       body: Column(
         children: [
@@ -1157,60 +1323,114 @@ class _RelayHomePageState extends State<RelayHomePage>
                     prepareReceiver: _prepareCollaborationReceiver,
                     collaboration: _dartCollaboration,
                   )
-                : IndexedStack(
-                    // 显式 LOGS_ONLY 固定日志页；其余按当前平台动态索引。
-                    index: AppFeatures.logsOnly
-                        ? 0
-                        : _showDeviceLog
-                        ? deviceLogIndex
-                        : _showPackaging
-                        ? packagingIndex
-                        : _showMaintenance
-                        ? maintenanceIndex
-                        : _showTranslation
-                        ? translationIndex
-                        : 0,
-                    children: [
-                      Row(
-                        children: [
-                          _buildPanelShell(),
-                          _PanelResizeHandle(
-                            enabled: _panelExpanded,
-                            onDrag: _resizePanel,
-                            onReset: _resetPanelWidth,
-                          ),
-                          Expanded(
-                            child: _viewerPort != null
-                                ? _buildViewer()
-                                : _buildPlaceholder(),
-                          ),
-                        ],
-                      ),
-                      if (AppFeatures.collaboration)
-                        DartTranslationCollaborationPage(
-                          prepareReceiver: _prepareCollaborationReceiver,
-                          collaboration: _dartCollaboration,
-                        ),
-                      if (AppFeatures.workspaceTools) ...[
-                        TranslationMaintenancePage(
-                          accent: widget.accent,
-                          collaboration: _dartCollaboration,
-                        ),
-                        PackagingPage(accent: widget.accent),
-                      ],
-                      if (AppFeatures.deviceLog)
-                        DeviceLogPage(
-                          key: _deviceLogKey,
-                          accent: widget.accent,
-                          active: _showDeviceLog,
-                        ),
-                    ],
-                  ),
+                : _buildPages(),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildPages() {
+    // 排版时保持每个功能页的元素身份稳定，独立窗口只挂载所选功能。
+    final pages = <ConsolePanel, Widget>{
+      ConsolePanel.logs: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final rail =
+              _second != null &&
+              (width < _viewerMinWidth + _panelMinWidth ||
+                  constraints.maxHeight < 480) &&
+              !_keepSidebarOpen &&
+              _panelExpanded;
+          return Row(
+            children: [
+              SingleChildScrollView(
+                primary: false,
+                child: SizedBox(
+                  height: constraints.maxHeight.clamp(
+                    rail || !_showExpanded ? 345.0 : 540.0,
+                    double.infinity,
+                  ),
+                  child: rail
+                      ? _buildCollapsed(
+                          onExpand: () =>
+                              setState(() => _keepSidebarOpen = true),
+                        )
+                      : _buildPanelShell(width),
+                ),
+              ),
+              _PanelResizeHandle(
+                enabled: !rail && _panelExpanded,
+                onDrag: (details) => _resizePanel(details, width),
+                onReset: () => _resetPanelWidth(width),
+              ),
+              Expanded(
+                child: _viewerPort != null
+                    ? _buildViewer()
+                    : _buildPlaceholder(),
+              ),
+            ],
+          );
+        },
+      ),
+      if (AppFeatures.collaboration)
+        ConsolePanel.translation: DartTranslationCollaborationPage(
+          prepareReceiver: _prepareCollaborationReceiver,
+          collaboration: _dartCollaboration,
+        ),
+      if (AppFeatures.workspaceTools) ...{
+        ConsolePanel.maintenance: TranslationMaintenancePage(
+          accent: widget.accent,
+          collaboration: _dartCollaboration,
+        ),
+        ConsolePanel.packaging: PackagingPage(accent: widget.accent),
+      },
+      if (AppFeatures.deviceLog)
+        ConsolePanel.device: DeviceLogPage(
+          key: _deviceLogKey,
+          accent: widget.accent,
+          active: _visible(ConsolePanel.device),
+        ),
+      if (_reports case final reports?) ...{
+        ConsolePanel.network: NetToolsPage(
+          key: _netToolsKey,
+          active: _visible(ConsolePanel.network),
+          parseCurl: _parseNetworkCurl,
+          reports: reports,
+        ),
+        ConsolePanel.protocols: ProtocolToolsPage(book: reports.book),
+      },
+    };
+    if (_solo != null) {
+      // 网络工具复用日志分析器中的 cURL 解析器，仅此窗口需要后台加载它。
+      if (_solo == ConsolePanel.network) {
+        return IndexedStack(
+          index: 0,
+          children: [pages[_solo]!, pages[ConsolePanel.logs]!],
+        );
+      }
+      return pages[_solo]!;
+    }
+    return PanelWorkspace(
+      pages: {
+        for (final tab in ConsolePanel.values)
+          if (pages.containsKey(tab)) tab: pages[tab]!,
+      },
+      active: _tab,
+      first: _first,
+      second: _second,
+      axis: _axis,
+      onSelect: _openTab,
+      onOpen: _openWindow,
+      onClose: _closePane,
+    );
+  }
+
+  Widget _pageTab(ConsolePanel tab, {VoidCallback? onPressed}) => _titleNavTab(
+    label: tab.label,
+    selected: _tab == tab,
+    onPressed: onPressed ?? () => _openTab(tab),
+  );
 
   Widget _titleNavTab({
     required String label,
@@ -1247,71 +1467,33 @@ class _RelayHomePageState extends State<RelayHomePage>
     final isMac = Platform.isMacOS;
     final showWinButtons = Platform.isWindows || Platform.isLinux;
     // 窄窗口将页签独立成行，右侧工具和窗口控制按钮不再挤占导航空间。
-    final compact = !TranslationCollaboratorWindow.enabled &&
+    final compact =
+        _solo == null &&
+        !TranslationCollaboratorWindow.enabled &&
         !AppFeatures.logsOnly &&
-        MediaQuery.sizeOf(context).width < (showWinButtons ? 1320 : 1240);
+        MediaQuery.sizeOf(context).width < (showWinButtons ? 1400 : 1320);
     final tabs = <Widget>[
-      if (!TranslationCollaboratorWindow.enabled)
-        _titleNavTab(
-          label: 'App端日志',
-          selected:
-              !_showTranslation &&
-              !_showMaintenance &&
-              !_showPackaging &&
-              !_showDeviceLog,
-          onPressed: _openLogs,
-        ),
-      if (AppFeatures.deviceLog &&
-          !TranslationCollaboratorWindow.enabled)
-        _titleNavTab(
-          label: '硬件设备',
-          selected: _showDeviceLog,
-          onPressed: () => setState(() {
-            _showDeviceLog = true;
-            _showPackaging = false;
-            _showMaintenance = false;
-            _showTranslation = false;
-          }),
-        ),
-      if (AppFeatures.workspaceTools &&
-          !TranslationCollaboratorWindow.enabled)
-        ListenableBuilder(
-          listenable: _dartCollaboration,
-          builder: (context, child) => Badge(
-            isLabelVisible: _dartCollaboration.pendingCount > 0,
-            child: _titleNavTab(
-              label: '翻译维护',
-              selected: _showMaintenance,
-              onPressed: () => setState(() {
-                _showMaintenance = true;
-                _showPackaging = false;
-                _showTranslation = false;
-                _showDeviceLog = false;
-              }),
+      if (!TranslationCollaboratorWindow.enabled) ...[
+        _pageTab(ConsolePanel.logs, onPressed: _openLogs),
+        if (AppFeatures.deviceLog) _pageTab(ConsolePanel.device),
+        if (AppFeatures.netTools) _pageTab(ConsolePanel.protocols),
+        if (AppFeatures.workspaceTools) ...[
+          ListenableBuilder(
+            listenable: _dartCollaboration,
+            builder: (context, child) => Badge(
+              isLabelVisible: _dartCollaboration.pendingCount > 0,
+              child: _pageTab(ConsolePanel.maintenance),
             ),
           ),
-        ),
-      if (AppFeatures.workspaceTools &&
-          !TranslationCollaboratorWindow.enabled)
-        _titleNavTab(
-          label: '打包上传',
-          selected: _showPackaging,
-          onPressed: () => setState(() {
-            _showPackaging = true;
-            _showMaintenance = false;
-            _showTranslation = false;
-            _showDeviceLog = false;
-          }),
-        ),
+          _pageTab(ConsolePanel.packaging),
+        ],
+        if (AppFeatures.netTools) _pageTab(ConsolePanel.network),
+      ],
       if (AppFeatures.collaboration && _translationNavVisible)
-        _titleNavTab(
-          label: '翻译协作',
-          selected: _showTranslation,
-          onPressed: _openTranslation,
-        ),
+        _pageTab(ConsolePanel.translation, onPressed: _openTranslation),
       if (AppFeatures.collaboration &&
           _translationNavVisible &&
-          _showTranslation &&
+          _tab == ConsolePanel.translation &&
           !TranslationCollaboratorWindow.enabled)
         Tooltip(
           message: '翻译协作与日志共用监听端口；点击配置。关闭监听后无法接收新邀请。',
@@ -1371,10 +1553,20 @@ class _RelayHomePageState extends State<RelayHomePage>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (!TranslationCollaboratorWindow.enabled)
-                    _statusRow(_listening, _started, _server),
-                  const SizedBox(width: 12),
-                  if (!compact) ...tabs,
+                  if (_solo case final panel?)
+                    Text(
+                      panel.label,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  else ...[
+                    if (!TranslationCollaboratorWindow.enabled)
+                      _statusRow(_listening, _started, _server),
+                    const SizedBox(width: 12),
+                    if (!compact) ...tabs,
+                  ],
                 ],
               ),
             ),
@@ -1392,18 +1584,55 @@ class _RelayHomePageState extends State<RelayHomePage>
               child: const DragToMoveArea(child: SizedBox.expand()),
             ),
           ),
+          if (_solo == null && !TranslationCollaboratorWindow.enabled) ...[
+            if (!AppFeatures.logsOnly)
+              PopupMenuButton<String>(
+                tooltip: '分屏布局',
+                popUpAnimationStyle: AnimationStyle.noAnimation,
+                icon: Icon(
+                  _second == null || _axis == Axis.horizontal
+                      ? Icons.vertical_split_outlined
+                      : Icons.horizontal_split_outlined,
+                  size: 19,
+                ),
+                onSelected: (choice) {
+                  switch (choice) {
+                    case 'left':
+                      _split(Axis.horizontal);
+                    case 'top':
+                      _split(Axis.vertical);
+                    case 'swap':
+                      setState(() {
+                        final other = _second!;
+                        _second = _first;
+                        _first = other;
+                      });
+                    case 'close':
+                      _closePane(_tab == _first ? _second! : _first);
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'left', child: Text('左右分屏')),
+                  const PopupMenuItem(value: 'top', child: Text('上下分屏')),
+                  if (_second != null) ...[
+                    const PopupMenuItem(value: 'swap', child: Text('交换位置')),
+                    const PopupMenuItem(value: 'close', child: Text('退出分屏')),
+                  ],
+                ],
+              ),
+            IconButton(
+              tooltip: '独立窗口打开当前功能',
+              icon: const Icon(Icons.open_in_new, size: 17),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _openWindow(_tab),
+            ),
+          ],
           if (!AppFeatures.logsOnly)
             PythonEnvironmentButton(environment: PythonEnvironment.shared),
           AppHelpButton(
-            section: _showDeviceLog
-                ? '硬件设备'
-                : _showPackaging
-                ? '打包上传'
-                : _showMaintenance
-                ? '翻译维护'
-                : _showTranslation || TranslationCollaboratorWindow.enabled
-                ? '翻译协作'
-                : 'App端日志',
+            section: TranslationCollaboratorWindow.enabled
+                ? ConsolePanel.translation.label
+                : _tab.label,
           ),
           IconButton(
             tooltip: compact && _appVersionLabel != null
@@ -1494,12 +1723,11 @@ class _RelayHomePageState extends State<RelayHomePage>
     );
   }
 
-  Widget _buildPanelShell() {
+  Widget _buildPanelShell(double total) {
     final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: _panelWidth,
       builder: (context, _) {
-        final total = MediaQuery.sizeOf(context).width;
         final target = _clampPanel(_panelWidth.value, total);
         final layoutWidth = _showExpanded ? target : _railWidth;
         return AnimatedBuilder(
@@ -2014,7 +2242,7 @@ class _RelayHomePageState extends State<RelayHomePage>
     return buf.toString().trimRight();
   }
 
-  Widget _buildCollapsed() {
+  Widget _buildCollapsed({VoidCallback? onExpand}) {
     final listening = _listening;
     final started = _started;
     final canImport = _viewerPort != null;
@@ -2026,18 +2254,18 @@ class _RelayHomePageState extends State<RelayHomePage>
           _iconBtn(
             tooltip: '展开侧栏',
             icon: Icons.keyboard_double_arrow_right_rounded,
-            onPressed: _togglePanel,
+            onPressed: onExpand ?? _togglePanel,
           ),
           const SizedBox(height: 16),
           _statusDot(listening, started),
-          const Spacer(),
+          const SizedBox(height: 8),
           _iconBtn(
             tooltip: listening ? '关闭连接服务' : '开启连接服务',
             icon: listening ? Icons.pause_rounded : Icons.play_arrow_rounded,
             onPressed: listening ? _pause : _start,
             filled: !listening,
           ),
-          const SizedBox(height: 8),
+          const Spacer(),
           _iconBtn(
             tooltip: '返回上一页',
             icon: Icons.arrow_back_rounded,
@@ -2534,6 +2762,22 @@ class _RelayHomePageState extends State<RelayHomePage>
     );
   }
 
+  Future<void> _checkViewerScript(InAppWebViewController controller) async {
+    try {
+      final ready = await controller.evaluateJavascript(
+        source: "typeof window.liveSet === 'function'",
+      );
+      if (ready == true || ready == 'true') {
+        ConsoleLog.i('viewer', '日志页面加载完成');
+      } else {
+        ConsoleLog.w('viewer', '日志页面脚本未就绪');
+      }
+    } on Exception catch (error) {
+      // 页面在加载结束时可能已被关闭，检测失败不影响主题和监听状态同步。
+      ConsoleLog.w('viewer', '无法检测日志页面脚本', data: error);
+    }
+  }
+
   Widget _buildViewer() {
     final port = _viewerPort!;
     final bg = widget.light ? ShellTheme.lightBg : ShellTheme.darkBg;
@@ -2557,7 +2801,8 @@ class _RelayHomePageState extends State<RelayHomePage>
               ),
               // 告诉页面“我在桌面端里”：是否连接中转由 App 通过 liveSet() 控制。
               UserScript(
-                source: 'window.__facHost = true;',
+                source:
+                    'window.__facHost = true; window.__facNetTools = ${AppFeatures.netTools};',
                 injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
               ),
             ]),
@@ -2600,20 +2845,50 @@ class _RelayHomePageState extends State<RelayHomePage>
                   }
                 },
               );
+              controller.addJavaScriptHandler(
+                handlerName: 'facOpenReplaySettings',
+                callback: (_) async {
+                  await _openReplaySettings();
+                  return true;
+                },
+              );
+              if (AppFeatures.netTools) {
+                controller.addJavaScriptHandler(
+                  handlerName: 'facTraceHttp',
+                  callback: (args) {
+                    final draft = args.firstOrNull;
+                    if (!mounted || draft is! Map) return false;
+                    if (_solo == ConsolePanel.logs) {
+                      unawaited(
+                        showLogHttpTrace(
+                          context,
+                          draft,
+                          _reports!.book,
+                          _parseNetworkCurl,
+                        ),
+                      );
+                      return true;
+                    }
+                    final tools = _netToolsKey.currentState;
+                    if (tools == null) return false;
+                    _openTab(ConsolePanel.network);
+                    tools.openHttp(draft);
+                    return true;
+                  },
+                );
+              }
+              controller.addJavaScriptHandler(
+                handlerName: 'facOpenReplayWindow',
+                callback: (args) =>
+                    _openReplayWindow(args.isEmpty ? null : args.first),
+              );
             },
             onUpdateVisitedHistory: (controller, url, isReload) {
               _syncBackState();
             },
             onLoadStop: (controller, url) async {
               _markViewerReady(port, url);
-              if (Platform.isWindows) {
-                final ready = await controller.evaluateJavascript(
-                  source: "typeof window.liveSet === 'function'",
-                );
-                if (ready == true || ready == 'true') {
-                  ConsoleLog.i('viewer', '日志页面加载完成');
-                }
-              }
+              unawaited(_checkViewerScript(controller));
               _syncBackState();
               // 页面（重新）加载后告诉它当前是否在监听，监听中才会连接。
               unawaited(_pushLiveState());

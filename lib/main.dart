@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
+import 'home/panel_window.dart';
 import 'translation/translation_python.dart';
 import 'app_features.dart';
 import 'console_log/console_log.dart';
@@ -15,6 +16,10 @@ import 'webview/app_web_view_environment.dart';
 Future<void> main(List<String> arguments) async {
   if (AppFeatures.workspaceTools) {
     TranslationCollaboratorWindow.configure(arguments);
+  }
+  final windows = PanelWindows.shared;
+  if (!TranslationCollaboratorWindow.enabled && !windows.configure(arguments)) {
+    exit(0);
   }
   WidgetsFlutterBinding.ensureInitialized();
   await ConsoleLog.start();
@@ -33,7 +38,11 @@ Future<void> main(List<String> arguments) async {
       windowButtonVisibility: true,
     );
     await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      if (windows.current case final panel?) {
+        await windowManager.setTitle('${panel.label} · FlutterAppConsole');
+      }
       await windowManager.show();
+      windows.listenForFocus();
       await windowManager.focus();
     });
   }

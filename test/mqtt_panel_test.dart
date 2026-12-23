@@ -1,0 +1,739 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_app_console/net_tools/mqtt_archive.dart';
+import 'package:flutter_app_console/net_tools/mqtt_topics.dart';
+import 'package:flutter_app_console/net_tools/net_ui.dart';
+import 'package:flutter_app_console/net_tools/tools_mqtt.dart';
+import 'package:flutter_app_console/ui/app_toast.dart';
+import 'package:flutter_app_console/ui/shell_theme.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('设备默认频道、分隔符、去重和通配符校验', () {
+    expect(deviceChannels(sampleDeviceCode), [
+      for (final suffix in [
+        'up/telemetry',
+        'up/ack',
+        'up/event',
+        'up/state',
+        'down/cmd',
+        'down/config',
+        'down/reply',
+      ])
+        'device/V28841FE8EA00F4/$suffix',
+    ]);
+    expect(splitMqttChannels('a b\nc，d,e、f;g；a\tb\r\n'), [
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+      'f',
+      'g',
+    ]);
+    expect(channelError('device/+/up/#'), isNull);
+    for (final name in ['bad+', 'bad/#/x', '', 'a\u0000b']) {
+      expect(channelError(name), isNotNull);
+    }
+  });
+
+  test('跨连接保留最近 20 轮，重启后可读，已淘汰的旧连接不能重新创建文件', () async {
+    final dir = await Directory.systemTemp.createTemp('fac-mqtt');
+    addTearDown(() => dir.delete(recursive: true));
+    final archive = MqttArchive(dir);
+    final oldest = archive.start('first');
+    for (var i = 1; i <= 21; i++) {
+      archive.add(archive.start('r$i'), MqttLogEntry.note('已连接'));
+    }
+    await archive.flush();
+    archive.add(oldest, MqttLogEntry.note('late'));
+    await archive.flush();
+    final runs = await MqttArchive(dir).list();
+    expect(runs.length, 20);
+    expect(runs.first.name, 'r21');
+    expect(runs.last.name, 'r2');
+    expect(await oldest.file.exists(), isFalse);
+    expect(dir.listSync().length, 20);
+    expect(archive.error, isNull);
+  });
+
+  test('分页跨过多字节、二进制和长消息，保留所有原始数据与顺序', () async {
+    final dir = await Directory.systemTemp.createTemp('fac-mqtt');
+    addTearDown(() => dir.delete(recursive: true));
+    final archive = MqttArchive(dir);
+    final run = archive.start('测试');
+    archive.add(run, MqttLogEntry.note('已连接'));
+    archive.add(
+      run,
+      MqttLogEntry(
+        '频道',
+        List.filled(70000, 255),
+        qos: 2,
+        outgoing: true,
+        retained: true,
+      ),
+    );
+    archive.add(run, MqttLogEntry('a', utf8.encode('文本')));
+    await archive.flush();
+    final last = await run.read(count: 2);
+    expect(last.rows.map((e) => e.topic), ['频道', 'a']);
+    expect(last.rows.first.payload.length, 70000);
+    expect(last.rows.first.outgoing, isTrue);
+    expect(last.rows.first.retained, isTrue);
+    expect(last.rows.first.qos, 2);
+    expect(utf8.decode(last.rows.last.payload), '文本');
+    final prev = await run.read(before: last.before, count: 2);
+    expect(prev.rows.single.note, '已连接');
+    expect(prev.before, 0);
+  });
+
+  testWidgets('密码独立切换明文，换配置恢复隐藏', (tester) async {
+    final first = TextEditingController(text: 'test-one');
+    final second = TextEditingController(text: 'test-two');
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    Widget field(TextEditingController ctrl) => MaterialApp(
+      home: Scaffold(
+        body: NetField(label: '密码', controller: ctrl, obscure: true),
+      ),
+    );
+    await tester.pumpWidget(field(first));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).obscureText,
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('显示明文'));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).obscureText,
+      isFalse,
+    );
+    await tester.pumpWidget(field(second));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).obscureText,
+      isTrue,
+    );
+  });
+
+  testWidgets('连接与频道可分别收起，消息区扩展并保留搜索和发布草稿', (tester) async {
+    await _mount(tester);
+    Future<void> toggle(String tooltip) async {
+      await tester.tap(find.byTooltip(tooltip));
+      await tester.pumpAndSettle();
+    }
+
+    double messageLeft() => tester.getTopLeft(find.text('展开发布面板')).dx;
+    final left = messageLeft();
+    await tester.enterText(find.byType(TextField).first, '温度');
+    await toggle('收起连接栏');
+    final topicsOnly = messageLeft();
+    expect(topicsOnly, lessThan(left - 80));
+    expect(find.byTooltip('添加订阅'), findsOneWidget);
+    expect(find.byTooltip('新建连接'), findsNothing);
+    await toggle('收起频道栏');
+    expect(messageLeft(), lessThan(topicsOnly - 120));
+    expect(find.byTooltip('添加订阅'), findsNothing);
+    await toggle('展开连接栏');
+    expect(find.byTooltip('新建连接'), findsOneWidget);
+    expect(find.byTooltip('添加订阅'), findsNothing);
+    await toggle('展开频道栏');
+    expect(messageLeft(), closeTo(left, 1));
+    expect(find.text('温度'), findsOneWidget);
+    await tester.tap(find.text('展开发布面板'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, '发布主题'),
+      'device/demo/up',
+    );
+    await toggle('收起侧栏');
+    expect(find.byTooltip('展开连接栏'), findsOneWidget);
+    expect(find.byTooltip('展开频道栏'), findsOneWidget);
+    await toggle('展开侧栏');
+    expect(find.text('device/demo/up'), findsOneWidget);
+    expect(find.text('温度'), findsOneWidget);
+    await toggle('新建连接');
+    await tester.enterText(find.widgetWithText(TextField, '名称'), '新设备');
+    await toggle('收起连接栏');
+    expect(find.text('新设备'), findsOneWidget);
+    await toggle('展开连接栏');
+    expect(find.text('新设备'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏快速订阅设备默认全选，可改设备码、编辑预设、增减频道，重启保留历史', (tester) async {
+    final fixture = await _mount(tester);
+    expect(
+      tester.getTopRight(find.widgetWithText(NetButton, '连接')).dx,
+      closeTo(784, 1),
+    );
+    expect(
+      tester.getCenter(find.byTooltip('新建连接')).dx,
+      lessThan(tester.getCenter(find.text('快速订阅设备')).dx),
+    );
+    expect(
+      tester.getCenter(find.text('快速订阅设备')).dx,
+      lessThan(tester.getCenter(find.byTooltip('显示格式')).dx),
+    );
+    expect(find.text('展开发布面板'), findsOneWidget);
+    await tester.tap(find.text('展开发布面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('发布主题'), findsOneWidget);
+    await tester.tap(find.text('收起发布面板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('快速订阅设备'));
+    await tester.pumpAndSettle();
+    expect(find.text('订阅（7）'), findsOneWidget);
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.first, 'NEW');
+    await tester.pump();
+    expect(find.text('device/NEW/up/ack'), findsOneWidget);
+    await tester.enterText(fields.at(3), 'device/NEW/up/edited');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    await tester.ensureVisible(fields.at(8));
+    await tester.enterText(fields.at(8), 'one,two\nthree four one');
+    await tester.pump();
+    await tester.tap(find.text('订阅（10）'));
+    await tester.pumpAndSettle();
+    expect(find.text('已订阅频道：0 个'), findsOneWidget);
+    final data = jsonDecode(fixture.file.readAsStringSync());
+    expect(data['deviceCode'], 'NEW');
+    final savedTopics = (data['connections'].single['subs'] as List).map(
+      (s) => s['topic'],
+    );
+    expect(
+      savedTopics,
+      containsAll([
+        'one',
+        'two',
+        'three',
+        'four',
+        'device/NEW/up/ack',
+        'device/NEW/up/edited',
+      ]),
+    );
+    expect(savedTopics, isNot(contains('device/NEW/up/telemetry')));
+    expect(savedTopics, hasLength(10));
+    expect(data.containsKey('channels'), isFalse);
+    await tester.tap(find.text('up/ack').first);
+    await tester.pump();
+    expect(find.textContaining('device/NEW/up/ack · 0 条'), findsOneWidget);
+    await tester.tap(find.byTooltip('收起侧栏'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('显示全部'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(fixture.root);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加订阅'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已用频道'), findsNothing);
+    await tester.enterText(fields.first, 'device/B/up/status');
+    await tester.tap(find.text('自定义'));
+    await tester.pump();
+    await tester.enterText(fields.last, '#AB31CD');
+    await tester.tap(find.text('订阅（1）'));
+    await tester.pumpAndSettle();
+    final config = jsonDecode(fixture.file.readAsStringSync());
+    expect(config['connections'].single['subs'].last['color'], 0xffab31cd);
+    await tester.tap(find.byTooltip('按设备筛选'));
+    await tester.pump();
+    await tester.tap(find.text('B').last);
+    await tester.pumpAndSettle();
+    expect(find.text('up/status'), findsOneWidget);
+    expect(find.text('up/ack'), findsNothing);
+    expect(find.textContaining('device/B/# · 0 条'), findsOneWidget);
+    await tester.tap(find.byTooltip('频道操作'));
+    await tester.pump();
+    await tester.tap(find.text('暂停订阅'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已暂停'), findsOneWidget);
+    await tester.tap(find.byTooltip('编辑连接'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('显示明文'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('显示明文'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('隐藏明文'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('本机 MQTT 订阅和接收，JSON 分色、普通文本回退和多选复制', (tester) async {
+    late ServerSocket server;
+    late Socket peer;
+    late Completer<String> subscription;
+    final subscribed = <String>[];
+    await tester.runAsync(() async {
+      subscription = Completer<String>();
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((socket) {
+        peer = socket;
+        final buf = <int>[];
+        socket.listen((data) {
+          buf.addAll(data);
+          while (buf.length >= 2 && buf.length >= buf[1] + 2) {
+            final packet = buf.sublist(0, buf[1] + 2);
+            buf.removeRange(0, packet.length);
+            if (packet.first == 16) socket.add([32, 2, 0, 0]);
+            if (packet.first == 130) {
+              socket.add([144, 3, packet[2], packet[3], 0]);
+              final channel = utf8.decode(packet.sublist(6, packet.length - 1));
+              subscribed.add(channel);
+              if (!subscription.isCompleted) subscription.complete(channel);
+            }
+          }
+        });
+      });
+    });
+    addTearDown(() async {
+      if (subscription.isCompleted) peer.destroy();
+      await server.close();
+    });
+    final fixture = await _mount(tester, port: server.port);
+    final connect = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '连接'),
+    );
+    const json = '{"temp":21,"ok":true,"name":"设备","id":123456789012345678901}';
+    await tester.runAsync(() async {
+      connect.onPressed!();
+      expect(
+        await subscription.future.timeout(const Duration(seconds: 4)),
+        'a',
+      );
+      for (final body in [json, 'hello']) {
+        final bytes = utf8.encode(body);
+        peer.add([48, 3 + bytes.length, 0, 1, 97, ...bytes]);
+      }
+      await peer.flush();
+    });
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if (find.text('hello').evaluate().isNotEmpty) {
+        break;
+      }
+    }
+    expect(find.text('hello'), findsOneWidget);
+    expect(
+      tester.getTopRight(find.widgetWithText(NetButton, '断开')).dx,
+      closeTo(784, 1),
+    );
+    final span = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((w) => w.textSpan)
+        .whereType<TextSpan>()
+        .first;
+    expect(span.toPlainText(), contains('123456789012345678901'));
+    expect(
+      span.children!.map((s) => s.style?.color).toSet().length,
+      greaterThan(3),
+    );
+    expect(find.text('已订阅频道：1 个'), findsOneWidget);
+    expect(
+      find
+          .text('2')
+          .evaluate()
+          .any((e) => e.widget.key == const ValueKey('count:a')),
+      isTrue,
+    );
+    await tester.tap(find.text('折叠 JSON'));
+    await tester.pump();
+    expect(find.text('展开 JSON'), findsOneWidget);
+    await tester.tap(find.text('展开 JSON'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('折叠全部 JSON'));
+    await tester.pump();
+    expect(find.text('展开 JSON'), findsOneWidget);
+    expect(find.text('hello'), findsOneWidget);
+    String? copied;
+    var clipboardBusy = true;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        if (clipboardBusy) throw PlatformException(code: 'clipboard_busy');
+        copied = call.arguments['text'];
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.byTooltip('复制消息').first);
+    await tester.pump();
+    expect(copied, isNull);
+    expect(find.text('复制失败，请稍后重试'), findsOneWidget);
+    clipboardBusy = false;
+    await tester.tap(find.byTooltip('复制消息').first);
+    await tester.pump();
+    expect(copied, 'hello');
+    await tester.tap(find.text('多选'));
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    await tester.tap(find.byTooltip('收起频道栏'));
+    await tester.pump();
+    expect(find.text('断开'), findsOneWidget);
+    await tester.tap(find.byTooltip('展开频道栏'));
+    await tester.pump();
+    expect(find.text('已订阅频道：1 个'), findsOneWidget);
+    await tester.tap(find.text('复制所选'));
+    await tester.pump();
+    expect(copied, contains('接收 a\nhello'));
+    expect(copied, isNot(contains(json)));
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    await tester.tap(find.text('复制所选'));
+    await tester.pumpAndSettle();
+    expect(copied, contains(json));
+    expect(copied!.indexOf(json), lessThan(copied!.indexOf('hello')));
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.tap(find.text('快速订阅设备'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订阅（7）'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 40 && subscribed.length < 8; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(subscribed, ['a', ...deviceChannels(sampleDeviceCode)]);
+    for (var i = 0; i < 40 && find.text('已订阅频道：8 个').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('已订阅频道：8 个'), findsOneWidget);
+    expect(find.textContaining('已订阅设备'), findsNothing);
+    final ack = 'device/$sampleDeviceCode/up/ack';
+    await tester.runAsync(() async {
+      for (final message in {ack: 'confirmed', 'a': 'other'}.entries) {
+        final topic = utf8.encode(message.key);
+        final bytes = utf8.encode(message.value);
+        peer.add([
+          48,
+          2 + topic.length + bytes.length,
+          0,
+          topic.length,
+          ...topic,
+          ...bytes,
+        ]);
+      }
+      await peer.flush();
+    });
+    for (var i = 0; i < 40 && find.text('other').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('other'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(ValueKey('count:$ack'))).data, '1');
+    await tester.tap(find.byTooltip('按设备筛选'));
+    await tester.pump();
+    await tester.tap(find.text(sampleDeviceCode).last);
+    await tester.pumpAndSettle();
+    expect(find.text('other'), findsNothing);
+    expect(find.text('confirmed'), findsOneWidget);
+    expect(find.text('up/ack'), findsOneWidget);
+    await tester.tap(find.text('显示全部 ×'));
+    await tester.pump();
+    expect(find.text('other'), findsOneWidget);
+
+    Future<void> selectChannel(String label) async {
+      await tester.tap(find.text(label).first);
+      await tester.pump();
+    }
+
+    await selectChannel('多选频道');
+    await selectChannel('up/ack');
+    expect(find.text('confirmed'), findsOneWidget);
+    expect(find.text('other'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('count:a')));
+    await tester.pump();
+    expect(find.text('confirmed'), findsOneWidget);
+    expect(find.text('other'), findsOneWidget);
+    expect(find.textContaining('已选 2 个频道'), findsOneWidget);
+    await selectChannel('排除频道');
+    expect(find.textContaining('已排除 2 个频道'), findsOneWidget);
+    expect(find.text('other'), findsNothing);
+    expect(find.text('confirmed'), findsNothing);
+    await selectChannel('反选');
+    expect(find.textContaining('已排除 6 个频道'), findsOneWidget);
+    expect(find.text('other'), findsOneWidget);
+    expect(find.text('confirmed'), findsOneWidget);
+    await selectChannel('全选');
+    expect(find.textContaining('已排除 8 个频道'), findsOneWidget);
+    expect(find.text('other'), findsNothing);
+    await selectChannel('清空');
+    expect(find.text('other'), findsOneWidget);
+    await selectChannel('多选频道');
+    await tester.tap(find.byTooltip('按设备筛选'));
+    await tester.pump();
+    await tester.tap(find.text(sampleDeviceCode).last);
+    await tester.pumpAndSettle();
+    await selectChannel('全选');
+    expect(find.textContaining('已选 7 个频道'), findsOneWidget);
+    expect(find.text('confirmed'), findsOneWidget);
+    expect(find.text('other'), findsNothing);
+    await selectChannel('清空');
+    expect(find.text('other'), findsNothing);
+    await selectChannel('显示全部 ×');
+    await selectChannel('单选');
+    expect(find.text('已订阅频道：8 个'), findsOneWidget);
+    expect(subscribed, ['a', ...deviceChannels(sampleDeviceCode)]);
+    final disconnect = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '断开'),
+    );
+    await tester.runAsync(() async {
+      disconnect.onPressed!();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await _flushHistory(tester, fixture.archive);
+    await tester.runAsync(() async {
+      final run = (await fixture.archive.list().timeout(
+        const Duration(seconds: 5),
+      )).single;
+      final page = await run.read();
+      expect(page.rows.where((r) => r.topic == 'a').length, 3);
+      expect(page.rows.last.note, '已断开');
+    });
+    await tester.pump();
+    await tester.tap(find.byTooltip('清空显示，保留历史'));
+    await tester.pumpAndSettle();
+    expect(find.text('other'), findsNothing);
+    expect(tester.widget<Text>(find.byKey(ValueKey('count:$ack'))).data, '0');
+    final history = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, '历史日志'),
+    );
+    await tester.runAsync(() async {
+      history.onPressed!();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    });
+    await tester.pump();
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.textContaining('已加载 15 条').evaluate().isNotEmpty) {
+        break;
+      }
+    }
+    expect(find.byTooltip('关闭历史'), findsOneWidget);
+    expect(find.textContaining('已加载 15 条'), findsOneWidget);
+    copied = null;
+    await tester.tap(find.text('多选').last);
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    await tester.tap(find.text('复制所选'));
+    await tester.pump();
+    expect(copied, contains(json));
+    expect(copied, contains('接收 a\nhello'));
+    expect(copied, endsWith('已断开'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('跨批次订阅、自动重连恢复、暂停频道、取消重连与同轮历史', (tester) async {
+    late ServerSocket server;
+    final peers = <Socket>[];
+    final topics = <List<String>>[];
+    final removed = <String>[];
+    Future<void> waitRound(int n) async {
+      final watch = Stopwatch()..start();
+      while (topics.length < n || topics[n - 1].length < 18) {
+        if (watch.elapsed > const Duration(seconds: 9)) {
+          throw TimeoutException('等待 MQTT 报文超时 $topics $removed');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+
+    await tester.runAsync(() async {
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((peer) {
+        final round = peers.length;
+        peers.add(peer);
+        final seen = <String>[];
+        topics.add(seen);
+        final buf = <int>[];
+        peer.listen((data) {
+          buf.addAll(data);
+          while (buf.length >= 2 && buf.length >= buf[1] + 2) {
+            final packet = buf.sublist(0, buf[1] + 2);
+            buf.removeRange(0, packet.length);
+            switch (packet.first) {
+              case 16:
+                peer.add([32, 2, 1, 0]);
+              case 130:
+                final topic = utf8.decode(packet.sublist(6, packet.length - 1));
+                seen.add(topic);
+                peer.add([
+                  144,
+                  3,
+                  packet[2],
+                  packet[3],
+                  round == 0 && topic == 'b' ? 128 : 0,
+                ]);
+              case 162:
+                removed.add(utf8.decode(packet.sublist(6)));
+                peer.add([176, 2, packet[2], packet[3]]);
+            }
+          }
+        }, onError: (Object _) {});
+      });
+    });
+    addTearDown(() async {
+      for (final peer in peers) {
+        peer.destroy();
+      }
+      await server.close();
+    });
+    final fixture = await _mount(tester, port: server.port, reconnect: true);
+    final connect = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '连接'),
+    );
+    await tester.runAsync(() async {
+      connect.onPressed!();
+      await waitRound(1);
+      peers.first.destroy();
+      await waitRound(2);
+      peers[1].add([48, 6, 0, 1, 98, 65, 0, 66]);
+      await peers[1].flush();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    });
+    await tester.pump();
+    final expected = ['a', 'b', for (var i = 0; i < 16; i++) 'extra$i'];
+    expect(topics, [expected, expected]);
+    expect(removed, ['old', 'pause', 'pause']);
+    final saved = jsonDecode(fixture.file.readAsStringSync());
+    expect(saved['connections'].single['removed'], isNull);
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.byTooltip('复制消息').first);
+    await tester.pump();
+    expect(copied, 'HEX: 41 00 42');
+    await tester.runAsync(() async {
+      peers[1].destroy();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pump();
+    final cancel = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '取消重连'),
+    );
+    await tester.runAsync(() async {
+      cancel.onPressed!();
+      await Future<void>.delayed(const Duration(milliseconds: 5200));
+      expect(peers, hasLength(2));
+    });
+    await _flushHistory(tester, fixture.archive);
+    await tester.runAsync(() async {
+      final run = (await fixture.archive.list().timeout(
+        const Duration(seconds: 5),
+      )).single;
+      final rows = (await run.read()).rows;
+      final notes = rows.map((e) => e.note);
+      expect(
+        notes,
+        containsAll(['订阅被拒绝：b', '正在自动重连…', '已订阅 b（QoS 0）', '已取消自动重连']),
+      );
+      expect(rows.singleWhere((e) => e.topic == 'b').payload, [65, 0, 66]);
+    });
+    await tester.pump();
+    expect(find.widgetWithText(NetButton, '连接'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
+}
+
+// 订阅在 Widget 测试时钟中触发，Socket 和文件写入则使用真实时钟。
+// 等待归档队列时继续推进两个时钟，避免在 runAsync 内一直等上一批写入。
+Future<void> _flushHistory(WidgetTester tester, MqttArchive archive) async {
+  var done = false;
+  final pending = archive.flush().whenComplete(() => done = true);
+  for (var i = 0; i < 200 && !done; i++) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  expect(done, isTrue, reason: 'MQTT 历史写入未完成');
+  await pending;
+}
+
+Future<({Widget root, File file, MqttArchive archive})> _mount(
+  WidgetTester tester, {
+  int? port,
+  bool reconnect = false,
+}) async {
+  late Directory dir;
+  late File file;
+  late MqttArchive archive;
+  await tester.runAsync(() async {
+    dir = await Directory.systemTemp.createTemp('fac-mqtt-panel');
+    archive = MqttArchive(Directory('${dir.path}/history'));
+    file = File('${dir.path}/config.json');
+    await file.writeAsString(
+      jsonEncode({
+        'connections': [
+          {
+            'id': 'test',
+            'name': 'test',
+            'host': '127.0.0.1',
+            'port': port ?? 1883,
+            'clientId': 'test',
+            'keepAlive': 0,
+            'autoReconnect': reconnect,
+            'cleanSession': !reconnect,
+            if (reconnect) 'removed': ['old'],
+            'subs': [
+              if (port != null) {'topic': 'a'},
+              if (reconnect) ...[
+                {'topic': 'b'},
+                {'topic': 'pause', 'enabled': false},
+                for (var i = 0; i < 16; i++) {'topic': 'extra$i'},
+              ],
+            ],
+          },
+        ],
+      }),
+    );
+  });
+  addTearDown(() => dir.delete(recursive: true));
+  final root = MaterialApp(
+    builder: AppToast.builder,
+    theme: port == null ? ShellTheme.dark() : ShellTheme.light(),
+    home: Scaffold(
+      body: MqttTool(store: file, archive: archive),
+    ),
+  );
+  await tester.pumpWidget(root);
+  await tester.pumpAndSettle();
+  return (root: root, file: file, archive: archive);
+}

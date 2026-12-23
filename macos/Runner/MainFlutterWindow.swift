@@ -244,14 +244,49 @@ class MainFlutterWindow: NSWindow {
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "setBrightness" else {
-        result(FlutterMethodNotImplemented)
+      guard let self = self else {
+        result(nil)
         return
       }
-      let light = (call.arguments as? String) == "light"
-      self?.applyBrightness(light: light)
-      result(nil)
+      switch call.method {
+      case "setBrightness":
+        let light = (call.arguments as? String) == "light"
+        self.applyBrightness(light: light)
+        result(nil)
+      case "activatePanel":
+        guard let pid = call.arguments as? NSNumber,
+              let target = NSRunningApplication(processIdentifier: pid.int32Value),
+              target.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let executable = target.executableURL,
+              executable.standardizedFileURL == Bundle.main.executableURL?.standardizedFileURL
+        else {
+          result(false)
+          return
+        }
+        if #available(macOS 14.0, *) {
+          NSApp.yieldActivation(to: target)
+          result(target.activate(from: .current, options: []))
+        } else {
+          result(target.activate(options: [.activateAllWindows]))
+        }
+      case "styleReplayWindow":
+        let light = (call.arguments as? String) == "light"
+        self.styleAuxiliaryWindows(light: light)
+        result(nil)
+      case "focusReplayWindow":
+        let light = (call.arguments as? String) == "light"
+        result(self.focusAuxiliaryWindows(light: light))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
     }
+
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(closeAuxiliaryWindowsOnMainClose(_:)),
+      name: NSWindow.willCloseNotification,
+      object: self
+    )
 
     // 标题栏跟应用主题走，并沿用上次选择的深浅色。
     titlebarAppearsTransparent = true
@@ -259,6 +294,54 @@ class MainFlutterWindow: NSWindow {
     applyBrightness(light: savedLight())
 
     super.awakeFromNib()
+  }
+
+  @objc private func closeAuxiliaryWindowsOnMainClose(_ notification: Notification) {
+    for window in auxiliaryBrowserWindows() {
+      window.close()
+    }
+  }
+
+  /// 找出由 InAppBrowser 打开的独立窗口（排除主窗口自身与系统面板）。
+  private func auxiliaryBrowserWindows() -> [NSWindow] {
+    return NSApp.windows.filter { window in
+      guard window !== self, !(window is NSPanel) else { return false }
+      return String(describing: type(of: window)).contains("InAppBrowser")
+        || window.title == "接口调试"
+    }
+  }
+
+  private func applyWindowChrome(_ window: NSWindow, light: Bool) {
+    window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+    window.backgroundColor = light
+      ? NSColor(srgbRed: 245.0 / 255.0, green: 246.0 / 255.0, blue: 248.0 / 255.0, alpha: 1)
+      : NSColor(srgbRed: 20.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 1)
+  }
+
+  private func styleAuxiliaryWindows(light: Bool) {
+    for window in auxiliaryBrowserWindows() {
+      if let parent = window.parent {
+        parent.removeChildWindow(window)
+      }
+      window.titlebarAppearsTransparent = true
+      window.titlebarSeparatorStyle = .none
+      applyWindowChrome(window, light: light)
+    }
+  }
+
+  /// 安全置顶接口调试窗口（避开 flutter_inappwebview_macos `show()` 强绑 childWindow 的问题）。
+  private func focusAuxiliaryWindows(light: Bool) -> Bool {
+    let windows = auxiliaryBrowserWindows()
+    guard !windows.isEmpty else { return false }
+    styleAuxiliaryWindows(light: light)
+    for window in windows {
+      if window.isMiniaturized {
+        window.deminiaturize(nil)
+      }
+      window.makeKeyAndOrderFront(nil)
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    return true
   }
 
   /// 与 Dart 侧 `_ThemeStore` 使用同一路径，沙盒里会落到容器目录。
@@ -278,9 +361,7 @@ class MainFlutterWindow: NSWindow {
 
   /// 标题栏透出窗口底色，文字和图标颜色跟随浅色 / 深色外观。
   private func applyBrightness(light: Bool) {
-    appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-    backgroundColor = light
-      ? NSColor(srgbRed: 245.0 / 255.0, green: 246.0 / 255.0, blue: 248.0 / 255.0, alpha: 1)
-      : NSColor(srgbRed: 20.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 1)
+    applyWindowChrome(self, light: light)
+    styleAuxiliaryWindows(light: light)
   }
 }

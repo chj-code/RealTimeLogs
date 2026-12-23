@@ -1,13 +1,14 @@
 """硬件设备页：左右面板分隔线可调宽度（键盘 / 双击恢复 / 持久化）。"""
-import html
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
-import re
+import threading
+from urllib.parse import unquote
 import shutil
 import subprocess
 import tempfile
 
-page = (Path(__file__).resolve().parents[1] / "assets/device_log/index.html").read_text()
+page = (Path(__file__).resolve().parents[1] / "assets/device_log/index.html").read_text(encoding="utf-8")
 browser = os.getenv("CHROME") or shutil.which("chrome") or shutil.which("chromium")
 if not browser:
     browser = (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
@@ -53,7 +54,17 @@ window.flutter_inappwebview = {callHandler: async (_, r) => { window.__calls.pus
     };
     const big = new File([new Uint8Array(800 * 1024)], 'firmware.bin');
     drop([big]);
-    for (let i = 0; i < 40 && window.__calls.length < 2; i++) await new Promise(r => setTimeout(r, 50));
+    // 等待实际的分块传输结束，不能仅靠调用次数判断（还有别的宿主事件）。
+    check(flash.classList.contains('drop-busy'), '拖入固件后进入读取状态');
+    await new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (!flash.classList.contains('drop-busy')) {
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(flash, {attributes:true, attributeFilter:['class']});
+    });
     const chunks = window.__calls.filter(c => c.action === 'dropFirmware');
     check(chunks.length === 2 && chunks[0].total === 2 && chunks[1].index === 1 && chunks[0].name === 'firmware.bin', '拖入 .bin 按块交给桌面端 ' + JSON.stringify(window.__calls.map(c => c.action)));
     check(chunks[0].data.length > 0, '块内容为 base64');
@@ -81,17 +92,44 @@ window.flutter_inappwebview = {callHandler: async (_, r) => { window.__calls.pus
     filler.remove();
     document.body.dataset.testResult = 'PASS device log splitters';
   } catch (e) { document.body.dataset.testResult = 'FAIL ' + e.stack; }
+  location.replace('/result?'+encodeURIComponent(document.body.dataset.testResult));
 })();
 """
-with tempfile.TemporaryDirectory() as tmp:
-    path = Path(tmp) / "test.html"
-    path.write_text(page.replace("</body>", "<script>" + checks + "</script></body>"))
-    result = subprocess.run([browser, "--headless", "--disable-gpu", "--no-first-run",
-                             "--user-data-dir=" + str(Path(tmp) / "profile"), "--window-size=1280,800",
-                             "--virtual-time-budget=4000", "--dump-dom", path.as_uri()],
-                            capture_output=True, text=True, timeout=45)
-    match = re.search(r'data-test-result="([^"]*)"', result.stdout)
-    report = html.unescape(match.group(1)) if match else result.stderr[-800:]
-    print(report)
-    if result.returncode or not report.startswith("PASS"):
-        raise SystemExit(1)
+
+# FileReader 按真实时间异步读取，使用本机回执避免虚拟计时器提前结束页面。
+class SplitTest(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith('/result?'):
+            self.server.report = unquote(self.path.split('?', 1)[1])
+            self.send_response(204)
+            self.end_headers()
+            self.server.done.set()
+            return
+        if self.path != '/':
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.end_headers()
+        self.wfile.write(page.replace("</body>", "<script>" + checks + "</script></body>").encode())
+
+    def log_message(self, *args):
+        pass
+
+
+with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), SplitTest) as server:
+    server.done = threading.Event()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    chrome = subprocess.Popen([browser, "--headless", "--disable-gpu", "--no-first-run",
+        "--user-data-dir=" + str(Path(tmp) / "profile"), "--window-size=1280,800",
+        f"http://127.0.0.1:{server.server_port}/"], stderr=subprocess.DEVNULL)
+    try:
+        if not server.done.wait(30):
+            raise SystemExit('未收到硬件分屏测试结果')
+        print(server.report)
+        if not server.report.startswith('PASS'):
+            raise SystemExit(1)
+    finally:
+        chrome.terminate()
+        chrome.wait(timeout=10)
+        server.shutdown()

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 
 import '../app_process_registry.dart';
@@ -155,7 +156,6 @@ class DeviceLogService {
     );
   }
 
-  static const _scriptName = 'device_log_bridge.py';
   static const _scriptAsset = 'tool/device_log_bridge.py';
   static const _maxFrames = 4000;
 
@@ -337,15 +337,52 @@ class DeviceLogService {
 
   /// 桥接脚本的落地路径：从 assets 解包到 App Support 目录。
   Future<File>? _script;
-  Future<File> _ensureScript() => _script ??= _extractScript();
+  Future<File> _ensureScript() async {
+    final pending = _script ??= _extractScript();
+    try {
+      return await pending;
+    } catch (_) {
+      if (identical(_script, pending)) _script = null;
+      rethrow;
+    }
+  }
 
   Future<File> _extractScript() async {
-    final target = AppSupportPaths.file('tools/$_scriptName');
-    final source = await rootBundle.loadString(_scriptAsset);
-    // 每次启动都覆盖，确保构建产物里的脚本版本随 App 更新。
-    await target.parent.create(recursive: true);
-    await target.writeAsString(source, flush: true);
-    return target;
+    final data = await rootBundle.load(_scriptAsset);
+    return installBridge(
+      AppSupportPaths.directory('tools'),
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+  }
+
+  /// 独立硬件窗口和主窗口可能同时启动。先在同一卷写完整文件，再原子发布。
+  /// 不同版本使用各自的文件名，避免升级时改写仍在运行的脚本。
+  static Future<File> installBridge(Directory tools, List<int> bytes) async {
+    final digest = sha256.convert(bytes);
+    final target = File.fromUri(
+      tools.uri.resolve('device_log_bridge_$digest.py'),
+    );
+    Future<bool> ready() async =>
+        await target.exists() &&
+        sha256.convert(await target.readAsBytes()) == digest;
+    if (await ready()) return target;
+    await tools.create(recursive: true);
+    final stage = await tools.createTemp('bridge-');
+    try {
+      final script = File.fromUri(stage.uri.resolve('bridge.py'));
+      await script.writeAsBytes(bytes, flush: true);
+      if (!await ready()) {
+        try {
+          await script.rename(target.path);
+        } on FileSystemException {
+          // Windows 可能拒绝替换另一进程刚发布并已打开的文件。
+          if (!await ready()) rethrow;
+        }
+      }
+      return target;
+    } finally {
+      await stage.delete(recursive: true);
+    }
   }
 
   Map<String, String> get _env {

@@ -5,10 +5,16 @@ param([switch]$SkipSmokeTest, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
-$serialAssets = @('assets/device_log/index.html', 'tool/device_log_bridge.py')
-foreach ($relative in $serialAssets) {
+$requiredAssets = @(
+    'assets/viewer/index.html',
+    'assets/viewer/analytics_document.js',
+    'assets/translation/maintenance.html',
+    'assets/device_log/index.html',
+    'tool/device_log_bridge.py'
+)
+foreach ($relative in $requiredAssets) {
     if (!(Test-Path -LiteralPath "$root/$relative" -PathType Leaf)) {
-        throw "Missing serial source: $relative. Include the serial files in the checkout or source ZIP."
+        throw "Missing required Windows source: $relative"
     }
 }
 Push-Location $root
@@ -28,11 +34,11 @@ try {
 }
 
 $release = Join-Path $root 'build/windows/x64/runner/Release'
-foreach ($relative in $serialAssets) {
+foreach ($relative in $requiredAssets) {
     $asset = "$release/data/flutter_assets/$relative"
     if (!(Test-Path -LiteralPath $asset -PathType Leaf) -or
         (Get-FileHash -LiteralPath $asset).Hash -ne (Get-FileHash -LiteralPath "$root/$relative").Hash) {
-        throw "Missing or stale serial asset: $relative"
+        throw "Missing or stale Windows asset: $relative"
     }
 }
 $prereqs = Join-Path $root 'build/windows/prerequisites'
@@ -96,7 +102,6 @@ foreach ($name in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
 foreach ($relative in @('assets/packaging', 'tool/export_translation_xlsx.py', 'tool/translation_edit')) {
     if (Test-Path "$release/data/flutter_assets/$relative") { throw "Unexpected full-feature asset: $relative" }
 }
-if (!(Test-Path "$release/data/flutter_assets/assets/translation/maintenance.html")) { throw 'Missing collaboration editor asset' }
 $revision = if (Test-Path "$root/.git") { git -C $root rev-parse HEAD } else { 'source-archive' }
 $metadata = [ordered]@{
     mode = 'windows-logs-collaboration'; commit = $revision
@@ -120,25 +125,32 @@ if (!$SkipSmokeTest) {
     $startedAt = Get-Date
     $process = Start-Process "$release/FlutterAppConsole.exe" -WorkingDirectory $release -PassThru
     try {
-        Start-Sleep -Seconds 20
-        $process.Refresh()
-        if ($process.HasExited) { throw "Startup smoke test failed: exit $($process.ExitCode)" }
-        if (!$process.Responding) { throw 'Startup smoke test: window is not responding' }
-        $logs = Get-ChildItem "$env:APPDATA/FlutterAppConsole/console_logs/*.jsonl" |
-            Where-Object { $_.LastWriteTime -ge $startedAt } |
-            Sort-Object LastWriteTime -Descending
         $marker = "pid=$($process.Id)"
-        $session = $logs | Where-Object {
-            Select-String -LiteralPath $_.FullName -SimpleMatch -Quiet -Encoding utf8 -Pattern ('"data":"' + $marker + '"')
-        } | Select-Object -First 1
-        if (!$session) { throw 'Startup smoke test: no serial page acknowledgement for this process.' }
-        $entries = Get-Content -LiteralPath $session.FullName -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json }
-        if (!($entries | Where-Object { $_.module -eq 'device-log' -and $_.message -eq 'serial-ui-ready' -and $_.data -eq $marker })) {
-            throw 'Startup smoke test: serial page did not initialize.'
+        $logDir = "$env:APPDATA/FlutterAppConsole/console_logs"
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $serialReady = $false
+        $viewerReady = $false
+        # Wait for both pages from this run, including slow first-time WebView2 setup.
+        while ($timer.Elapsed.TotalSeconds -lt 60) {
+            Start-Sleep -Milliseconds 500
+            $process.Refresh()
+            if ($process.HasExited) { throw "Startup smoke test failed: exit $($process.ExitCode)" }
+            if (!(Test-Path -LiteralPath $logDir -PathType Container)) { continue }
+            $session = Get-ChildItem -LiteralPath $logDir -Filter '*.jsonl' -File |
+                Where-Object { $_.LastWriteTime -ge $startedAt } |
+                Where-Object {
+                    Select-String -LiteralPath $_.FullName -SimpleMatch -Quiet -Encoding utf8 -Pattern ('"data":"' + $marker + '"')
+                } | Select-Object -First 1
+            if (!$session) { continue }
+            $entries = Get-Content -LiteralPath $session.FullName -Encoding utf8 |
+                Where-Object { $_.EndsWith('}') } | ForEach-Object { $_ | ConvertFrom-Json }
+            $serialReady = [bool]($entries | Where-Object { $_.module -eq 'device-log' -and $_.message -eq 'serial-ui-ready' -and $_.data -eq $marker })
+            $viewerReady = [bool]($entries | Where-Object { $_.module -eq 'viewer' -and $_.message -eq '日志页面加载完成' })
+            if ($serialReady -and $viewerReady -and $process.Responding) { break }
         }
-        if (!($entries | Where-Object { $_.module -eq 'viewer' -and $_.message -eq '日志页面加载完成' })) {
-            throw 'Startup smoke test: log viewer JavaScript did not initialize; inspect console_logs.'
-        }
+        if (!$serialReady) { throw 'Startup smoke test: serial page did not initialize.' }
+        if (!$viewerReady) { throw 'Startup smoke test: log viewer JavaScript did not initialize.' }
+        if (!$process.Responding) { throw 'Startup smoke test: window is not responding' }
     } finally {
         if (!$process.HasExited) {
             $process.CloseMainWindow() | Out-Null

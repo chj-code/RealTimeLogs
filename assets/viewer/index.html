@@ -22,6 +22,7 @@
     root.appendChild(style);
   }
   style.textContent = 'html,body{background:' + bg + '!important}';
+  if (location.pathname === '/replay') { root.classList.add('wb'); document.title = '接口调试'; }
 })();
 </script>
 <style>
@@ -76,6 +77,10 @@ header{
 }
 header h1{font-size:15px;margin:0;flex:none;font-weight:700;letter-spacing:-.02em;color:var(--text)}
 header > button,header .menu > summary{font-size:12px;padding:5px 11px}
+@media(max-height:380px){
+  header .menu .mp{max-height:calc(100vh - 92px);overflow:auto}
+  header .menu .mi{flex:none}
+}
 header .hsep{flex:none;width:1px;height:18px;background:var(--line);margin:0 2px}
 header .danger:hover{color:var(--error);border-color:color-mix(in srgb,var(--error) 45%, var(--line));background:var(--error-bg)}
 .menu{position:relative;flex:none}
@@ -442,6 +447,163 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .dsrc .src-part,.dsrc .code-part{min-width:0;word-break:break-all}
 .dnav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .dnav button{padding:4px 12px}
+.dnav .dmenu > summary{padding:4px 12px}
+.dnav .dmenu .mp{left:0;right:auto;min-width:300px}
+.dnav .dmenu .mi{padding:7px 10px}
+.dnav .rp-group{display:inline-flex;align-items:stretch;border:1px solid color-mix(in srgb,var(--accent) 38%, var(--line));border-radius:10px;background:var(--accent-bg)}
+.dnav .rp-group > .menu > summary,.dnav .rp-group > button{border:0;border-radius:0;background:transparent;color:var(--accent);font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.dnav .rp-group > .menu > summary{border-radius:9px 0 0 9px}
+.dnav .rp-group > .menu > summary::after{color:inherit;opacity:.7}
+.dnav .rp-group > button{border-left:1px solid color-mix(in srgb,var(--accent) 30%, var(--line));border-radius:0 9px 9px 0}
+.dnav .rp-group > .menu > summary:hover,.dnav .rp-group > .menu[open] > summary,.dnav .rp-group > button:hover{background:color-mix(in srgb,var(--accent) 16%, transparent);color:var(--accent)}
+.dnav .rp-group svg,.rp-dlg button svg{width:13px;height:13px;flex:none;display:block}
+/* ---------- 重写请求 ---------- */
+.rp-dlg{width:min(1360px,calc(100vw - 32px));height:calc(100vh - 40px);max-height:none;max-width:none;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--panel-elevated);color:var(--text);box-shadow:0 18px 48px rgba(0,0,0,.3)}
+.rp-dlg[open]{display:flex;flex-direction:column}
+html.wb #app,html.wb #drop{display:none !important}
+html.wb,html.wb body{overflow:hidden}
+.wb-root{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--text)}
+.wb-bar{display:flex;align-items:flex-end;gap:8px;padding:8px 12px 0;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.wb-tabs{flex:1;min-width:0;display:flex;align-items:flex-end;gap:2px;overflow-x:auto;scrollbar-width:none}
+.wb-tabs::-webkit-scrollbar{display:none}
+.wb-tab{flex:none;display:inline-flex;align-items:center;gap:6px;min-width:96px;max-width:220px;height:32px;padding:0 4px 0 10px;border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;font-size:12px;color:var(--muted);cursor:pointer;user-select:none;position:relative;top:1px}
+.wb-tab:hover{background:var(--panel2);color:var(--text)}
+.wb-tab.on{background:var(--bg);border-color:var(--line);color:var(--text)}
+.wb-tab .m{font:700 10px var(--mono);letter-spacing:.2px}
+.wb-tab .m-get{color:var(--t-socket)}
+.wb-tab .m-post{color:var(--accent)}
+.wb-tab .m-put,.wb-tab .m-patch{color:var(--warning)}
+.wb-tab .m-delete{color:var(--error)}
+.wb-tab .m-head,.wb-tab .m-options{color:var(--muted)}
+.wb-tab .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-tab .st{width:7px;height:7px;border-radius:50%;flex:none}
+.wb-tab .st.ok{background:var(--t-socket)}
+.wb-tab .st.bad{background:var(--error)}
+.wb-tab .st.run{background:var(--accent);animation:wbPulse 1s ease-in-out infinite}
+@keyframes wbPulse{50%{opacity:.25}}
+.wb-tab .x{flex:none;border:0;background:transparent;padding:4px;border-radius:6px;color:var(--muted);opacity:0}
+.wb-tab:hover .x,.wb-tab.on .x{opacity:1}
+.wb-tab .x:hover{background:var(--panel2);color:var(--text)}
+.wb-tab .x svg,.wb-new svg,.wb-tool svg{width:12px;height:12px;display:block}
+.wb-rename{width:130px;padding:2px 6px !important;font-size:12px}
+.wb-new{flex:none;border:0;background:transparent;padding:7px;margin:0 0 3px 2px;border-radius:8px;color:var(--muted)}
+.wb-new:hover{background:var(--panel2);color:var(--accent)}
+.wb-tool{flex:none;padding:5px 12px;margin-bottom:5px;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.rp-dlg.rp-wb{display:flex;flex-direction:column;flex:1;min-height:0;width:auto;height:auto;border:0;border-radius:0;box-shadow:none;background:var(--bg)}
+.rp-wb .rp-h{padding-top:10px}
+.wb-dlg{width:min(760px,calc(100vw - 48px));padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel-elevated);color:var(--text);box-shadow:0 18px 48px rgba(0,0,0,.3)}
+.wb-dlg::backdrop{background:rgba(0,0,0,.38)}
+.wb-dlg[open]{display:flex;flex-direction:column;gap:10px}
+.wb-dlg textarea{width:100%;height:260px;resize:vertical;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:12px/1.5 var(--mono)}
+.wb-dlg textarea:focus{outline:none;border-color:var(--accent)}
+.wb-dlg-f{display:flex;gap:8px;align-items:center}
+.wb-dlg-f .muted{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rp-dlg::backdrop{background:rgba(0,0,0,.38)}
+.rp-h{display:flex;align-items:center;gap:10px;padding:12px 16px 8px;flex-wrap:wrap}
+.rp-h b{font-size:14px}
+.rp-h .muted{font-size:12px}
+.rp-env{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.rp-env[data-rc]{cursor:pointer}
+.rp-env.ok{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%, var(--line));background:var(--accent-bg)}
+.rp-env.prod{color:#fff;background:var(--error);border-color:var(--error)}
+.rp-env.bad{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 50%, var(--line));background:var(--warning-bg)}
+.rp-line{display:flex;gap:8px;align-items:center;padding:0 16px 10px}
+.rp-line select{width:auto;flex:none;font-weight:700}
+.rp-line input{flex:1;min-width:0;font-family:var(--mono);font-size:12px}
+.rp-line button{flex:none}
+.rp-dlg [hidden]{display:none !important}
+.rp-dlg .ic{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.rp-h .ic{padding:4px 10px;font-size:12px}
+.rp-h .ic.ghost{border-color:transparent;background:transparent;color:var(--muted);padding:5px}
+.rp-h .ic.ghost:hover{color:var(--text);background:var(--panel2)}
+.rp-sign{display:inline-flex;align-items:center;gap:6px;flex:none}
+.rp-sign > span{font-size:12px;color:var(--muted)}
+.rp-acts{display:inline-flex;gap:6px;flex:none;padding-left:8px;margin-left:2px;border-left:1px solid var(--line-soft)}
+.rp-acts button{padding:6px 14px;font-weight:600}
+.rp-acts #rpSend{min-width:84px;justify-content:center}
+.rp-acts #rpStop{color:var(--error);border-color:color-mix(in srgb,var(--error) 45%, var(--line));background:var(--error-bg)}
+.rp-acts #rpStop:hover{color:#fff;background:var(--error);border-color:var(--error)}
+@media (max-width:980px){.rp-line{flex-wrap:wrap}.rp-line input{flex-basis:100%;order:-1}.rp-acts{margin-left:auto}}
+.rp-sec{font-size:12px;font-weight:600;margin:4px 0 6px;display:flex;align-items:center;gap:8px}
+.rp-sec .muted{font-weight:400;font-size:11px}
+.rp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.rp-chip{display:inline-flex;align-items:baseline;gap:6px;padding:3px 9px;border-radius:8px;font-size:11px;border:1px solid var(--line-soft);background:var(--panel2);color:var(--muted);cursor:pointer}
+.rp-chip code{font:11.5px var(--mono);color:var(--accent)}
+.rp-chip:hover{border-color:color-mix(in srgb,var(--accent) 40%, var(--line));background:var(--accent-bg)}
+.rp-vars{display:flex;flex-direction:column;gap:8px}
+.rp-var{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);display:grid;grid-template-columns:minmax(120px,190px) auto minmax(0,1fr) auto;gap:6px 8px;align-items:start}
+.rp-var.bad{border-color:color-mix(in srgb,var(--error) 50%, var(--line))}
+.rp-vname{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel);font:12px var(--mono);overflow:hidden}
+.rp-vname:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%, transparent)}
+.rp-vname > i{font-style:normal;color:var(--muted);padding:0 2px 0 7px}
+.rp-vname > i:last-child{padding:0 7px 0 2px}
+.rp-vname input[type=text]{border:0;box-shadow:none !important;padding:5px 2px;background:transparent;font:12px var(--mono);min-width:0}
+.rp-var .seg button{padding:4px 9px}
+.rp-var .val input[type=text],.rp-var .val textarea{padding:5px 8px;font:12px/1.45 var(--mono);width:100%}
+.rp-var .val textarea{resize:vertical;min-height:30px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm);color:var(--text)}
+.rp-var .val textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%, transparent)}
+.rp-var .del{border:0;background:transparent;color:var(--muted);padding:7px}
+.rp-var .del:hover{color:var(--error);background:var(--error-bg)}
+.rp-var .meta{grid-column:1 / -1;display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted)}
+.rp-var .meta .ref{font:11px var(--mono);color:var(--accent);cursor:pointer;padding:0 6px;border-radius:6px;background:var(--accent-bg)}
+.rp-var .meta .warn{color:var(--warning)}
+.rp-var .meta .err{color:var(--error)}
+.rp-var .meta .pv{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.rp-vempty{border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--muted);font-size:12px}
+.rp-addvar{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;font-size:12px;margin-top:8px}
+.rp-warn{margin:0 16px 8px;padding:6px 10px;border-radius:8px;font-size:12px;background:var(--warning-bg);color:var(--warning);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rp-warn.err{background:var(--error-bg);color:var(--error)}
+.rp-warn button{padding:2px 10px;font-size:12px}
+.rp-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:10px;padding:0 16px 14px}
+@media (max-width:980px){.rp-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1.3fr)}}
+.rp-col{min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.rp-tabs{display:flex;gap:2px;padding:6px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap;align-items:center}
+.rp-tabs button{border:0;padding:4px 11px;font-size:12px;background:transparent;border-radius:8px}
+.rp-tabs button.on{background:var(--accent);color:#fff}
+.rp-tabs .n{opacity:.7;margin-left:3px;font-size:11px}
+.rp-pane{flex:1;min-height:0;overflow:auto;padding:8px 10px}
+.rp-kv{width:100%;border-collapse:collapse}
+.rp-kv td{padding:2px 3px;vertical-align:middle}
+.rp-kv td.c{width:22px;text-align:center}
+.rp-kv td.k{width:34%}
+.rp-kv td.x{width:28px}
+.rp-kv input[type=text]{padding:4px 7px;font:12px/1.4 var(--mono)}
+.rp-kv tr.off input[type=text]{opacity:.45;text-decoration:line-through}
+.rp-kv tr.auto input[type=text]{color:var(--muted);font-style:italic}
+.rp-kv .x button{padding:0 6px;border:0;background:transparent;color:var(--muted)}
+.rp-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.rp-tools button{padding:3px 10px;font-size:12px}
+.rp-tools .muted{font-size:11px}
+.rp-body{width:100%;min-height:260px;height:calc(100% - 40px);resize:none;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:12px/1.5 var(--mono);white-space:pre;tab-size:2}
+.rp-body:focus{outline:none;border-color:var(--accent)}
+.rp-help{font-size:12px;color:var(--muted);line-height:1.7}
+.rp-help code{font-family:var(--mono);background:var(--panel2);padding:0 4px;border-radius:4px;color:var(--text)}
+.rp-form{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;font-size:12px;max-width:440px}
+.rp-form input[type=number]{width:120px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm);padding:5px 8px}
+.rp-sum{padding:8px 10px;border-bottom:1px solid var(--line-soft);font-size:12px;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center}
+.rp-sum b{font-variant-numeric:tabular-nums}
+.rp-sum .chip{padding:0 7px;border-radius:999px;background:var(--panel2);font-family:var(--mono);font-size:11px}
+.rp-sum .chip.bad{background:var(--error-bg);color:var(--error)}
+.rp-prog{height:3px;background:var(--line-soft)}
+.rp-prog i{display:block;height:100%;background:var(--accent);width:0;transition:width .15s}
+.rp-res{flex:0 0 40%;min-height:90px;overflow:auto;border-bottom:1px solid var(--line-soft)}
+.rp-res table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.rp-res th{position:sticky;top:0;background:var(--panel2);text-align:left;font-weight:600;padding:4px 8px;z-index:1}
+.rp-res td{padding:3px 8px;border-top:1px solid var(--line-soft);white-space:nowrap}
+.rp-res td.e{white-space:normal;color:var(--muted);max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.rp-res tr{cursor:pointer}
+.rp-res tr:hover td{background:var(--panel2)}
+.rp-res tr.sel td{background:var(--accent-bg)}
+.rp-res .bad{color:var(--error);font-weight:600}
+.rp-res .good{color:var(--t-socket)}
+.rp-det{flex:1;min-height:0;display:flex;flex-direction:column}
+.rp-det pre,.rp-det .jtree{margin:0;padding:8px 10px;font:12px/1.5 var(--mono);max-height:none;overflow:visible}
+.rp-det pre{white-space:pre-wrap;word-break:break-all}
+.rp-meta{padding:6px 10px;border-bottom:1px solid var(--line-soft);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rp-diff div{font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all;padding:0 10px}
+.rp-diff .add{background:color-mix(in srgb,#22c55e 16%, transparent)}
+.rp-diff .del{background:var(--error-bg);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--error) 50%, transparent)}
+.rp-empty{padding:24px;text-align:center;color:var(--muted);font-size:12px}
 .kv{display:grid;grid-template-columns:62px 1fr;gap:4px 10px;margin-bottom:10px}
 .kv div:nth-child(odd){color:var(--muted)}
 .kv div:nth-child(even){word-break:break-all}
@@ -686,11 +848,14 @@ async function toast(text, ms = 2200) {
   clearTimeout(toastTimer);
   t.style.display = 'none';
   // 解析中的进度留在日志页；操作反馈交给桌面窗口，离线看板仍可独立使用。
-  if (window.__facHost && ms < 60000 && window.flutter_inappwebview?.callHandler) {
+  if (window.__facHost && !document.documentElement.classList.contains('wb') && ms < 60000 && window.flutter_inappwebview?.callHandler) {
     try {
       if (await window.flutter_inappwebview.callHandler('facToast', text)) return;
     } catch (_) {}
   }
+  // showModal() 弹窗在浏览器顶层（Top Layer），挂在 #app 下的固定定位元素会被挡在后面。
+  const host = document.querySelector('dialog[open]') || (document.documentElement.classList.contains('wb') ? document.body : $('#app'));
+  if (t.parentElement !== host) host.appendChild(t);
   t.textContent = text;
   t.style.display = 'block';
   toastTimer = setTimeout(() => (t.style.display = 'none'), ms);
@@ -717,7 +882,8 @@ const tick = () => new Promise((r) => { _ch.port1.onmessage = () => r(); _ch.por
 const UI_KEY = 'flutter-app-console-ui';
 const U = {
   single: false,                 // 筛选：false 多选 / true 单选
-  wrap: 3,                       // 列表行显示：1 单行 / 3 最多 3 行 / 0 完整
+  wrap: 1,                       // 列表行显示：1 单行（默认）/ 3 最多 3 行 / 0 完整
+  wrapSet: false,                // 用户是否手动选过行数；没选过时一律用默认单行，选过后记住
   logMode: 'list',               // 日志视图：list 列表 / chat Socket 对话模式
   chatNotes: true,               // 对话模式：是否展示非收发的 Socket 日志（连接、订阅等）
   chatOther: false,              // 对话模式：是否按时间线展示非 Socket 类型日志
@@ -737,6 +903,9 @@ try {
     if (saved[k] === undefined) continue;
     U[k] = U[k] && typeof U[k] === 'object' ? Object.assign(U[k], saved[k]) : saved[k];
   }
+  // 旧版本默认值 3 会随其它设置一起被存下来，没手动选过行数的不沿用，改回单行。
+  if (!saved.wrapSet || ![0, 1, 3].includes(Number(U.wrap))) { U.wrap = 1; U.wrapSet = false; }
+  else U.wrap = Number(U.wrap);
   U.typeExclude = !!U.typeExclude;
   U.eventExclude = !!U.eventExclude;
   U.exactMatch = !!U.exactMatch;
@@ -797,6 +966,7 @@ applyTheme(false);
 
 /* ===================== 数据与解析 ===================== */
 const STANDALONE = !window.__facHost;   // 非桌面端内嵌页：独立离线看板，不连接实时中转
+const WB = document.documentElement.classList.contains('wb');   // /replay：独立的接口调试窗口
 // 桌面端主题改由顶部状态栏切换，隐藏网页内按钮。
 if (!STANDALONE) {
   const themeBtn = document.getElementById('btnTheme');
@@ -2459,6 +2629,11 @@ function renderDetail() {
         <button id="dPrev" data-act="prev">上一条</button>
         <button id="dNext" data-act="next">下一条</button>
         <button data-act="copyJson" title="复制整条日志 JSON">复制 JSON</button>
+        ${httpLog ? `<span class="rp-group"><details class="menu dmenu"><summary>${RP_ICON.curl}复制 cURL</summary><div class="mp">
+          <button class="mi" data-act="copyCurl" data-v="raw">原样<small>与 App 发出的请求头完全一致（签名可能已过期）</small></button>
+          <button class="mi" data-act="copyCurl" data-v="resign">刷新签名<small>按 App 算法重新生成时间戳、请求 ID 和 X-Sign</small></button>
+          <button class="mi" data-act="copyCurl" data-v="token">隐藏 Token<small>Authorization 换成 $TOKEN，方便分享</small></button>
+        </div></details><button data-act="replayOpen" title="在独立的接口调试窗口里新开标签，编辑后重新发送，可设置次数与频率">${RP_ICON.edit}重写请求</button>${window.__facNetTools ? '<button data-act="traceHttp" title="导入网络工具的 HTTP / TLS 检查，预览后手动发送">跟踪链路</button>' : ''}</span>` : ''}
         ${(() => {
           const on = isFavorite(e);
           return `<button class="${on ? 'fav-on' : ''}" data-act="toggleFavorite" title="${on ? '取消收藏' : '收藏本条日志，可在「收藏」页查看'}">${on ? '已收藏' : '收藏'}</button>`;
@@ -2484,6 +2659,1255 @@ function reRenderBlock(i) {
   box.innerHTML = jTreeHtml(b.lines, 'b:' + i);
   box.scrollTop = top;
 }
+
+/* ===================== HTTP：复制 cURL / 重写请求 ===================== */
+const RP_SIGN_HEADERS = new Set(['x-request-id', 'x-timestamp', 'x-sign']);
+const RP_SIGN_FIELDS = ['X-App-Version', 'X-App-Build', 'X-Platform', 'X-OS-Version', 'X-Device-Model', 'X-Device-ID', 'X-Language'];
+const RP_SKIP_HEADERS = new Set(['host', 'content-length', 'connection', 'transfer-encoding', 'keep-alive']);
+const RP_PH = /\{\{\s*(\$?[A-Za-z_][\w.-]*)((?:\s+[^\s}]+)*)\s*\}\}/g;
+const RP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const RP_KEY = 'flutter-app-console-replay';
+const rpSvg = (d) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const RP_ICON = {
+  curl: rpSvg('<path d="M5 4 1.5 8 5 12M11 4l3.5 4L11 12M9.2 3 6.8 13"/>'),
+  edit: rpSvg('<path d="M2.5 13.5h3l7.6-7.6a1.6 1.6 0 0 0-3-3L2.5 10.5v3ZM9 4.1l2.9 2.9"/>'),
+  send: rpSvg('<path d="M14 2 7 9M14 2l-4.5 12L7 9 2 6.5 14 2Z"/>'),
+  batch: rpSvg('<path d="M2.5 4h8M2.5 8h8M2.5 12h5M12 9.5v5M9.5 12h5"/>'),
+  stop: rpSvg('<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>'),
+  copy: rpSvg('<rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>'),
+  close: rpSvg('<path d="m4 4 8 8M12 4l-8 8"/>'),
+  plus: rpSvg('<path d="M8 3v10M3 8h10"/>'),
+  trash: rpSvg('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>'),
+};
+const RP_VAR_MODES = [['fixed', '固定', '每次请求取同一个值'], ['list', '列表', '逗号或换行分隔，按请求次序轮换'], ['increment', '递增', '从起始值开始，每次 +1']];
+const RP_BUILTINS = [
+  ['$timestamp', '秒级时间戳'], ['$timestampMs', '毫秒时间戳'], ['$iso', 'UTC 时间'], ['$uuid', 'UUID v4'],
+  ['$index', '第几次请求（从 1 开始）'], ['$randomInt 1 100', '随机整数'], ['$randomStr 8', '随机字母数字'],
+];
+const replayAvailable = () => /^https?:$/.test(location.protocol);
+const canOpenReplaySettings = () => !!(window.__facHost && window.flutter_inappwebview?.callHandler);
+
+/** 从 HTTP 日志还原请求：方法、完整 URL、请求头（保持顺序）、请求体与提示。 */
+function httpRequestOf(e) {
+  const h = httpInfo(e);
+  let method = h.method.toUpperCase(), url = h.url;
+  if (!/^https?:\/\//i.test(url) && e.http.request) {
+    const rm = /^(\S+)\s+(\S+)/.exec(e.http.request.trim());
+    if (rm && /^https?:\/\//i.test(rm[2])) { method = rm[1].toUpperCase(); url = rm[2]; }
+  }
+  if (!url.includes('?') && e.http.query) {
+    const qj = parseJson(e.http.query);
+    if (qj && qj.v && typeof qj.v === 'object' && !Array.isArray(qj.v)) {
+      const sp = new URLSearchParams();
+      for (const [k, v] of Object.entries(qj.v)) {
+        if (Array.isArray(v)) v.forEach((it) => sp.append(k, String(it ?? '')));
+        else if (v != null) sp.append(k, String(v));
+      }
+      const qs = sp.toString();
+      if (qs) url += '?' + qs;
+    }
+  }
+  const headers = [];
+  const pj = parseJson(e.http.requestHeaders || '');
+  if (pj && pj.v && typeof pj.v === 'object' && !Array.isArray(pj.v)) {
+    for (const [k, v] of Object.entries(pj.v)) headers.push({ k, v: Array.isArray(v) ? v.join(', ') : String(v ?? '') });
+  }
+  const hasAppSign = headers.some(({ k }) => {
+    const l = k.toLowerCase();
+    return RP_SIGN_HEADERS.has(l) || RP_SIGN_FIELDS.some((f) => f.toLowerCase() === l);
+  });
+  const notes = [];
+  if (!/^https?:\/\//i.test(url)) notes.push('日志里只有相对路径，使用前请补全协议和域名');
+  if (!headers.length) notes.push('日志里没有请求头（旧版 App 采集），需要手动补齐');
+  let body = String(e.http.requestBody ?? '');
+  if (body.trim() === 'null') body = '';
+  if (/\n\[truncated: captured text \d+ bytes/.test(body)) {
+    body = body.replace(/\n\[truncated: captured text[^\]]*\]\s*$/, '');
+    notes.push('原请求体超过 512KB，日志只保留了前半段，重放内容不完整');
+  }
+  const bj = parseJson(body);
+  let json;
+  if (bj) {
+    const v = bj.v;
+    if (v && !Array.isArray(v) && Array.isArray(v.fields) && Array.isArray(v.files) && Object.keys(v).length === 2) {
+      notes.push('原请求是表单上传（FormData），日志没有文件内容，只能按 JSON 发送字段，需要自行调整');
+    } else json = v;
+  }
+  return { method, url, headers, hasAppSign, body, json, notes };
+}
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+/** 生成可直接在终端执行的 cURL；token=true 时 Authorization 用 $TOKEN 代替。 */
+function buildCurl(req, opt = {}) {
+  const m = (req.method || 'GET').toUpperCase();
+  const noBody = m === 'GET' || m === 'HEAD';
+  const glob = /[\[\]{}]/.test(req.url) ? ' -g' : '';
+  const verb = m === 'HEAD' ? ' -I' : m !== 'GET' ? ` -X ${m}` : '';
+  const lines = [`curl${glob}${verb} ${shq(req.url)}`];
+  let gzip = false;
+  for (const { k, v } of req.headers) {
+    const lk = k.toLowerCase();
+    if (RP_SKIP_HEADERS.has(lk)) continue;
+    if (lk === 'accept-encoding') { gzip = gzip || /gzip|br|deflate/i.test(v); continue; }
+    if (opt.token && lk === 'authorization') {
+      lines.push(`-H "${k.replace(/[^\w-]/g, '')}: ${/^bearer\s/i.test(v) ? 'Bearer ' : ''}$TOKEN"`);
+      continue;
+    }
+    lines.push(`-H ${shq(`${k}: ${v}`)}`);
+  }
+  if (gzip) lines.push('--compressed');
+  if (!noBody && req.body) lines.push(`--data-raw ${shq(req.body)}`);
+  const cmd = lines.join(' \\\n  ');
+  return opt.token ? `# 先执行：export TOKEN='你的 token'\n${cmd}` : cmd;
+}
+async function replayApi(path, body) {
+  const init = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const resp = await fetch('/api/replay/' + path, init);
+  let data = null;
+  try { data = await resp.json(); } catch (_) {}
+  if (!resp.ok) {
+    const err = new Error((data && data.error) || `HTTP ${resp.status}`);
+    err.status = resp.status;
+    throw err;
+  }
+  return data;
+}
+async function copyCurl(e, mode) {
+  const req = httpRequestOf(e);
+  if (req.json !== undefined) req.body = JSON.stringify(req.json);
+  const tips = [...req.notes];
+  if (mode === 'resign') {
+    if (!replayAvailable()) return toast('离线打开的日志页无法刷新签名，请在控制台的日志页里操作', 4000);
+    if (!/^https?:\/\//i.test(req.url)) return toast('URL 缺少协议和域名，无法按环境刷新签名', 4000);
+    try {
+      const d = await replayApi('sign', { url: req.url, headers: req.headers.map(({ k, v }) => ({ name: k, value: v })) });
+      req.headers = d.headers.map((h) => ({ k: h.name, v: h.value }));
+      if (d.missing && d.missing.length) tips.unshift('签名字段缺少 ' + d.missing.join(', '));
+    } catch (err) {
+      return toast('刷新签名失败：' + err.message, 5000);
+    }
+  }
+  await copyText(buildCurl(req, { token: mode === 'token' }), tips.length ? `已复制 cURL（注意：${tips[0]}）` : '已复制 cURL');
+}
+
+let R = null;
+function rpPrefs() {
+  try { return JSON.parse(localStorage.getItem(RP_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+function rpSavePrefs() {
+  try { localStorage.setItem(RP_KEY, JSON.stringify({ signMode: R.signMode, vars: R.vars, plan: R.plan })); } catch (_) {}
+}
+function rpReloadConfig() {
+  if (!WB || !replayAvailable()) return;
+  const apply = (cfg, err) => {
+    WBS.cfg = cfg; WBS.cfgErr = err;
+    for (const t of WBS.tabs) { if (cfg) t.cfg = cfg; t.cfgErr = err; }
+    if (!R) return;
+    rpRenderHead(); rpRenderWarn();
+    if (R.tab === 'batch') rpRenderEdit();
+  };
+  replayApi('config').then((c) => apply(c, '')).catch((err) => apply(WBS.cfg, err.message));
+}
+window.__facReloadReplayConfig = rpReloadConfig;
+window.addEventListener('focus', () => { if (WB) rpReloadConfig(); });
+async function rpOpenSettings() {
+  if (!canOpenReplaySettings()) return;
+  try { await window.flutter_inappwebview.callHandler('facOpenReplaySettings'); } catch (_) {}
+  rpReloadConfig();
+}
+/** 把 URL 拆成不带 Query 的地址和 Query 行；解析不了时原样返回。 */
+function rpSplitUrl(url) {
+  try {
+    const u = new URL(url);
+    return { base: u.origin + u.pathname, query: [...u.searchParams].map(([k, v]) => ({ on: true, k, v })) };
+  } catch (_) { return { base: url, query: [] }; }
+}
+/** 日志 → 工作台草稿：纯数据，可跨窗口传递。来源日志留在日志页，用 ref 回查同设备最新 Token。 */
+const RP_REFS = new Map(), RP_REF_OF = new WeakMap();
+function rpDraftFromLog(e) {
+  const req = httpRequestOf(e), h = httpInfo(e), { base, query } = rpSplitUrl(req.url);
+  let ref = RP_REF_OF.get(e);
+  if (!ref) RP_REF_OF.set(e, ref = Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+  RP_REFS.delete(ref);
+  RP_REFS.set(ref, e);
+  if (RP_REFS.size > 200) RP_REFS.delete(RP_REFS.keys().next().value);
+  let resp = String(e.http.responseBody ?? '');
+  const hasResp = !!resp.trim() && !(resp.trim() === 'null' && h.code == null);
+  if (resp.length > 300000) resp = '';
+  return {
+    origin: 'log', method: req.method, url: base, query,
+    headers: req.headers.map((x) => ({ on: true, ...x })),
+    body: req.json !== undefined ? JSON.stringify(req.json, null, 2) : req.body,
+    notes: req.notes, signMode: req.hasAppSign ? '' : 'raw',
+    src: { ref, t: e.t, title: e.message.split('\n')[0], method: h.method, path: h.path, code: h.code, responseBody: resp, hasResp: hasResp && !!resp },
+  };
+}
+/** 工作台窗口回查：同一来源日志所在会话，或同一 X-Device-ID 下时间最新的 Authorization。 */
+window.__facLatestToken = function (q) {
+  const src = q && q.ref ? RP_REFS.get(q.ref) : null;
+  const dev = String((q && q.deviceId) || '');
+  if (!src && !dev) return null;
+  let best = null;
+  for (const x of [...S.all, ...S.imports.flatMap((b) => b.entries)]) {
+    if (x.type !== 'http' || (best && x.t <= best.t)) continue;
+    const pj = parseJson(x.http.requestHeaders || '');
+    if (!pj || !pj.v || typeof pj.v !== 'object') continue;
+    let auth = '', d = '';
+    for (const [k, v] of Object.entries(pj.v)) {
+      const lk = k.toLowerCase();
+      if (lk === 'authorization' && v) auth = String(v);
+      else if (lk === 'x-device-id' && v) d = String(v);
+    }
+    if (!auth) continue;
+    if (!(src && x.run === src.run) && !(dev && d === dev)) continue;
+    best = { value: auth, t: x.t };
+  }
+  return best;
+};
+window.__facWbPending = [];
+/** 日志页「重写请求」：在独立的接口调试窗口里新开一个标签。 */
+function openReplay(e) {
+  if (!replayAvailable()) return toast('离线打开的日志页不能发送请求，请在控制台的日志页里操作', 4000);
+  const draft = rpDraftFromLog(e);
+  const host = window.__facHost && window.flutter_inappwebview?.callHandler;
+  if (host) {
+    window.flutter_inappwebview.callHandler('facOpenReplayWindow', draft)
+      .then((ok) => { if (ok === false) toast('打开接口调试窗口失败', 4000); })
+      .catch((err) => toast('打开接口调试窗口失败：' + (err && err.message ? err.message : err), 4000));
+    return;
+  }
+  const w = window.open('', 'fac-replay');
+  if (!w) return toast('浏览器拦截了新窗口，请允许本页打开弹出窗口', 4500);
+  let ready = false;
+  try { ready = w.location.pathname === '/replay' && typeof w.__facWbAdd === 'function'; } catch (_) {}
+  if (ready) { w.__facWbAdd(draft); w.focus(); return; }
+  window.__facWbPending.push(draft);
+  try { if (w.location.pathname !== '/replay') w.location.href = '/replay'; } catch (_) { w.location.href = '/replay'; }
+}
+function ensureReplayDialog() {
+  if ($('#replayDlg')) return;
+  const dlg = document.createElement('div');
+  dlg.id = 'replayDlg';
+  dlg.className = 'rp-dlg rp-wb';
+  dlg.innerHTML = `<div class="rp-h" id="rpHead"></div>
+    <div class="rp-line">
+      <select id="rpMethod">${RP_METHODS.map((m) => `<option>${m}</option>`).join('')}</select>
+      <input type="text" id="rpUrl" spellcheck="false" placeholder="https://host/path，也可以直接粘贴 cURL 命令">
+      <span class="rp-sign"><span>签名</span><span class="seg" id="rpSign">
+        <button type="button" data-rs="app" title="按 App 算法刷新 X-Request-ID / X-Timestamp / X-Sign">App 签名</button><button type="button" data-rs="raw" title="请求头原样发送，签名可能已过期">原样</button><button type="button" data-rs="none" title="去掉 X-Sign 后发送">不签名</button></span></span>
+      <span class="rp-acts">
+        <button type="button" class="primary ic" id="rpSend" title="发送一次（⌘ / Ctrl + Enter）">${RP_ICON.send}发送</button>
+        <button type="button" class="ic" id="rpBatch" title="按「批量」页的次数、间隔、并发运行">${RP_ICON.batch}批量运行</button>
+        <button type="button" class="ic" id="rpStop" hidden>${RP_ICON.stop}<span>停止</span></button>
+      </span>
+    </div>
+    <div id="rpWarn"></div>
+    <div class="rp-main">
+      <div class="rp-col"><div class="rp-tabs" id="rpTabs"></div><div class="rp-pane" id="rpEdit"></div></div>
+      <div class="rp-col" id="rpOut"></div>
+    </div>`;
+  $('#wbRoot').appendChild(dlg);
+  dlg.addEventListener('input', rpOnInput);
+  dlg.addEventListener('change', rpOnInput);
+  dlg.addEventListener('click', rpOnClick);
+  dlg.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); rpRun(false); }
+  });
+}
+/** 预览第 1 次请求的占位符替换，用于前端校对协议和匹配域名。 */
+function rpPreviewText(s) {
+  const map = new Map();
+  for (const v of (R && R.vars) || []) if (v.name) map.set(v.name.trim(), v);
+  return String(s).replace(RP_PH, (_, name) => {
+    if (name.startsWith('$')) return '1';
+    const v = map.get(name);
+    if (!v) return 'x';
+    if (v.mode === 'list') return (v.value.split(/[\n,]/).map((x) => x.trim()).find(Boolean)) || '';
+    if (v.mode === 'increment') return /^[+-]?\d+$/.test(String(v.value).trim()) ? String(parseInt(v.value, 10)) : '1';
+    return v.value;
+  });
+}
+const cleanHost = (h) => String(h || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+function rpEnv() {
+  if (!R.cfg) return null;
+  let host = '';
+  try { host = cleanHost(new URL(rpPreviewText(R.url)).hostname); } catch (_) {}
+  for (const env of R.cfg.envs || []) {
+    for (const raw of env.hosts || []) {
+      const p = cleanHost(raw);
+      if (!p) continue;
+      if (p.startsWith('*.') ? host.endsWith(p.slice(1)) || host === p.slice(2) : host === p) return { env, host };
+    }
+  }
+  return { env: null, host };
+}
+const rpOnHeaders = () => R.headers.filter((h) => h.on && h.k.trim());
+function rpMissingSign() {
+  const have = new Set(rpOnHeaders().map((h) => h.k.toLowerCase()));
+  return RP_SIGN_FIELDS.filter((f) => !have.has(f.toLowerCase()));
+}
+function rpRenderAll() {
+  rpRenderHead(); rpRenderLine(); rpRenderWarn(); rpRenderTabs(); rpRenderEdit(); rpRenderOut();
+}
+function rpRenderHead() {
+  const m = rpEnv(), canCfg = canOpenReplaySettings();
+  const cfgAttr = canCfg ? ' data-rc="cfg" title="点击配置环境域名与签名密钥"' : '';
+  let badge = `<span class="rp-env"${cfgAttr}>环境：读取中…</span>`;
+  if (m) {
+    if (!m.env) badge = `<span class="rp-env bad"${cfgAttr || ' title="在 设置 → 接口重放签名 里给环境添加该域名"'}>环境：${m.host ? '未匹配 ' + esc(m.host) : '待填有效 URL'}</span>`;
+    else badge = `<span class="rp-env ${m.env.production ? 'prod' : 'ok'}"${cfgAttr}>环境：${esc(m.env.name)}${m.env.production ? ' · 生产' : ''}${m.env.hasSecret ? '' : ' · 未填密钥'}</span>`;
+  }
+  const s = R.src;
+  const from = s
+    ? `<span class="muted" title="${esc(s.title || '')}">来源日志：${s.t ? esc(fmtFull(s.t)) + ' · ' : ''}${esc(s.method)} ${esc(s.path)}${s.code != null ? ' · ' + s.code : ''}</span>`
+    : `<span class="muted">${R.origin === 'curl' ? '来源：粘贴的 cURL' : '新建请求'}</span>`;
+  $('#rpHead').innerHTML = `${badge}${from}
+    <span class="spacer"></span>
+    <button type="button" class="ic" data-rc="dupTab" title="复制为一个新标签，方便改参数对比">${RP_ICON.plus}复制为新标签</button>
+    <button type="button" class="ic" data-rc="copyDraftCurl" title="把当前编辑好的请求复制为 cURL">${RP_ICON.copy}复制 cURL</button>`;
+}
+function rpRenderLine() {
+  $('#rpMethod').value = RP_METHODS.includes(R.method) ? R.method : 'GET';
+  $('#rpUrl').value = R.url;
+  $('#rpSign').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.rs === R.signMode));
+  $('#rpSend').disabled = R.running;
+  $('#rpBatch').disabled = R.running;
+  const stop = $('#rpStop');
+  stop.hidden = !R.running;
+  stop.disabled = R.wantStop;
+  stop.querySelector('span').textContent = R.wantStop ? '停止中…' : '停止';
+}
+function rpRenderWarn() {
+  const out = [];
+  const cfgBtn = canOpenReplaySettings() ? `<button type="button" data-rc="cfg">配置环境与密钥</button>` : '';
+  const bar = (text, err, extra = '') => out.push(`<div class="rp-warn${err ? ' err' : ''}"><span>${esc(text)}</span>${extra}</div>`);
+  if (R.confirm) bar(R.confirm.text || '目标是生产环境，需要确认后再发送', true,
+    `<button type="button" class="primary" data-rc="confirm">确认发送</button><button type="button" data-rc="cancelConfirm">取消</button>`);
+  if (R.error) bar(R.error, true);
+  if (R.cfgErr) bar('读取签名设置失败：' + R.cfgErr, true);
+  if (R.signMode === 'app') {
+    const m = rpEnv();
+    if (m && !m.host) bar('URL 需要包含协议和域名（如 https://...）', true);
+    else if (m && !m.env) bar(`域名 ${m.host} 没有匹配到环境：请在「设置 → 接口重放签名」里添加域名，或改用「原样 / 不签名」`, true, cfgBtn);
+    else if (m && !m.env.hasSecret) bar(`环境 ${m.env.name} 还没填签名密钥：请在「设置 → 接口重放签名」里填写`, true, cfgBtn);
+    const miss = rpMissingSign();
+    if (miss.length) bar('签名原文缺少请求头：' + miss.join(', ') + '，签名会按空值计算', false);
+  }
+  for (const n of R.notes) bar(n, false);
+  $('#rpWarn').innerHTML = out.join('');
+}
+function rpRenderTabs() {
+  const n = (list) => list.filter((x) => x.on && String(x.k ?? x.name ?? '').trim()).length;
+  const tabs = [
+    ['query', 'Query', n(R.query)], ['headers', '请求头', n(R.headers)], ['body', 'Body', null],
+    ['vars', '变量', R.vars.filter((v) => v.name).length], ['batch', '批量', null],
+  ];
+  $('#rpTabs').innerHTML = tabs.map(([k, label, c]) =>
+    `<button type="button" class="${R.tab === k ? 'on' : ''}" data-rt="${k}">${label}${c ? `<span class="n">${c}</span>` : ''}</button>`).join('');
+}
+function rpKvRows(list, kind) {
+  const auto = kind === 'headers' && R.signMode === 'app';
+  return `<table class="rp-kv">${list.map((r, i) => {
+    const isAuto = auto && RP_SIGN_HEADERS.has(String(r.k).toLowerCase());
+    return `<tr class="${r.on ? '' : 'off'}${isAuto ? ' auto' : ''}" ${isAuto ? 'title="App 签名模式下发送时自动生成"' : ''}>
+      <td class="c"><input type="checkbox" data-rl="${kind}" data-ri="${i}" data-rf="on" ${r.on ? 'checked' : ''}></td>
+      <td class="k"><input type="text" spellcheck="false" data-rl="${kind}" data-ri="${i}" data-rf="k" value="${esc(r.k)}" placeholder="名称"></td>
+      <td><input type="text" spellcheck="false" data-rl="${kind}" data-ri="${i}" data-rf="v" value="${esc(isAuto ? '（发送时自动生成）' : r.v)}" ${isAuto ? 'readonly' : ''} placeholder="值，可用 {{$timestamp}} 等变量"></td>
+      <td class="x"><button type="button" data-rc="del" data-rl="${kind}" data-ri="${i}" title="删除">×</button></td></tr>`;
+  }).join('')}</table>`;
+}
+function rpLimits() {
+  return (R.cfg && R.cfg.limits) || { maxCount: 1000, maxConcurrency: 10, minIntervalMs: 50, maxDurationMs: 600000 };
+}
+function rpRenderEdit() {
+  const el = $('#rpEdit');
+  if (R.tab === 'query') {
+    el.innerHTML = `<div class="rp-tools"><button type="button" data-rc="add" data-rl="query">添加参数</button>
+      <span class="muted">发送时拼到 URL 后，已自动编码；占位符保持原样</span></div>${rpKvRows(R.query, 'query')}`;
+  } else if (R.tab === 'headers') {
+    el.innerHTML = `<div class="rp-tools"><button type="button" data-rc="add" data-rl="headers">添加请求头</button>
+      <button type="button" data-rc="token" title="在当前来源里找同一设备最近一次请求的 Authorization">使用同设备最新 Token</button>
+      <span class="muted">${R.signMode === 'app' ? 'X-Request-ID / X-Timestamp / X-Sign 发送时按 App 算法生成' : ''}</span></div>${rpKvRows(R.headers, 'headers')}`;
+  } else if (R.tab === 'body') {
+    el.innerHTML = `<div class="rp-tools"><button type="button" data-rc="fmt">格式化 JSON</button><button type="button" data-rc="min">压缩 JSON</button>
+      <span class="muted" id="rpBodyHint"></span></div>
+      <textarea class="rp-body" id="rpBody" spellcheck="false" placeholder="请求体（GET / HEAD 不发送）">${esc(R.body)}</textarea>`;
+    rpBodyHint();
+  } else if (R.tab === 'vars') {
+    el.innerHTML = rpVarsHtml();
+  } else {
+    const p = R.plan, lim = rpLimits();
+    el.innerHTML = `<div class="rp-form">
+      <label>请求次数</label><input type="number" min="1" max="${lim.maxCount}" data-rp="count" value="${p.count}">
+      <label>间隔（毫秒）</label><input type="number" min="${lim.minIntervalMs}" step="50" data-rp="intervalMs" value="${p.intervalMs}">
+      <label>并发数</label><input type="number" min="1" max="${lim.maxConcurrency}" data-rp="concurrency" value="${p.concurrency}">
+      <label>最长时长（秒）</label><input type="number" min="0" max="${Math.round(lim.maxDurationMs / 1000)}" data-rp="durationS" value="${p.durationS}">
+      <label>失败即停</label><label><input type="checkbox" data-rp="stopOnFail" ${p.stopOnFail ? 'checked' : ''}> 出现失败（HTTP 非 2xx、业务码非 0/200、网络错误）时停止</label>
+    </div>
+    <div class="rp-help" style="margin-top:12px">第 N 次请求在「开始 + (N−1)×间隔」之后发出；同时进行的请求不超过并发数。<br>
+      上限：${lim.maxCount} 次、并发 ${lim.maxConcurrency}、间隔不小于 ${lim.minIntervalMs}ms、最长 ${Math.round(lim.maxDurationMs / 60000)} 分钟；时长填 0 表示只受上限约束。<br>
+      生产环境的批量运行和非 GET 请求需要二次确认。</div>
+    <div class="rp-tools" style="margin-top:12px"><button type="button" class="primary ic" data-rc="batch" ${R.running ? 'disabled' : ''}>${RP_ICON.batch}开始批量运行</button></div>`;
+  }
+}
+/** 请求各处（URL、Query、请求头、Body）引用到的自定义变量名。 */
+function rpUsedVars() {
+  const used = new Set();
+  const scan = (s) => { for (const m of String(s || '').matchAll(RP_PH)) if (!m[1].startsWith('$')) used.add(m[1]); };
+  scan(R.url); scan(R.body);
+  for (const r of [...R.query, ...R.headers]) if (r.on) { scan(r.k); scan(r.v); }
+  return used;
+}
+const rpVarItems = (v) => String(v.value || '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+/** 单个变量的校验结果与前 3 次请求的取值预览。 */
+function rpVarState(i, used) {
+  const v = R.vars[i], name = String(v.name || '').trim();
+  let err = '', warn = '', pv = [], total = 0;
+  if (!name) err = '请填写变量名';
+  else if (name.startsWith('$')) err = '$ 开头是内置变量，自定义变量请换个名字';
+  else if (!/^[A-Za-z_][\w.-]*$/.test(name)) err = '名称只能用字母、数字、下划线、点和短横线，且不能以数字开头';
+  else if (R.vars.some((o, j) => j < i && String(o.name || '').trim() === name)) err = '与前面的变量重名，发送时以前面的为准';
+  if (v.mode === 'list') {
+    const items = rpVarItems(v);
+    if (!items.length) warn = '列表为空，引用处会替换成空字符串';
+    else pv = [0, 1, 2].map((k) => items[k % items.length]);
+    total = items.length;
+  } else if (v.mode === 'increment') {
+    const raw = String(v.value || '').trim(), ok = /^[+-]?\d+$/.test(raw);
+    if (raw && !ok) warn = '起始值不是整数，按 1 处理';
+    const start = ok ? parseInt(raw, 10) : 1;
+    pv = [start, start + 1, start + 2].map(String);
+  } else pv = [v.value === '' ? '（空字符串）' : v.value];
+  return { name, err, warn, pv, total, unused: !!name && !err && !used.has(name) };
+}
+function rpVarMetaHtml(i, st) {
+  const ref = st.name && !st.err ? `<span class="ref" data-rc="copyPh" data-v="${esc(st.name)}" title="点击复制引用">{{${esc(st.name)}}}</span>` : '';
+  const label = R.vars[i].mode === 'fixed' ? '取值' : `第 1~3 次${st.total ? `（共 ${st.total} 项轮换）` : ''}`;
+  const pv = st.pv.length ? `<span class="pv" title="${esc(st.pv.join(' → '))}">${label}：${esc(st.pv.join(' → '))}</span>` : '';
+  return `${ref}${st.err ? `<span class="err">${esc(st.err)}</span>` : ''}${st.warn ? `<span class="warn">${esc(st.warn)}</span>` : ''}${st.unused ? '<span class="warn">还没被引用</span>' : ''}${pv}`;
+}
+function rpVarsHtml() {
+  const used = rpUsedVars();
+  const chips = RP_BUILTINS.map(([k, label]) => `<span class="rp-chip" data-rc="copyPh" data-v="${esc(k)}" title="点击复制 {{${esc(k)}}}"><code>{{${esc(k)}}}</code>${esc(label)}</span>`).join('');
+  const cards = R.vars.map((v, i) => {
+    const st = rpVarState(i, used);
+    const mode = RP_VAR_MODES.map(([k, l, tip]) => `<button type="button" class="${v.mode === k ? 'on' : ''}" data-rc="varMode" data-ri="${i}" data-v="${k}" title="${tip}">${l}</button>`).join('');
+    const attrs = `spellcheck="false" data-rl="vars" data-ri="${i}" data-rf="value"`;
+    const val = v.mode === 'list'
+      ? `<textarea ${attrs} rows="${Math.min(6, Math.max(2, String(v.value || '').split('\n').length))}" placeholder="a, b, c（逗号或换行分隔）">${esc(v.value)}</textarea>`
+      : `<input type="text" ${attrs} value="${esc(v.value)}" placeholder="${v.mode === 'increment' ? '起始值，默认 1' : '值，可留空'}">`;
+    return `<div class="rp-var${st.err ? ' bad' : ''}" data-vi="${i}">
+      <label class="rp-vname"><i>{{</i><input type="text" spellcheck="false" data-rl="vars" data-ri="${i}" data-rf="name" value="${esc(v.name)}" placeholder="变量名"><i>}}</i></label>
+      <span class="seg">${mode}</span>
+      <div class="val">${val}</div>
+      <button type="button" class="del" data-rc="del" data-rl="vars" data-ri="${i}" title="删除变量" aria-label="删除变量">${RP_ICON.trash}</button>
+      <div class="meta">${rpVarMetaHtml(i, st)}</div></div>`;
+  }).join('');
+  return `<div class="rp-sec">内置变量<span class="muted">点击复制，可粘贴到 URL、Query、请求头或 Body，每次请求单独取值</span></div>
+    <div class="rp-chips">${chips}</div>
+    <div class="rp-sec">自定义变量<span class="muted">用 {{变量名}} 引用</span></div>
+    <div class="rp-vars">${cards || '<div class="rp-vempty">还没有自定义变量。例如批量用不同的序列号请求，可添加一个「列表」变量 sn，在 Body 里写 {{sn}}。</div>'}</div>
+    <button type="button" class="rp-addvar" data-rc="addVar">${RP_ICON.plus}添加变量</button>`;
+}
+/** 输入时就地刷新变量卡片的校验与预览，不重建输入框以免丢焦点。 */
+function rpRefreshVarMeta() {
+  const used = rpUsedVars();
+  document.querySelectorAll('#rpEdit .rp-var').forEach((card) => {
+    const i = Number(card.dataset.vi), st = rpVarState(i, used);
+    card.classList.toggle('bad', !!st.err);
+    card.querySelector('.meta').innerHTML = rpVarMetaHtml(i, st);
+  });
+}
+/** 支持在 JSON 值位置直接写未加引号的 `{{$timestamp}}` 等占位符：格式化和语法校验时临时替成哨兵字符串。 */
+function rpFormatJson(text, space) {
+  try { return { text: JSON.stringify(JSON.parse(text), null, space), hasPh: RP_PH.test(text) }; } catch (_) {}
+  RP_PH.lastIndex = 0;
+  if (!RP_PH.test(text)) return null;
+  const saved = [];
+  const masked = text.replace(/"(?:\\.|[^"\\])*"|\{\{\s*(\$?[A-Za-z_][\w.-]*)((?:\s+[^\s}]+)*)\s*\}\}/g, (m) => {
+    if (m[0] === '"') return m;
+    const token = `__FAC_PH_${saved.length}__`;
+    saved.push(m);
+    return `"${token}"`;
+  });
+  try {
+    const out = JSON.stringify(JSON.parse(masked), null, space)
+      .replace(/"__FAC_PH_(\d+)__"/g, (_, i) => saved[Number(i)]);
+    return { text: out, hasPh: true };
+  } catch (_) { return null; }
+}
+function rpBodyHint() {
+  const el = $('#rpBodyHint');
+  if (!el) return;
+  const t = R.body.trim();
+  if (!t) { el.textContent = ''; return; }
+  const skipNote = R.method === 'GET' || R.method === 'HEAD' ? `（当前是 ${R.method}，Body 不会随请求发送）` : '';
+  if (t[0] !== '{' && t[0] !== '[') { el.textContent = '纯文本' + skipNote; return; }
+  const parsed = rpFormatJson(t, 0);
+  RP_PH.lastIndex = 0;
+  el.textContent = (parsed ? (parsed.hasPh ? 'JSON ✓（含变量）' : 'JSON ✓') : 'JSON 格式有误') + skipNote;
+}
+function rpOnInput(ev) {
+  const t = ev.target;
+  if (!(t instanceof Element) || !R) return;
+  if (t.id === 'rpUrl') { R.url = t.value; R.confirm = null; R.error = ''; rpRenderHead(); rpRenderWarn(); wbRenderBar(); return; }
+  if (t.id === 'rpMethod') { R.method = t.value; R.confirm = null; R.error = ''; rpRenderWarn(); rpBodyHint(); wbRenderBar(); return; }
+  if (t.id === 'rpBody') { R.body = t.value; rpBodyHint(); return; }
+  const d = t.dataset;
+  if (d.rp) {
+    if (t.type === 'checkbox') R.plan[d.rp] = t.checked;
+    else {
+      let v = Math.max(0, Math.round(Number(t.value) || 0));
+      if (ev.type === 'change') {
+        const lim = rpLimits();
+        if (d.rp === 'count') v = Math.min(lim.maxCount, Math.max(1, v));
+        else if (d.rp === 'intervalMs') v = Math.max(lim.minIntervalMs, v);
+        else if (d.rp === 'concurrency') v = Math.min(lim.maxConcurrency, Math.max(1, v));
+        else if (d.rp === 'durationS') v = Math.min(Math.round(lim.maxDurationMs / 1000), v);
+        t.value = String(v);
+      }
+      R.plan[d.rp] = v;
+    }
+    rpSavePrefs();
+    return;
+  }
+  if (!d.rl || d.ri == null) return;
+  const list = R[d.rl], row = list && list[Number(d.ri)];
+  if (!row) return;
+  if (t.type === 'checkbox') { row.on = t.checked; t.closest('tr').classList.toggle('off', !t.checked); }
+  else row[d.rf] = t.value;
+  if (d.rl === 'vars') {
+    rpSavePrefs();
+    rpRefreshVarMeta();
+    rpRenderHead(); rpRenderWarn();
+  }
+  if (d.rl === 'headers') {
+    if (d.rf === 'k') {
+      const tr = t.closest('tr'), valInput = tr && tr.querySelector('[data-rf="v"]');
+      const isAuto = R.signMode === 'app' && RP_SIGN_HEADERS.has(t.value.trim().toLowerCase());
+      if (tr && valInput && tr.classList.contains('auto') !== isAuto) {
+        tr.classList.toggle('auto', isAuto);
+        tr.title = isAuto ? 'App 签名模式下发送时自动生成' : '';
+        valInput.readOnly = isAuto;
+        valInput.value = isAuto ? '（发送时自动生成）' : row.v;
+      }
+    }
+    if (d.rf === 'k' || d.rf === 'on') rpRenderWarn();
+  }
+  if (ev.type === 'change' || d.rf === 'on' || d.rf === 'k' || d.rf === 'name') rpRenderTabs();
+}
+function rpStopNow() {
+  if (!R || !R.running) return;
+  R.wantStop = true;
+  rpRenderLine();
+  if (R.job) replayApi('stop', { job: R.job }).catch(() => {});
+}
+async function rpCopyDraftCurl() {
+  if (!R) return;
+  const rawUrl = rpFullUrl();
+  let url = rawUrl;
+  let headers = rpOnHeaders().map(({ k, v }) => ({ k, v }));
+  const tips = [];
+  if (R.signMode === 'app') {
+    try {
+      const d = await replayApi('sign', {
+        url: rawUrl,
+        headers: headers.map(({ k, v }) => ({ name: k, value: v })),
+        vars: R.vars.filter((v) => v.name),
+      });
+      url = d.url || rawUrl;
+      headers = d.headers.map((h) => ({ k: h.name, v: h.value }));
+      if (d.missing && d.missing.length) tips.push('签名字段缺少 ' + d.missing.join(', '));
+    } catch (err) {
+      return toast('生成签名失败：' + err.message, 4500);
+    }
+  } else if (R.signMode === 'none') {
+    headers = headers.filter(({ k }) => k.toLowerCase() !== 'x-sign');
+  }
+  await copyText(
+    buildCurl({ method: R.method, url, headers, body: R.body }),
+    tips.length ? `已复制 cURL（注意：${tips[0]}）` : '已复制当前编辑的 cURL',
+  );
+}
+function rpOnClick(ev) {
+  const t = ev.target instanceof Element ? ev.target.closest('[data-rc],[data-rt],[data-rs],[data-ro],[data-rd],#rpSend,#rpBatch,#rpStop') : null;
+  if (!t) return;
+  const d = t.dataset;
+  if (t.id === 'rpSend') return rpRun(false);
+  if (t.id === 'rpBatch') return rpRun(true);
+  if (t.id === 'rpStop') return rpStopNow();
+  if (d.rt) { R.tab = d.rt; rpRenderTabs(); rpRenderEdit(); return; }
+  if (d.rs) { R.signMode = d.rs; rpSavePrefs(); rpRenderLine(); rpRenderWarn(); if (R.tab === 'headers') rpRenderEdit(); return; }
+  if (d.ro != null) { R.sel = Number(d.ro); rpRenderOut(); return; }
+  if (d.rd) { R.detTab = d.rd; rpRenderOut(); return; }
+  switch (d.rc) {
+    case 'dupTab': wbAddTab(rpMakeTab({ ...rpTabData(R), name: R.name ? R.name + ' 副本' : '' })); break;
+    case 'cfg': rpOpenSettings(); break;
+    case 'copyDraftCurl': rpCopyDraftCurl(); break;
+    case 'add': R[d.rl].push({ on: true, k: '', v: '' }); rpRenderTabs(); rpRenderEdit(); break;
+    case 'addVar': {
+      R.vars.push({ name: '', mode: 'fixed', value: '' });
+      rpSavePrefs(); rpRenderEdit();
+      const inputs = document.querySelectorAll('#rpEdit [data-rl="vars"][data-rf="name"]');
+      const last = inputs[inputs.length - 1];
+      if (last) { last.scrollIntoView({ block: 'nearest' }); last.focus(); }
+      break;
+    }
+    case 'varMode': {
+      const v = R.vars[Number(d.ri)];
+      if (!v || v.mode === d.v) break;
+      v.mode = d.v;
+      rpSavePrefs(); rpRenderEdit(); rpRenderHead(); rpRenderWarn();
+      break;
+    }
+    case 'copyPh': copyText(`{{${d.v}}}`, `已复制 {{${d.v}}}`); break;
+    case 'del': R[d.rl].splice(Number(d.ri), 1); if (d.rl === 'vars') rpSavePrefs(); rpRenderTabs(); rpRenderEdit(); rpRenderHead(); rpRenderWarn(); break;
+    case 'fmt': case 'min': {
+      const f = rpFormatJson(R.body, d.rc === 'fmt' ? 2 : 0);
+      if (!f) toast('Body 不是有效的 JSON');
+      else { R.body = f.text; rpRenderEdit(); }
+      break;
+    }
+    case 'token': {
+      const T = R;
+      rpLatestToken(T).then((tk) => {
+        if (!tk) { toast('日志页里没有找到同设备带 Authorization 的请求（需保持日志页打开）', 3500); return; }
+        const row = T.headers.find((h) => h.k.toLowerCase() === 'authorization');
+        if (row && row.v === tk.value && row.on) { toast('已经是同设备最新的 Token'); return; }
+        if (row) { row.v = tk.value; row.on = true; } else T.headers.push({ on: true, k: 'Authorization', v: tk.value });
+        if (T === R) { rpRenderTabs(); if (R.tab === 'headers') rpRenderEdit(); }
+        wbSaveSoon();
+        toast(`已换成 ${fmtClock(tk.t)} 那次请求的 Token`);
+      });
+      break;
+    }
+    case 'batch': rpRun(true); break;
+    case 'confirm': { const b = R.confirm && R.confirm.batch; R.confirm = null; rpRun(!!b, true); break; }
+    case 'cancelConfirm': R.confirm = null; rpRenderWarn(); break;
+    case 'jfold': case 'jopen': {
+      const r = rpSelResult();
+      if (!r || !r._jst) break;
+      r._jst.def = d.rc === 'jfold' ? 1 : 99;
+      r._jst.ov.clear();
+      rpRenderRespTree(r);
+      break;
+    }
+    case 'copyResp': { const r = rpSelResult(); if (r && r.responseBody != null) copyText(r.responseBody); break; }
+    case 'copySentCurl': {
+      const r = rpSelResult();
+      if (r && r.requestHeaders) copyText(buildCurl({ method: r.method, url: r.url, headers: r.requestHeaders.map((h) => ({ k: h.name, v: h.value })), body: r.method === 'GET' || r.method === 'HEAD' ? '' : r.requestBody }), '已复制本次请求的 cURL');
+      break;
+    }
+  }
+}
+/** 向日志页查询同一会话或同一 X-Device-ID 下时间最新的 Authorization。 */
+async function rpLatestToken(T) {
+  const deviceId = (T.headers.find((h) => h.k.toLowerCase() === 'x-device-id') || {}).v || '';
+  const q = { ref: (T.src && T.src.ref) || '', deviceId };
+  if (!q.ref && !deviceId) return null;
+  try {
+    if (window.__facHost && window.flutter_inappwebview?.callHandler) {
+      return (await window.flutter_inappwebview.callHandler('facReplayLatestToken', q)) || null;
+    }
+    return (window.opener && typeof window.opener.__facLatestToken === 'function' && window.opener.__facLatestToken(q)) || null;
+  } catch (_) { return null; }
+}
+/** Query 编码时保留 {{占位符}}，由桌面端发送前替换并编码。 */
+function rpEnc(s) {
+  s = String(s);
+  let out = '', last = 0;
+  s.replace(RP_PH, (m, ...a) => {
+    const off = a[a.length - 2];
+    out += encodeURIComponent(s.slice(last, off)) + m;
+    last = off + m.length;
+    return m;
+  });
+  return out + encodeURIComponent(s.slice(last));
+}
+function rpFullUrl() {
+  const q = R.query.filter((r) => r.on && r.k !== '').map((r) => `${rpEnc(r.k)}=${rpEnc(r.v)}`).join('&');
+  return q ? `${R.url}${R.url.includes('?') ? '&' : '?'}${q}` : R.url;
+}
+function rpPayload(batch, confirmed) {
+  const p = R.plan;
+  const plan = batch
+    ? { count: Math.max(1, Math.round(p.count) || 1), intervalMs: Math.round(p.intervalMs) || 0, concurrency: Math.max(1, Math.round(p.concurrency) || 1), durationMs: Math.round((p.durationS || 0) * 1000), stopOnFail: !!p.stopOnFail }
+    : { count: 1 };
+  return {
+    request: {
+      method: R.method, url: rpFullUrl(), signMode: R.signMode, body: R.body,
+      headers: R.headers.map((h) => ({ name: h.k, value: h.v, enabled: h.on })),
+      vars: R.vars.filter((v) => v.name),
+    },
+    plan, confirmed: !!confirmed,
+  };
+}
+/** 只在 T 是当前标签时重绘；后台标签运行时只刷新标签栏状态。 */
+function rpPaint(T, all) {
+  wbRenderBar();
+  if (T !== R) return;
+  rpRenderLine(); rpRenderWarn(); rpRenderOut();
+  if (all || R.tab === 'batch') rpRenderEdit();
+}
+async function rpRun(batch, confirmed = false) {
+  const T = R;
+  if (!T || T.running) return;
+  if (!/^https?:\/\//i.test(rpPreviewText(T.url.trim()))) { T.error = 'URL 必须以 http:// 或 https:// 开头'; rpRenderWarn(); return; }
+  const payload = rpPayload(batch, confirmed);
+  const abort = new AbortController();
+  Object.assign(T, { error: '', confirm: null, running: true, wantStop: false, abort, job: null, results: [], done: null, total: payload.plan.count, sel: null, batch, startedAt: Date.now() });
+  rpPaint(T);
+  try {
+    const resp = await fetch('/api/replay/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: abort.signal });
+    if (!resp.ok) {
+      let data = {};
+      try { data = await resp.json(); } catch (_) {}
+      if (resp.status === 409 && data.needConfirm) T.confirm = { batch, text: data.error };
+      else T.error = data.error || `发送失败：HTTP ${resp.status}`;
+    } else {
+      const reader = resp.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) { buf += dec.decode(); break; }
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i);
+          buf = buf.slice(i + 1);
+          if (line.trim()) rpOnLine(T, JSON.parse(line));
+        }
+      }
+      if (buf.trim()) rpOnLine(T, JSON.parse(buf));
+      if (!T.done && !abort.signal.aborted) T.error = '连接中断，结果可能不完整';
+    }
+  } catch (err) {
+    if (!abort.signal.aborted) T.error = '发送失败：' + err.message;
+  }
+  cancelAnimationFrame(T._frame); T._frame = 0;
+  T.running = false; T.wantStop = false; T.abort = null; T.job = null;
+  rpPaint(T);
+}
+function rpOnLine(T, m) {
+  if (m.type === 'start') {
+    T.job = m.job;
+    T.total = m.plan.count;
+    if (T.wantStop) replayApi('stop', { job: m.job }).catch(() => {});
+  } else if (m.type === 'result') {
+    T.results.push(m);
+    if (T.sel == null) T.sel = m.index;
+  } else if (m.type === 'done') T.done = m;
+  if (!T._frame) T._frame = requestAnimationFrame(() => { T._frame = 0; wbRenderBar(); if (T === R) rpRenderOut(); });
+}
+/** 停止某个标签上的运行（关闭标签、关闭窗口时）。 */
+function rpStopTab(T, keepalive) {
+  if (!T || !T.running) return;
+  T.wantStop = true;
+  if (T.job) {
+    fetch('/api/replay/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: T.job }), keepalive: !!keepalive }).catch(() => {});
+  }
+  if (T.abort) T.abort.abort();
+}
+const rpSelResult = () => R.results.find((r) => r.index === R.sel) || null;
+function rpRenderRespTree(r) {
+  const box = $('#rpOut [data-jt="rp:0"]');
+  if (!box || !r._jp || !r._jst) return;
+  const pane = box.parentElement, top = pane ? pane.scrollTop : 0;
+  box.innerHTML = jTreeHtml(jsonLines(r._jp, r._jst, 20000), 'rp:0');
+  if (pane) pane.scrollTop = top;
+}
+/** 行级 LCS 差异；过大时返回 null。 */
+function lineDiff(a, b) {
+  const A = a.split('\n'), B = b.split('\n'), n = A.length, m = B.length;
+  if (n * m > 4e6) return null;
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { out.push([' ', A[i]]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push(['-', A[i++]]);
+    else out.push(['+', B[j++]]);
+  }
+  while (i < n) out.push(['-', A[i++]]);
+  while (j < m) out.push(['+', B[j++]]);
+  return out;
+}
+function rpStats() {
+  const rs = R.results, ms = rs.map((r) => r.ms).sort((a, b) => a - b);
+  const ok = rs.filter((r) => r.ok).length;
+  const dist = new Map();
+  for (const r of rs) {
+    const k = r.error ? '网络错误' : `HTTP ${r.status}${r.bizCode != null ? ' · 业务码 ' + r.bizCode : ''}`;
+    const cur = dist.get(k) || { n: 0, ok: r.ok };
+    cur.n++;
+    dist.set(k, cur);
+  }
+  return {
+    n: rs.length, ok, fail: rs.length - ok,
+    avg: ms.length ? ms.reduce((a, b) => a + b, 0) / ms.length : null,
+    p50: percentile(ms, 0.5), p95: percentile(ms, 0.95), max: ms.length ? ms[ms.length - 1] : null,
+    dist: [...dist.entries()].sort((a, b) => b[1].n - a[1].n),
+  };
+}
+function rpRenderOut() {
+  const el = $('#rpOut');
+  if (!el || !R) return;
+  if (!R.running && !R.results.length && !R.done) {
+    el.innerHTML = `<div class="rp-empty">点「发送」发一次请求；在「批量」页设置次数、间隔和并发后点「批量运行」。<br>请求由桌面端直接发出，不经过手机。</div>`;
+    return;
+  }
+  const resBox = el.querySelector('.rp-res'), detBox = el.querySelector('.rp-det .rp-pane');
+  const keep = [resBox ? resBox.scrollTop : 0, detBox ? detBox.scrollTop : 0];
+  const s = rpStats();
+  const elapsed = R.done ? R.done.elapsedMs : Date.now() - R.startedAt;
+  const status = R.running ? (R.wantStop ? '停止中…' : '运行中') : R.done && R.done.stopReason ? R.done.stopReason : '已完成';
+  const sum = `<div class="rp-sum"><span>${esc(status)}</span><span>进度 <b>${s.n}</b> / ${R.total}</span>
+    <span>成功 <b>${s.ok}</b></span><span>失败 <b style="color:${s.fail ? 'var(--error)' : 'inherit'}">${s.fail}</b></span>
+    <span>成功率 <b>${pct(s.ok, s.n)}</b></span><span>平均 <b>${fmtMs(s.avg)}</b></span><span>P50 <b>${fmtMs(s.p50)}</b></span>
+    <span>P95 <b>${fmtMs(s.p95)}</b></span><span>最大 <b>${fmtMs(s.max)}</b></span><span>总耗时 <b>${fmtMs(elapsed)}</b></span>
+    ${s.dist.map(([k, v]) => `<span class="chip${v.ok ? '' : ' bad'}">${esc(k)} × ${v.n}</span>`).join('')}</div>
+    <div class="rp-prog"><i style="width:${R.total ? Math.min(100, (s.n * 100) / R.total) : 0}%"></i></div>`;
+  const rows = [...R.results].sort((a, b) => a.index - b.index);
+  const table = `<div class="rp-res"><table><thead><tr><th>#</th><th>开始</th><th>HTTP</th><th>业务码</th><th>耗时</th><th>大小</th><th>说明</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr class="${r.index === R.sel ? 'sel' : ''}" data-ro="${r.index}"><td>${r.index}</td><td>${fmtClock(r.startedAt)}</td>
+      <td class="${r.ok ? 'good' : 'bad'}">${r.status ?? '—'}</td><td>${esc(r.bizCode ?? '—')}</td><td>${fmtMs(r.ms)}</td><td>${fmtBytes(r.bytes || 0)}</td>
+      <td class="e" title="${esc(r.error || r.bizMessage || '')}">${esc(r.error || r.bizMessage || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  el.innerHTML = sum + table + `<div class="rp-det">${rpDetailHtml()}</div>`;
+  const nr = el.querySelector('.rp-res'), nd = el.querySelector('.rp-det .rp-pane');
+  if (nr) nr.scrollTop = keep[0];
+  if (nd) nd.scrollTop = keep[1];
+}
+function rpDetailHtml() {
+  const r = rpSelResult();
+  if (!r) return `<div class="rp-empty">${R.running ? '等待结果…' : '没有已完成的请求结果'}</div>`;
+  if (r._jp === undefined) {
+    const pj = !r.responseTruncated && r.responseBody ? parseJson(r.responseBody) : null;
+    r._jp = pj ? pj.v : null;
+    if (pj) r._jst = { def: 99, ov: new Map() };
+  }
+  const hasTree = R.detTab === 'resp' && r._jp != null;
+  const canDiff = !!(R.src && R.src.hasResp);
+  if (R.detTab === 'diff' && !canDiff) R.detTab = 'resp';
+  const tabs = [['resp', '响应'], ['req', '实际请求'], ['rhead', '响应头'], ...(canDiff ? [['diff', '对比原响应']] : [])];
+  const head = `<div class="rp-tabs">${tabs.map(([k, l]) => `<button type="button" class="${R.detTab === k ? 'on' : ''}" data-rd="${k}">${l}</button>`).join('')}
+    <span class="spacer"></span>
+    ${hasTree ? '<button type="button" data-rc="jfold">折叠 JSON</button><button type="button" data-rc="jopen">展开 JSON</button>' : ''}
+    <button type="button" data-rc="copyResp" ${r.responseBody == null ? 'disabled' : ''}>复制响应</button>
+    <button type="button" data-rc="copySentCurl" ${r.requestHeaders ? '' : 'disabled'}>复制本次 cURL</button></div>`;
+  if (!r.requestHeaders) return head + `<div class="rp-pane"><div class="rp-empty">第 ${r.index} 次：${esc(r.status ?? r.error ?? '')}<br>批量运行只保留前 20 次和失败请求的详情</div></div>`;
+  let meta = '', body;
+  if (R.detTab === 'req') {
+    const hs = r.requestHeaders.map((h) => `${h.name}: ${h.value}`).join('\n');
+    body = `<pre>${esc(`${r.method} ${r.url}\n\n${hs}${r.requestBody && r.method !== 'GET' && r.method !== 'HEAD' ? '\n\n' + pretty(r.requestBody) : ''}`)}</pre>`;
+  } else if (R.detTab === 'rhead') {
+    body = `<pre>${esc(r.responseHeaders.map((h) => `${h.name}: ${h.value}`).join('\n') || '（无）')}</pre>`;
+  } else if (R.detTab === 'diff') {
+    const before = pretty(String(R.src.responseBody ?? '')), after = pretty(r.responseBody || '');
+    if (before === after) body = '<div class="rp-empty">与原响应完全一致</div>';
+    else {
+      const diff = lineDiff(before, after);
+      if (!diff) body = '<div class="rp-empty">响应太大，无法逐行对比</div>';
+      else {
+        const add = diff.filter((x) => x[0] === '+').length, del = diff.filter((x) => x[0] === '-').length;
+        body = `<div class="rp-sum">原响应 → 本次：<b style="color:var(--t-socket)">+${add}</b> <b style="color:var(--error)">−${del}</b> 行</div>
+          <div class="rp-diff">${diff.map(([op, line]) => `<div class="${op === '+' ? 'add' : op === '-' ? 'del' : ''}">${op} ${esc(line)}</div>`).join('')}</div>`;
+      }
+    }
+  } else {
+    const line = r.error ? `错误：${r.error}` : `HTTP ${r.status} · ${fmtMs(r.ms)} · ${fmtBytes(r.bytes || 0)}${r.bizCode != null ? ` · 业务码 ${r.bizCode}` : ''}${r.bizMessage ? ` · ${r.bizMessage}` : ''}${r.responseTruncated ? ' · 响应较大，只保留了前一部分' : ''}`;
+    meta = `<div class="rp-meta">${esc(line)}</div>`;
+    body = r._jp != null
+      ? `<div class="jtree" data-jt="rp:0">${jTreeHtml(jsonLines(r._jp, r._jst, 20000), 'rp:0')}</div>`
+      : `<pre>${esc(pretty(r.responseBody || ''))}</pre>`;
+  }
+  return head + meta + `<div class="rp-pane">${body}</div>`;
+}
+/* ===================== 接口调试窗口：多标签工作台 ===================== */
+const WB_KEY = 'flutter-app-console-replay-wb';
+const WB_MAX_TABS = 40;
+const WBS = { tabs: [], seq: 0, cfg: null, cfgErr: '', saveTimer: 0 };
+const rpClone = (v) => JSON.parse(JSON.stringify(v));
+/** 标签里需要保存、复制的内容（不含运行结果）。 */
+function rpTabData(T) {
+  return rpClone({
+    name: T.name, origin: T.origin, src: T.src, method: T.method, url: T.url, query: T.query,
+    headers: T.headers, body: T.body, notes: T.notes, signMode: T.signMode, vars: T.vars, plan: T.plan, tab: T.tab,
+  });
+}
+function rpMakeTab(d = {}) {
+  const p = rpPrefs();
+  const saved = ['app', 'raw', 'none'].includes(p.signMode) ? p.signMode : 'app';
+  const query = Array.isArray(d.query) ? d.query : [];
+  const body = String(d.body ?? '');
+  return {
+    id: ++WBS.seq, name: String(d.name || ''), origin: d.origin || 'blank', src: d.src || null,
+    method: RP_METHODS.includes(String(d.method || '').toUpperCase()) ? String(d.method).toUpperCase() : 'GET',
+    url: String(d.url || ''), query, headers: Array.isArray(d.headers) ? d.headers : [], body,
+    notes: Array.isArray(d.notes) ? d.notes : [],
+    signMode: ['app', 'raw', 'none'].includes(d.signMode) ? d.signMode : saved,
+    vars: rpClone(Array.isArray(d.vars) ? d.vars : Array.isArray(p.vars) ? p.vars : []),
+    plan: { count: 10, intervalMs: 500, concurrency: 1, durationS: 0, stopOnFail: false, ...(p.plan || {}), ...(d.plan || {}) },
+    tab: ['query', 'headers', 'body', 'vars', 'batch'].includes(d.tab) ? d.tab : body ? 'body' : query.length ? 'query' : 'headers',
+    cfg: WBS.cfg, cfgErr: WBS.cfgErr, running: false, wantStop: false, abort: null, job: null,
+    results: [], done: null, total: 0, sel: null, detTab: 'resp', confirm: null, error: '', batch: false, startedAt: 0,
+  };
+}
+function wbSaveSoon() {
+  if (!WB) return;
+  clearTimeout(WBS.saveTimer);
+  WBS.saveTimer = setTimeout(wbSave, 300);
+}
+function wbSave() {
+  clearTimeout(WBS.saveTimer);
+  try {
+    localStorage.setItem(WB_KEY, JSON.stringify({ active: WBS.tabs.indexOf(R), tabs: WBS.tabs.map(rpTabData) }));
+  } catch (_) {
+    // 存储满了：去掉原响应再试一次。
+    try { localStorage.setItem(WB_KEY, JSON.stringify({ active: WBS.tabs.indexOf(R), tabs: WBS.tabs.map((t) => ({ ...rpTabData(t), src: t.src && { ...t.src, responseBody: '', hasResp: false } })) })); } catch (_) {}
+  }
+}
+function wbTabLabel(T) {
+  if (T.name) return T.name;
+  const u = rpPreviewText(T.url || '');
+  try {
+    const x = new URL(u);
+    const seg = x.pathname.split('/').filter(Boolean).slice(-2).join('/');
+    return seg ? '/' + seg : x.host;
+  } catch (_) { return u.trim() || '新请求'; }
+}
+function wbRenderBar() {
+  const bar = $('#wbTabs');
+  if (!bar || bar.querySelector('.wb-rename')) return;
+  bar.innerHTML = WBS.tabs.map((T) => {
+    const last = T.results.length ? T.results[T.results.length - 1] : null;
+    const st = T.running ? '<i class="st run" title="运行中"></i>' : last ? `<i class="st ${T.results.every((r) => r.ok) ? 'ok' : 'bad'}" title="${last.status ?? last.error ?? ''}"></i>` : '';
+    return `<div class="wb-tab${T === R ? ' on' : ''}" data-wt="${T.id}" title="${esc(T.method + ' ' + rpPreviewText(T.url || ''))}">
+      <span class="m m-${T.method.toLowerCase()}">${T.method}</span><span class="nm">${esc(wbTabLabel(T))}</span>${st}
+      <button type="button" class="x" data-wx="${T.id}" title="关闭标签" aria-label="关闭标签">${RP_ICON.close}</button></div>`;
+  }).join('') + `<button type="button" class="wb-new" data-wc="new" title="新建空白请求">${RP_ICON.plus}</button>`;
+  const on = bar.querySelector('.wb-tab.on');
+  if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  document.title = R ? `${wbTabLabel(R)} · 接口调试` : '接口调试';
+}
+function wbActivate(T) {
+  if (!T) return;
+  R = T;
+  rpRenderAll();
+  wbRenderBar();
+  wbSaveSoon();
+}
+function wbAddTab(T) {
+  if (WBS.tabs.length >= WB_MAX_TABS) { toast(`最多同时打开 ${WB_MAX_TABS} 个标签，请先关掉一些`, 3500); return null; }
+  const at = R ? WBS.tabs.indexOf(R) + 1 : WBS.tabs.length;
+  WBS.tabs.splice(at, 0, T);
+  wbActivate(T);
+  return T;
+}
+function wbCloseTab(T) {
+  const i = WBS.tabs.indexOf(T);
+  if (i < 0) return;
+  rpStopTab(T);
+  WBS.tabs.splice(i, 1);
+  if (!WBS.tabs.length) WBS.tabs.push(rpMakeTab());
+  if (T === R) wbActivate(WBS.tabs[Math.min(i, WBS.tabs.length - 1)]);
+  else { wbRenderBar(); wbSaveSoon(); }
+}
+/** 日志页或桌面端送来的草稿：同一条日志已打开过就直接切过去。 */
+window.__facWbAdd = function (draft) {
+  if (!WB || !draft || typeof draft !== 'object') return false;
+  const ref = draft.src && draft.src.ref;
+  const same = ref && WBS.tabs.find((t) => t.src && t.src.ref === ref);
+  if (same) { wbActivate(same); return true; }
+  // 只有一个没动过的空白标签时，直接用它。
+  const blank = WBS.tabs.length === 1 && WBS.tabs[0].origin === 'blank' && !WBS.tabs[0].url && !WBS.tabs[0].running && !WBS.tabs[0].results.length ? WBS.tabs[0] : null;
+  const T = rpMakeTab(draft);
+  if (blank) { WBS.tabs.splice(0, 1, T); wbActivate(T); } else wbAddTab(T);
+  return true;
+};
+
+/* ---------- cURL 解析 ---------- */
+/** 按 POSIX shell 规则拆分参数；兼容 Chrome「Copy as cURL (cmd)」的 ^ 转义。 */
+function shellSplit(s) {
+  s = String(s).replace(/\r\n/g, '\n');
+  if (/\^"/.test(s)) s = s.replace(/\^\n/g, ' ').replace(/\^(.)/g, '$1');
+  s = s.replace(/\\\n/g, ' ');
+  const out = [];
+  let cur = null, i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) { if (cur !== null) { out.push(cur); cur = null; } i++; continue; }
+    if (cur === null) cur = '';
+    if (c === "'") {
+      const j = s.indexOf("'", i + 1);
+      if (j < 0) throw Error('单引号没有闭合');
+      cur += s.slice(i + 1, j); i = j + 1; continue;
+    }
+    if (c === '$' && s[i + 1] === "'") {
+      i += 2;
+      const map = { n: '\n', t: '\t', r: '\r', '\\': '\\', "'": "'", '"': '"', '0': '\0' };
+      while (i < s.length && s[i] !== "'") {
+        if (s[i] === '\\') {
+          const n = s[i + 1];
+          if (n in map) { cur += map[n]; i += 2; continue; }
+          if (n === 'x') { cur += String.fromCharCode(parseInt(s.substr(i + 2, 2), 16)); i += 4; continue; }
+          if (n === 'u') { cur += String.fromCharCode(parseInt(s.substr(i + 2, 4), 16)); i += 6; continue; }
+          cur += n; i += 2; continue;
+        }
+        cur += s[i++];
+      }
+      if (i >= s.length) throw Error('$\'…\' 没有闭合');
+      i++; continue;
+    }
+    if (c === '"') {
+      i++;
+      while (i < s.length && s[i] !== '"') {
+        if (s[i] === '\\' && /["\\$`]/.test(s[i + 1])) { cur += s[i + 1]; i += 2; continue; }
+        cur += s[i++];
+      }
+      if (i >= s.length) throw Error('双引号没有闭合');
+      i++; continue;
+    }
+    if (c === '\\' && i + 1 < s.length) { cur += s[i + 1]; i += 2; continue; }
+    cur += c; i++;
+  }
+  if (cur !== null) out.push(cur);
+  return out;
+}
+const CURL_NOARG = new Set(['-s', '--silent', '-S', '--show-error', '-k', '--insecure', '-L', '--location', '--location-trusted', '-v', '--verbose',
+  '-i', '--include', '--compressed', '-g', '--globoff', '-#', '--progress-bar', '-f', '--fail', '--fail-with-body', '--http1.0', '--http1.1', '--http2',
+  '--http2-prior-knowledge', '--http3', '-N', '--no-buffer', '-O', '--remote-name', '-J', '--remote-header-name', '-j', '--junk-session-cookies', '--raw',
+  '--tr-encoding', '-4', '-6', '--ipv4', '--ipv6', '-n', '--netrc', '-q', '--no-keepalive', '--ssl-no-revoke', '--path-as-is', '--no-progress-meter', '-Z', '--parallel']);
+const CURL_SKIPARG = new Set(['-o', '--output', '-m', '--max-time', '--connect-timeout', '-x', '--proxy', '-w', '--write-out', '--retry', '--retry-delay',
+  '--retry-max-time', '-c', '--cookie-jar', '--cacert', '--capath', '--cert', '-E', '--key', '--cert-type', '--key-type', '--resolve', '--limit-rate', '-r', '--range',
+  '--interface', '--max-redirs', '-U', '--proxy-user', '--connect-to', '--dns-servers', '-z', '--time-cond', '-K', '--config', '--unix-socket',
+  '-y', '--speed-time', '-Y', '--speed-limit', '--tls-max', '--ciphers', '--proto', '--proto-redir', '-D', '--dump-header', '--trace', '--trace-ascii', '--stderr']);
+const CURL_SHORT_ARG = 'XHdbAeuoFxmwcrDTEKzyY';
+/** 把 cURL 命令解析成请求；不支持的参数在 notes 里说明。 */
+function parseCurl(text) {
+  const tk = shellSplit(String(text).trim());
+  if (!tk.length || !/^curl(\.exe)?$/i.test(tk[0])) throw Error('不是 cURL 命令');
+  let method = '', url = '', get = false, head = false, json = false, urlencoded = false;
+  const headers = [], data = [], notes = [];
+  const has = (k) => headers.some((h) => h.k.toLowerCase() === k);
+  for (let i = 1; i < tk.length; i++) {
+    let a = tk[i], v;
+    if (a.startsWith('--') && a.includes('=')) { v = a.slice(a.indexOf('=') + 1); a = a.slice(0, a.indexOf('=')); }
+    else if (/^-[A-Za-z]./.test(a) && CURL_SHORT_ARG.includes(a[1])) { v = a.slice(2); a = a.slice(0, 2); }
+    const take = () => {
+      if (v !== undefined) return v;
+      if (i + 1 >= tk.length) throw Error(`${a} 缺少参数`);
+      return tk[++i];
+    };
+    switch (a) {
+      case '-X': case '--request': method = take().toUpperCase(); break;
+      case '-H': case '--header': {
+        const h = take(), k = h.indexOf(':');
+        if (k > 0) headers.push({ on: true, k: h.slice(0, k).trim(), v: h.slice(k + 1).trim() });
+        else if (h.endsWith(';')) headers.push({ on: true, k: h.slice(0, -1).trim(), v: '' });
+        break;
+      }
+      case '-d': case '--data': case '--data-ascii': case '--data-binary': case '--data-raw': {
+        const d = take();
+        if (a !== '--data-raw' && d.startsWith('@')) notes.push(`${a} ${d} 引用了本地文件，已按原文填入 Body，需要手动替换`);
+        data.push(a === '--data-binary' || a === '--data-raw' ? d : d.replace(/[\r\n]/g, ''));
+        urlencoded = true;
+        break;
+      }
+      case '--data-urlencode': {
+        const d = take(), eq = d.indexOf('=');
+        data.push(eq > 0 ? d.slice(0, eq) + '=' + encodeURIComponent(d.slice(eq + 1)) : encodeURIComponent(eq === 0 ? d.slice(1) : d));
+        urlencoded = true;
+        break;
+      }
+      case '--json': data.push(take()); json = true; break;
+      case '-F': case '--form': case '--form-string': take(); notes.push('表单上传（-F）暂不支持，已忽略表单字段'); break;
+      case '-u': case '--user': {
+        const u = take();
+        headers.push({ on: true, k: 'Authorization', v: 'Basic ' + btoa(unescape(encodeURIComponent(u))) });
+        break;
+      }
+      case '-b': case '--cookie': {
+        const c = take();
+        if (c.includes('=')) headers.push({ on: true, k: 'Cookie', v: c });
+        else notes.push(`-b ${c} 是 Cookie 文件，已忽略`);
+        break;
+      }
+      case '-A': case '--user-agent': headers.push({ on: true, k: 'User-Agent', v: take() }); break;
+      case '-e': case '--referer': headers.push({ on: true, k: 'Referer', v: take() }); break;
+      case '-G': case '--get': get = true; break;
+      case '-I': case '--head': head = true; break;
+      case '--url': url = take(); break;
+      default:
+        if (CURL_SKIPARG.has(a)) { take(); break; }
+        if (CURL_NOARG.has(a)) break;
+        if (a.length > 1 && a.startsWith('-')) { notes.push(`已忽略不支持的参数 ${a}`); break; }
+        if (!url) url = a;
+        else notes.push(`多余的参数 ${a} 已忽略`);
+    }
+  }
+  if (!url) throw Error('cURL 里没有找到 URL');
+  if (!/^[a-z][\w+.-]*:\/\//i.test(url)) url = 'http://' + url;
+  let body = data.join('&');
+  if (get || head) {
+    if (body) url += (url.includes('?') ? '&' : '?') + body;
+    body = '';
+  }
+  if (json) {
+    if (!has('content-type')) headers.push({ on: true, k: 'Content-Type', v: 'application/json' });
+    if (!has('accept')) headers.push({ on: true, k: 'Accept', v: 'application/json' });
+  } else if (body && urlencoded && !has('content-type')) {
+    // curl 默认按表单发；Body 明显是 JSON 时多半是漏写了请求头。
+    const j = parseJson(body);
+    headers.push({ on: true, k: 'Content-Type', v: j && j.v && typeof j.v === 'object' ? 'application/json' : 'application/x-www-form-urlencoded' });
+  }
+  if (!method) method = head ? 'HEAD' : body ? 'POST' : 'GET';
+  return { method, url, headers, body, notes };
+}
+/** cURL → 工作台草稿：JSON Body 自动格式化，带 App 签名头时沿用上次的签名方式。 */
+function rpDraftFromCurl(text) {
+  const c = parseCurl(text);
+  const { base, query } = rpSplitUrl(c.url);
+  let body = c.body;
+  const bj = body ? parseJson(body) : null;
+  if (bj && bj.v && typeof bj.v === 'object') body = JSON.stringify(bj.v, null, 2);
+  const appSign = c.headers.some(({ k }) => RP_SIGN_HEADERS.has(k.toLowerCase()));
+  if (!RP_METHODS.includes(c.method)) c.notes.push(`不支持的方法 ${c.method}，已改成 GET`);
+  return { origin: 'curl', method: c.method, url: base, query, headers: c.headers, body, notes: c.notes, signMode: appSign ? '' : 'raw' };
+}
+const looksLikeCurl = (s) => /^\s*curl(\.exe)?\s/i.test(String(s || ''));
+/** 粘贴的 cURL 新开一个标签（当前是没动过的空白标签时直接填进去）。 */
+function wbImportCurl(text) {
+  let draft;
+  try { draft = rpDraftFromCurl(text); } catch (err) { toast('无法识别 cURL：' + err.message, 4000); return false; }
+  const cur = R;
+  const blank = cur && cur.origin === 'blank' && !cur.url.trim() && !cur.body.trim() && !cur.headers.length && !cur.running && !cur.results.length;
+  const T = rpMakeTab(draft);
+  if (blank) { WBS.tabs.splice(WBS.tabs.indexOf(cur), 1, T); wbActivate(T); } else if (!wbAddTab(T)) return false;
+  toast(draft.notes.length ? `已从 cURL 导入（${draft.notes[0]}）` : `已从 cURL 导入：${draft.method} ${wbTabLabel(T)}`, draft.notes.length ? 4500 : 2200);
+  return true;
+}
+function wbOpenCurlDialog() {
+  const dlg = $('#wbCurlDlg');
+  $('#wbCurlText').value = '';
+  $('#wbCurlHint').textContent = '支持 Chrome / Charles / Postman / Reqable 复制的 cURL（bash 与 Windows cmd 格式）';
+  dlg.showModal();
+  $('#wbCurlText').focus();
+}
+function wbRenameTab(T, el) {
+  const nm = el.querySelector('.nm');
+  if (!nm) return;
+  const input = document.createElement('input');
+  input.type = 'text'; input.className = 'wb-rename'; input.value = T.name || wbTabLabel(T); input.spellcheck = false;
+  nm.replaceWith(input);
+  input.focus(); input.select();
+  let done = false;
+  const commit = (ok) => {
+    if (done) return;
+    done = true;
+    if (ok) T.name = input.value.trim();
+    wbRenderBar(); wbSaveSoon();
+  };
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); commit(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); }
+  });
+  input.addEventListener('blur', () => commit(true));
+}
+function wbBoot() {
+  const root = document.createElement('div');
+  root.id = 'wbRoot';
+  root.className = 'wb-root';
+  root.innerHTML = `<div class="wb-bar"><div class="wb-tabs" id="wbTabs"></div>
+      <button type="button" class="ic wb-tool" data-wc="curl" title="粘贴 cURL 命令新建请求（也可以在 URL 栏或空白处直接粘贴）">${RP_ICON.curl}导入 cURL</button></div>
+    <dialog id="wbCurlDlg" class="wb-dlg"><b>导入 cURL</b>
+      <textarea id="wbCurlText" spellcheck="false" placeholder="curl 'https://api.example.com/v1/x' -H 'Authorization: Bearer …' --data-raw '{…}'"></textarea>
+      <div class="wb-dlg-f"><span class="muted" id="wbCurlHint"></span><span class="spacer"></span>
+        <button type="button" data-wc="curlCancel">取消</button><button type="button" class="primary" data-wc="curlOk">导入（⌘ / Ctrl + Enter）</button></div></dialog>`;
+  document.body.appendChild(root);
+  ensureReplayDialog();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(WB_KEY) || 'null'); } catch (_) {}
+  if (saved && Array.isArray(saved.tabs)) for (const d of saved.tabs.slice(0, WB_MAX_TABS)) WBS.tabs.push(rpMakeTab(d));
+  if (!WBS.tabs.length) WBS.tabs.push(rpMakeTab());
+  R = WBS.tabs[Math.max(0, Math.min(WBS.tabs.length - 1, Number(saved && saved.active) || 0))];
+  rpRenderAll(); wbRenderBar();
+  root.addEventListener('click', (ev) => {
+    const t = ev.target instanceof Element ? ev.target : null;
+    if (!t) return;
+    const x = t.closest('[data-wx]');
+    if (x) { ev.stopPropagation(); wbCloseTab(WBS.tabs.find((T) => T.id === Number(x.dataset.wx))); return; }
+    const tab = t.closest('[data-wt]');
+    if (tab && !t.closest('.wb-rename')) { const T = WBS.tabs.find((y) => y.id === Number(tab.dataset.wt)); if (T && T !== R) wbActivate(T); return; }
+    const c = t.closest('[data-wc]');
+    if (!c) return;
+    switch (c.dataset.wc) {
+      case 'new': wbAddTab(rpMakeTab()); $('#rpUrl').focus(); break;
+      case 'curl': wbOpenCurlDialog(); break;
+      case 'curlCancel': $('#wbCurlDlg').close(); break;
+      case 'curlOk': if (wbImportCurl($('#wbCurlText').value)) $('#wbCurlDlg').close(); break;
+    }
+  });
+  root.addEventListener('dblclick', (ev) => {
+    const tab = ev.target instanceof Element ? ev.target.closest('[data-wt]') : null;
+    if (tab) wbRenameTab(WBS.tabs.find((y) => y.id === Number(tab.dataset.wt)), tab);
+    else if (ev.target instanceof Element && ev.target.closest('#wbTabs')) wbAddTab(rpMakeTab());
+  });
+  root.addEventListener('auxclick', (ev) => {
+    const tab = ev.button === 1 && ev.target instanceof Element ? ev.target.closest('[data-wt]') : null;
+    if (tab) wbCloseTab(WBS.tabs.find((y) => y.id === Number(tab.dataset.wt)));
+  });
+  $('#wbCurlText').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); if (wbImportCurl($('#wbCurlText').value)) $('#wbCurlDlg').close(); }
+  });
+  $('#wbCurlText').addEventListener('input', () => {
+    const v = $('#wbCurlText').value;
+    let hint = '支持 Chrome / Charles / Postman / Reqable 复制的 cURL（bash 与 Windows cmd 格式）';
+    if (v.trim()) {
+      try { const c = parseCurl(v); hint = `识别为 ${c.method} ${c.url.length > 80 ? c.url.slice(0, 80) + '…' : c.url} · ${c.headers.length} 个请求头${c.body ? ' · 有 Body' : ''}`; }
+      catch (err) { hint = '暂时无法识别：' + err.message; }
+    }
+    $('#wbCurlHint').textContent = hint;
+  });
+  // URL 栏粘贴 cURL：解析成请求；在非输入区域粘贴也一样。
+  document.addEventListener('paste', (ev) => {
+    const text = ev.clipboardData ? ev.clipboardData.getData('text/plain') : '';
+    if (!looksLikeCurl(text)) return;
+    const el = document.activeElement;
+    const field = el && /INPUT|TEXTAREA/.test(el.tagName);
+    if (field && el.id !== 'rpUrl') return;
+    ev.preventDefault();
+    wbImportCurl(text);
+  });
+  root.addEventListener('input', wbSaveSoon);
+  root.addEventListener('change', wbSaveSoon);
+  root.addEventListener('click', wbSaveSoon);
+  document.addEventListener('keydown', (ev) => {
+    const mod = ev.metaKey || ev.ctrlKey;
+    if (!mod || ev.altKey) return;
+    const k = ev.key.toLowerCase();
+    if (k === 't' && !ev.shiftKey) { ev.preventDefault(); wbAddTab(rpMakeTab()); $('#rpUrl').focus(); }
+    else if (k === 'tab' || ((k === ']' || k === '[') && ev.shiftKey)) {
+      const i = WBS.tabs.indexOf(R), n = WBS.tabs.length;
+      const back = k === '[' || (k === 'tab' && ev.shiftKey);
+      ev.preventDefault();
+      wbActivate(WBS.tabs[(i + (back ? n - 1 : 1)) % n]);
+    }
+  });
+  window.addEventListener('pagehide', () => { wbSave(); for (const T of WBS.tabs) rpStopTab(T, true); });
+  rpReloadConfig();
+  // 浏览器里由日志页 window.open 打开：取走它排队的请求。
+  try {
+    const pend = window.opener && window.opener.__facWbPending;
+    if (Array.isArray(pend)) while (pend.length) window.__facWbAdd(pend.shift());
+  } catch (_) {}
+  // 桌面端：通知宿主页面已就绪，宿主再送来排队的请求和主题。
+  if (window.__facHost) {
+    const ready = () => { try { window.flutter_inappwebview.callHandler('facWbReady').catch(() => {}); } catch (_) {} };
+    window.addEventListener('flutterInAppWebViewPlatformReady', ready, { once: true });
+    if (window.flutter_inappwebview?.callHandler) ready();
+  }
+}
+
 /** 上一条 / 下一条在当前页签里的顺序：列表模式用筛选结果，对话模式用对话里的日志，收藏页用历史收藏。 */
 function navCtx() {
   if (S.tab === 'favorites') {
@@ -3603,6 +5027,16 @@ document.addEventListener('click', (ev) => {
     case 'toEnd': $('#listBox').scrollTop = $('#listBox').scrollHeight; break;
     case 'copyJson': { const e = S.sel; if (e) copyText(JSON.stringify(e, (k, v) => (k.startsWith('_') || k === 'i' ? undefined : v), 2)); break; }
     case 'copyBlock': copyText(S._blocks[Number(d.i)].text); break;
+    case 'copyCurl': if (S.sel) copyCurl(S.sel, d.v); break;
+    case 'traceHttp':
+      if (S.sel && window.__facNetTools) {
+        const {method, url, headers, body, notes} = httpRequestOf(S.sel);
+        window.flutter_inappwebview.callHandler('facTraceHttp', {method, url, headers, body, notes})
+          .then(ok => { if (!ok) toast('网络工具尚未就绪'); })
+          .catch(() => toast('导入接口失败'));
+      }
+      break;
+    case 'replayOpen': if (S.sel) openReplay(S.sel); break;
     case 'blkFold': { const blk = t.closest('.blk'); if (blk) blk.classList.toggle('fold'); break; }
     case 'jtoggle': {
       const [kind, id] = d.jt.split(':'), p = dec(d.p);
@@ -3612,6 +5046,11 @@ document.addEventListener('click', (ev) => {
         e._js.ov.set(p, !jCollapsed(e._js, p));
         e._jl = null;
         renderLogs({ anchor: true });
+      } else if (kind === 'rp') {
+        const r = R && rpSelResult();
+        if (!r || !r._jst) break;
+        r._jst.ov.set(p, !jCollapsed(r._jst, p));
+        rpRenderRespTree(r);
       } else {
         const b = S._blocks[Number(id)];
         b.st.ov.set(p, !jCollapsed(b.st, p));
@@ -3648,7 +5087,7 @@ document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.id === 'incWarn') { S.includeWarn = t.checked; renderErrors(); }
   else if (t.id === 'sortSel') { S.sort = t.value; refresh(); }
-  else if (t.id === 'wrapSel') { U.wrap = Number(t.value); saveUI(); renderLogs({ anchor: true }); }
+  else if (t.id === 'wrapSel') { U.wrap = Number(t.value); U.wrapSet = true; saveUI(); renderLogs({ anchor: true }); }
   else if (['tf', 'tt', 'tfd', 'ttd'].includes(t.id)) fillTimeInputs(t.id);
   else if (t.id === 'followChk') { S.follow = t.checked; if (t.checked) liveRefresh(); }
   else if (t.id === 'exNotesChk') { U.chatNotes = !t.checked; saveUI(); buildChat(); renderLogs({ bottom: true }); syncDetailNav(); }
@@ -3702,6 +5141,7 @@ $('#listBox').addEventListener('scroll', () => {
   }
 });
 document.addEventListener('keydown', (ev) => {
+  if (WB) return;
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   if (ev.key === 'Escape') { if (typing) document.activeElement.blur(); else clearSel(); return; }
   if (typing || !S.sel) return;
@@ -3738,7 +5178,7 @@ function hasTextSelection() {
 }
 // 部分 WebView 由系统菜单处理 ⌘C，不会把按键交给页面，只派发 copy 事件。
 document.addEventListener('copy', (ev) => {
-  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || !S.sel || hasTextSelection()) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || !S.sel || hasTextSelection() || WB) return;
   if (Date.now() - lastPickCopyAt < 300) { ev.preventDefault(); return; }
   const rows = pickedEntries();
   if (!rows.length || !ev.clipboardData) return;
@@ -3760,6 +5200,9 @@ document.addEventListener('click', (ev) => {
   const t = ev.target instanceof Element ? ev.target : null;
   headerMenus.forEach((m) => {
     if (m.open && (!t || !m.contains(t) || t.closest('.mi'))) m.open = false;
+  });
+  document.querySelectorAll('#detailBody .menu[open]').forEach((m) => {
+    if (!t || !m.contains(t) || t.closest('.mi')) m.open = false;
   });
 }, true);
 document.addEventListener('keydown', (ev) => {
@@ -3806,12 +5249,12 @@ $('#btnClear').onclick = () => {
 };
 // 拖拽导入
 let dragDepth = 0;
-window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#drop').classList.add('on'); });
+window.addEventListener('dragenter', (e) => { e.preventDefault(); if (WB) return; dragDepth++; $('#drop').classList.add('on'); });
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').classList.remove('on'); } });
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault(); dragDepth = 0; $('#drop').classList.remove('on');
-  if (e.dataTransfer.files.length) await importFiles(e.dataTransfer.files);
+  if (!WB && e.dataTransfer.files.length) await importFiles(e.dataTransfer.files);
 });
 
 // Windows 桌面端兜底滚轮：App 把滚轮事件转发到 __facWheel。
@@ -3881,10 +5324,13 @@ window.__facEdit = function (cmd, text) {
   return '';
 };
 
-renderDetail();
-refresh();
-if (!STANDALONE) {
-  if (LIVE.want) connectLive(); else liveIdleStatus();
+if (WB) wbBoot();
+else {
+  renderDetail();
+  refresh();
+  if (!STANDALONE) {
+    if (LIVE.want) connectLive(); else liveIdleStatus();
+  }
 }
 </script>
 </body>

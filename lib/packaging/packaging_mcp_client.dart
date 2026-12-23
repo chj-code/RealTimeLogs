@@ -23,6 +23,16 @@ class PackagingMcpClient {
     if (!await script.exists()) throw StateError('此项目缺少 tool/mcp/server.py');
     final command = await TranslationPython.command(python);
     final environment = Map<String, String>.from(Platform.environment);
+    if (sdk != null && sdk.trim().isNotEmpty) {
+      final directory = Directory(sdk.trim()).absolute;
+      final binary = Platform.isWindows ? 'flutter.bat' : 'flutter';
+      if (!await File('${directory.path}/bin/$binary').exists()) {
+        throw StateError('指定的 Flutter SDK 无效，请选择包含 bin/$binary 的目录');
+      }
+      environment['IOT_FLUTTER_SDK'] = directory.path;
+    } else {
+      environment.remove('IOT_FLUTTER_SDK');
+    }
     final bins = <String>[
       if (sdk != null && sdk.trim().isNotEmpty) '${sdk.trim()}/bin',
       '$root/.fvm/flutter_sdk/bin',

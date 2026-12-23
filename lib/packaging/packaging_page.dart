@@ -382,15 +382,35 @@ class _PackagingPageState extends State<PackagingPage> {
       channel,
       (environment == null || environment.isEmpty) ? 'prod' : environment,
       args['artifact'] ?? 'all',
+      args['debug_entry'] ?? (channel == 'debug'),
+      args['include_aab'] == true,
+      args['obfuscate'] ?? 'auto',
+      args['ios_export_method'] ?? '',
+      args['export_options_plist'] ?? '',
+      args['upload'] == true,
     ].join('|');
   }
 
   String _previewCacheKeyFromDraft(Map<String, dynamic> draft) {
-    return [
-      draft['channel'] ?? 'env',
-      draft['environment'] ?? 'prod',
-      draft['artifact'] ?? 'all',
-    ].join('|');
+    final channel = draft['channel'] ?? 'env';
+    final artifact = draft['artifact'] ?? 'all';
+    final ios = artifact == 'all' || artifact == 'ipa';
+    final plist = ios ? (draft['exportOptionsPlist'] as String? ?? '').trim() : '';
+    return _previewCacheKey({
+      'internal': channel == 'env',
+      'debug': channel == 'debug',
+      'beta': channel == 'beta',
+      'environment': draft['environment'],
+      'artifact': artifact,
+      'debug_entry': draft['debugEntry'],
+      'include_aab': artifact == 'all' && draft['includeAab'] == true,
+      if (['yes', 'no'].contains(draft['obfuscate']))
+        'obfuscate': draft['obfuscate'] == 'yes',
+      if (ios && channel == 'env' && plist.isEmpty)
+        'ios_export_method': draft['iosMethod'] ?? 'development',
+      'export_options_plist': plist,
+      'upload': draft['upload'],
+    });
   }
 
   void _applyPreviewForDraft([Map<String, dynamic>? draft]) {
@@ -763,6 +783,8 @@ class _PackagingPageState extends State<PackagingPage> {
             'operation',
             'environment',
             'debug',
+            'beta',
+            'debug_entry',
             'started_at',
             'finished_at',
             'state',
@@ -863,6 +885,7 @@ class _PackagingPageState extends State<PackagingPage> {
       'choose' => '正在选择项目…',
       'connect' => '正在连接项目…',
       'refresh' => '正在刷新状态…',
+      'inspectIde' => '正在读取 IDE 构建配置…',
       'build' => '正在提交构建…',
       'confirmBuild' => '正在确认并启动…',
       'cancel' => '正在取消任务…',
@@ -897,6 +920,13 @@ class _PackagingPageState extends State<PackagingPage> {
         final client = _client;
         if (client == null || !client.connected) {
           throw StateError('项目未连接，请先选择项目或重新连接');
+        }
+        if (action == 'inspectIde') {
+          if (_running) return {'error': '请等待当前构建结束后再检测'};
+          if (_status['ide_inspection_supported'] != true) {
+            return {'error': '请更新项目打包脚本并重新连接后再检测'};
+          }
+          return await client.call('iot_status', {'inspect_ide': true});
         }
         if (action == 'refresh') {
           _status = await client.call('iot_status');

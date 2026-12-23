@@ -18,6 +18,27 @@ Future<File> _fixtureFirmware(Directory dir) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('多个窗口并发解包只能读到完整脚本，升级与修复不影响旧版本', () async {
+    final dir = await Directory.systemTemp.createTemp('fac-bridge');
+    addTearDown(() => dir.delete(recursive: true));
+    final bytes = List.generate(140000, (i) => i % 251);
+    final files = await Future.wait(
+      List.generate(8, (_) async {
+        final file = await DeviceLogService.installBridge(dir, bytes);
+        expect(await file.readAsBytes(), bytes);
+        return file;
+      }),
+    );
+    expect(files.map((f) => f.path).toSet(), hasLength(1));
+    final other = await DeviceLogService.installBridge(dir, [7, 8, 9]);
+    expect(other.path, isNot(files.first.path));
+    expect(await files.first.length(), bytes.length);
+    await other.writeAsBytes([7]);
+    final restored = await DeviceLogService.installBridge(dir, [7, 8, 9]);
+    expect(await restored.readAsBytes(), [7, 8, 9]);
+    expect(await dir.list().toList(), hasLength(2));
+  });
+
   test('未配置 Python 时只提示配置，不误报依赖缺失', () async {
     final shared = PythonEnvironment.shared;
     final oldLoaded = shared.loaded;

@@ -9,10 +9,15 @@ source=(ROOT/'assets/packaging/index.html').read_text()
 checks=r'''
 (async()=>{try{
  const check=(v,m)=>{if(!v)throw Error(m)},settle=()=>new Promise(r=>setTimeout(r,20));
+ const ide={rows:[
+   {action:'androidRelease',configuration:'Release',channel:'release',environment:'prod',entry:false,firebase:'biqu-410ee'},
+   {action:'androidDebug',configuration:'Debug',channel:'debug',environment:'dev-local',entry:true,firebase:'test-c5f00'},
+   {action:'archive',configuration:'Release',channel:'release',environment:'prod',entry:false,firebase:'biqu-410ee'},
+   {action:'run',configuration:'Debug',channel:'debug',environment:'dev-local',entry:true,firebase:'test-c5f00'}]};
  const calls=[],alerts=[],toasts=[];window.alert=m=>alerts.push(m);window.confirm=()=>true;
- window.flutter_inappwebview={callHandler:async(name,r)=>{if(name==='facToast'){toasts.push(r);return true}calls.push(r);if(r.action==='changes')return {changes:{files:['lib/a.dart'],diff:'+ real business change',next_file_offset:1}};return {}}};
+ window.flutter_inappwebview={callHandler:async(name,r)=>{if(name==='facToast'){toasts.push(r);return true}calls.push(r);if(r.action==='inspectIde')return {ide};if(r.action==='changes')return {changes:{files:['lib/a.dart'],diff:'+ real business change',next_file_offset:1}};return {}}};
  let state={revision:0,ready:false,busy:true,mac:true,root:null,status:{},draft:{},job:{},log:''};
- window.translationHost(state);check(document.querySelector('#build').disabled,'initialization locks build');check(!calls.length,'opening page never builds');
+ window.translationHost(state);check(document.querySelector('#inspectIde').disabled,'inspection locked offline');check(document.querySelector('#build').disabled,'initialization locks build');check(!calls.length,'opening page never builds');
  const themeStyle=document.createElement('style');themeStyle.textContent='*{transition:none!important}';document.head.append(themeStyle);
  for(const mode of ['light','dark']){
    window.__facSetTheme(mode);
@@ -50,12 +55,48 @@ checks=r'''
  document.querySelector('#environment').value='dev_expo';document.querySelector('#environment').dispatchEvent(new Event('input'));document.querySelector('#preview').click();await settle();check(calls.filter(c=>c.action==='build').at(-1).arguments.environment==='dev_expo','selected startup environment sent');
  document.querySelector('#channel').value='release';document.querySelector('#channel').dispatchEvent(new Event('input'));check(document.querySelector('#environment').disabled&&document.querySelector('#environment').value==='prod','release visible fixed prod');check(!document.querySelector('#environmentField').classList.contains('hidden'),'startup environment always visible');
  document.querySelector('#channel').value='beta';document.querySelector('#channel').dispatchEvent(new Event('input'));check(!document.querySelector('#environment').disabled&&document.querySelector('#environment').value==='preprod','beta defaults to preprod');document.querySelector('#preview').click();await settle();check(calls.filter(c=>c.action==='build').at(-1).arguments.beta&&calls.filter(c=>c.action==='build').at(-1).arguments.environment==='preprod','beta sends preprod');
- document.querySelector('#channel').value='env';document.querySelector('#channel').dispatchEvent(new Event('input'));check(document.querySelector('#environment').value==='dev_expo','internal environment restored');
+ const entry=document.querySelector('#debugEntry');
+ check(!entry.checked&&!entry.disabled&&args().debug_entry===false,'beta preprod defaults off');
+ check($('entryState').textContent==='已关闭'&&entry.offsetWidth>=20,'visible off state');
+ check($('inspectIde').closest('.toolbarProjectOps')&&$('inspectIde').textContent.trim()==='IDE 直接打包预览','IDE preview in project toolbar');
+ const beforeIde=JSON.stringify(args());
+ $('inspectIde').click();await settle();
+ check($('ideIntro').textContent.includes('脚本和控制台打包以各自的构建参数为准'),'IDE-only scope');
+ check($('ideDialog').open&&$('ideResults').querySelectorAll('.ide-row:not(.ide-header)').length===4,'four IDE scenarios');
+ check($('ideResults').textContent.includes('Archive')&&$('ideResults').textContent.includes('prod')&&!$('ideResults').textContent.includes('preprod'),'independent from console draft');
+ ide.rows[2]={action:'archive',error:'配置缺失'};
+ $('repeatIde').click();await settle();
+ check($('ideResults').textContent.includes('配置缺失')&&$('ideResults').textContent.includes('biqu-410ee'),'isolated errors');
+ $('finishIde').click();
+ check(!$('ideDialog').open&&JSON.stringify(args())===beforeIde,'read-only inspection');
+
+ entry.click();await settle();check(args(true).debug_entry&&args().debug_entry&&$('entryState').textContent==='已开启','manual override preview and build');
+ document.querySelector('#artifact').dispatchEvent(new Event('input'));check(entry.checked,'unrelated change preserves override');
+ const optedIn=draft();
+ draftLoaded=false;window.translationHost({...state,draft:{...optedIn,betaEntryOptIn:undefined}});
+ check(!args().debug_entry,'legacy preprod default is not an opt-in');
+ draftLoaded=false;window.translationHost({...state,draft:optedIn});
+ check(args().debug_entry,'new explicit opt-in survives reload');
+ const availableEnvs=()=>[...document.querySelectorAll('#environmentChips [data-env]')].filter(b=>b.getClientRects().length).map(b=>b.dataset.env).join(',');
+ check(availableEnvs()==='prod,preprod','beta shows only prod and preprod');
+ for(const bad of ['dev-local','dev_expo']){
+   const b=document.querySelector('[data-env="'+bad+'"]');
+   check(b.disabled,'beta button disabled '+bad);
+   document.querySelector('#environment').value=bad;formRules();
+   check(args().environment==='preprod'&&!entry.checked,'invalid cached beta resets to preprod');
+ }
+ for(const [env,on] of [['prod',false],['preprod',false]]){
+   document.querySelector('[data-env="'+env+'"]').click();check(entry.checked===on&&args().debug_entry===on,'entry follows '+env);
+ }
+ document.querySelector('[data-channel="release"]').click();check(!entry.checked&&entry.disabled&&!args().debug_entry,'release locked off');
+ check(availableEnvs()==='prod'&&document.querySelector('[data-env="prod"]').disabled&&!('environment' in args()),'release prod only');
+ document.querySelector('[data-channel="debug"]').click();check(entry.checked&&entry.disabled&&args().debug_entry,'debug locked on');
+ document.querySelector('#channel').value='env';document.querySelector('#channel').dispatchEvent(new Event('input'));check(document.querySelector('#environment').value==='dev_expo'&&availableEnvs()==='prod,preprod,dev-local,dev_expo','internal environment restored');
  state={...state,revision:2,confirmation:{warnings:['未提交代码'],confirmation_token:'secret'}};window.translationHost(state);
  check(document.querySelector('#confirm').open,'Git confirmation visible');check(!calls.some(c=>c.action==='confirmBuild'),'no automatic Git approval');
  document.querySelector('#approve').click();await settle();check(calls.some(c=>c.action==='confirmBuild'),'explicit approval action');
  state={...state,revision:3,confirmation:null,running:true,job:{job_id:'abc',state:'running',progress:{message:'构建 APK'},started_at:(Date.now()/1000)-65},log:'<img src=x onerror=alert(1)>中文'};window.translationHost(state);
- check(!document.querySelector('#log img'),'log text is not HTML');check(document.querySelector('#notes').value==='1. 修复连接','polling preserves edits');check(document.querySelector('#build').disabled,'no concurrent build');check(!document.querySelector('#cancel').disabled,'cancel active task');
+ check(!document.querySelector('#log img'),'log text is not HTML');check(document.querySelector('#notes').value==='1. 修复连接','polling preserves edits');check(document.querySelector('#build').disabled&&$('inspectIde').disabled,'no concurrent build or inspection');check(!document.querySelector('#cancel').disabled,'cancel active task');
  check(document.querySelector('#elapsed').textContent.includes('1分'),'elapsed badge uses wall clock while running');
  check(document.querySelector('#timing').textContent.includes('1分'),'timing duration live while running');
  S.job.started_at=(Date.now()/1000)-125;refreshElapsed();
@@ -88,8 +129,14 @@ checks=r'''
  document.querySelector('#channel').value='release';document.querySelector('#artifact').value='apk';document.querySelector('#upload').checked=true;document.querySelector('#notes').value='';document.querySelector('#build').click();await settle();check(!alerts.length&&toasts.includes('请先填写本次更新说明'),'missing notes blocked');
  document.querySelector('#notes').value='1. 业务改动';document.querySelector('#changes').click();await settle();check(document.querySelector('#diff').textContent.includes('+ real business change'),'actual diff visible');document.querySelector('#nextDiff').click();await settle();check(calls.some(c=>c.action==='changes'&&c.arguments.file_offset===1),'change pagination');document.querySelector('#closeDiff').click();
 
- document.querySelector('#channel').value='env';document.querySelector('#artifact').value='ipa';document.querySelector('#upload').checked=false;document.querySelector('#exportOptionsPlist').value='/tmp/ExportOptions.plist';document.querySelector('#exportOptionsPlist').dispatchEvent(new Event('input'));document.querySelector('#preview').click();await settle();
+ document.querySelector('#channel').value='env';document.querySelector('#channel').dispatchEvent(new Event('input'));document.querySelector('#artifact').value='ipa';document.querySelector('#upload').checked=false;document.querySelector('#exportOptionsPlist').value='/tmp/ExportOptions.plist';document.querySelector('#exportOptionsPlist').dispatchEvent(new Event('input'));document.querySelector('#preview').click();await settle();
  const plistBuild=calls.filter(c=>c.action==='build').at(-1).arguments;check(plistBuild.export_options_plist==='/tmp/ExportOptions.plist'&&!('ios_export_method' in plistBuild),'plist exclusive with ios method');check(document.querySelector('#iosMethod').disabled,'plist visibly overrides method');
+ document.querySelector('[data-channel="beta"]').click();
+ check(!args().export_options_plist,'internal plist does not leak to beta');
+ document.querySelector('[data-channel="release"]').click();
+ check(!args().export_options_plist,'internal plist does not leak to release');
+ document.querySelector('[data-channel="env"]').click();
+ check(args().export_options_plist==='/tmp/ExportOptions.plist','restore internal plist');
  state={...state,revision:5,running:false,job:{job_id:'upload1',state:'succeeded',operation:'upload'},buildJob:{job_id:'abc',environment:'dev_expo',artifacts:[{path:'/project/a.ipa'},{path:'/project/b.apk'}]},receipts:[{path:'/project/a.ipa',status:'uploaded'}]};window.translationHost(state);
  document.querySelector('#openResult').click();check(document.querySelector('#resultDialog').open,'session result opens dialog');
  check(document.querySelectorAll('#resultArtifacts .artifact').length===2,'upload retains both build artifacts');check(document.querySelector('#resultArtifacts').textContent.includes('已上传'),'receipt bound to artifact');
