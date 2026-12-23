@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_identity.dart';
 import '../app_support_paths.dart';
 import 'tool_labels.dart';
 
@@ -68,7 +69,7 @@ abstract final class HistoryExchange {
   static const _format = 'FlutterAppConsole.network.v1';
   static String encode(List<HistoryEntry> rows, {required bool json}) {
     if (!json) {
-      return 'FlutterAppConsole · 网络检测历史（本机时间）\n\n${rows.map((e) => e.display).join("\n\n")}';
+      return '$appDisplayName · 网络检测历史（本机时间）\n\n${rows.map((e) => e.display).join("\n\n")}';
     }
     if (rows.length > 50000) throw const FormatException('请分批导出');
     final result = jsonEncode({'format': _format, 'records': rows});

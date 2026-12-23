@@ -26,7 +26,7 @@ if not "%WV_RESULT%"=="0" goto failed
 call :checkWebView
 if errorlevel 1 goto failed
 :ready
-echo Setup finished. You can now open FlutterAppConsole.exe.
+echo Setup finished. You can now start the app.
 pause
 exit /b 0
 :checkWebView

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -19,7 +20,12 @@ String durationLabel(Duration value) {
 }
 
 class LinkHistory {
-  LinkHistory(this.threshold);
+  LinkHistory(this.threshold, {String host = ''})
+    : isDomain = host.isNotEmpty && InternetAddress.tryParse(host) == null;
+  final bool isDomain;
+  String? targetIp;
+  String? _previousIp;
+  String get ipLabel => targetIp ?? (latency.sent == 0 ? '—' : '未解析');
   final int threshold;
   final latency = LatencyStats();
   final samples = PingLog();
@@ -36,6 +42,15 @@ class LinkHistory {
   }
 
   void add(DateTime now, PingResult result) {
+    targetIp = result.targetIp;
+    final ip = targetIp;
+    if (isDomain && ip != null && ip != _previousIp) {
+      log(
+        now,
+        _previousIp == null ? '目标 IP · $ip' : '目标 IP 变更 · $_previousIp → $ip',
+      );
+      _previousIp = ip;
+    }
     latency.add(result.ms);
     if (!result.ok) {
       _firstMiss ??= now;
@@ -132,7 +147,7 @@ class _StabilityToolState extends State<StabilityTool> {
       _target = host;
       _processes = commands;
       _start = _last = DateTime.now();
-      _data = LinkHistory(threshold)
+      _data = LinkHistory(threshold, host: host)
         ..log(
           _start!,
           '开始监测 $host · 间隔 $ms ms · 超时 $timeout ms · 阈值 $threshold 次',
@@ -174,7 +189,8 @@ class _StabilityToolState extends State<StabilityTool> {
 
   String get _report {
     final l = _data.latency;
-    return '$_target · ${_busy ? "监测中" : "已结束"} · ${reportTime(_start!)} 至 ${reportTime(_last!)}\n'
+    final ip = _data.isDomain ? ' · 目标 IP ${_data.ipLabel}' : '';
+    return '$_target$ip · ${_busy ? "监测中" : "已结束"} · ${reportTime(_start!)} 至 ${reportTime(_last!)}\n'
         '发送 ${l.sent} · 丢包 ${l.lost}（${l.lossPercent.toStringAsFixed(2)}%） · 平均 ${fmtMs(l.avg)} · 抖动 ${fmtMs(l.jitter)}\n'
         '中断 ${_data.interruptions} 次 · 累计 ${durationLabel(_data.unavailable(_last!))}\n${_data.events.join("\n")}\n最近 ${_data.samples.rows.length} 次采样\n${_data.samples.tsv()}';
   }
@@ -236,6 +252,13 @@ class _StabilityToolState extends State<StabilityTool> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (_data.isDomain)
+                  NetStat(
+                    '目标 IP',
+                    _data.ipLabel,
+                    help:
+                        '最近一次 Ping 使用的地址。域名对应多个 IP 时，每次只探测一个，地址变化会记入事件日志。超时仍可显示已解析的地址。',
+                  ),
                 NetStat(
                   '监测时长',
                   _start == null
@@ -246,9 +269,9 @@ class _StabilityToolState extends State<StabilityTool> {
                   '丢包率',
                   l.sent == 0 ? '—' : '${l.lossPercent.toStringAsFixed(2)}%',
                 ),
-                NetStat('最近', fmtMs(l.last)),
-                NetStat('平均', fmtMs(l.avg)),
-                NetStat('抖动', fmtMs(l.jitter)),
+                NetStat.timed('最近', TimingValue(TimingKind.rtt, l.last)),
+                NetStat.timed('平均', TimingValue(TimingKind.rtt, l.avg)),
+                NetStat.timed('抖动', TimingValue(TimingKind.jitter, l.jitter)),
                 NetStat('中断次数', '${_data.interruptions}'),
                 NetStat(
                   '累计无响应',
@@ -264,7 +287,7 @@ class _StabilityToolState extends State<StabilityTool> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    '最近 120 次延迟 · 红色为丢包',
+                    '最近 120 次延迟 · 红叉为丢包',
                     style: TextStyle(fontSize: 12),
                   ),
                   LatencyChart(samples: List.of(l.samples), height: 124),
@@ -428,18 +451,22 @@ class _CertificateToolState extends State<CertificateTool> {
       ].join('\n');
       setState(() {
         _status = status;
+        final times = item.times;
         _checks.prepend([
-          ProbeRow(NetLog.status(status), [
-            probeStamp(t?.startedAt ?? time),
-            status.text,
-            uri.origin,
-            t?.resolvedAddress ?? '—',
-            logMs(t?.dnsMs),
-            item.rows()['TCP 连接']!,
-            item.rows()['TLS 握手']!,
-            logMs(item.elapsedMs),
-            cert == null ? '—' : reportTime(cert.endValidity),
-          ], detail: detail),
+          ProbeRow(
+            NetLog.status(status),
+            [
+              probeStamp(t?.startedAt ?? time),
+              status.text,
+              uri.origin,
+              t?.resolvedAddress ?? '—',
+              for (final key in ['DNS 耗时', 'TCP 连接', 'TLS 握手', '总耗时'])
+                times[key]!,
+              cert == null ? '—' : reportTime(cert.endValidity),
+            ],
+            series: uri.origin,
+            detail: detail,
+          ),
         ]);
         _current = null;
         if (monitor) {

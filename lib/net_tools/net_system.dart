@@ -28,12 +28,15 @@ class NetProcesses {
 }
 
 class PingResult {
-  const PingResult(this.ms, this.ttl, this.line);
+  const PingResult(this.ms, this.ttl, this.line, {this.targetIp});
 
   /// 超时、不可达或命令失败时为 null。
   final double? ms;
   final int? ttl;
   final String line;
+
+  /// 本次传给系统 ping 的地址。解析失败时为空，丢包仍保留目标地址。
+  final String? targetIp;
 
   bool get ok => ms != null;
 }
@@ -71,7 +74,40 @@ abstract final class NetSystem {
     int? size,
     NetProcesses? processes,
   }) async {
-    final ms = timeout.inMilliseconds;
+    // 每轮只解析一次，直接探测选中的地址，避免轮询域名两次解析选到不同节点。
+    var ip = host;
+    var remaining = timeout;
+    if (InternetAddress.tryParse(host) == null) {
+      final watch = Stopwatch()..start();
+      try {
+        final addresses = await InternetAddress.lookup(host).timeout(timeout);
+        if (addresses.isEmpty) {
+          return const PingResult(null, null, '域名解析失败，未找到 IP');
+        }
+        // macOS 的 ping 默认走 IPv4，只有 IPv6 地址时改用 ping6。
+        final address = Platform.isMacOS
+            ? addresses.firstWhere(
+                (a) => a.type == InternetAddressType.IPv4,
+                orElse: () => addresses.first,
+              )
+            : addresses.first;
+        ip = address.address;
+      } on TimeoutException {
+        return const PingResult(null, null, '域名解析超时');
+      } on SocketException catch (e) {
+        return PingResult(null, null, '域名解析失败：${e.message}');
+      } on ArgumentError {
+        return const PingResult(null, null, '域名解析失败，请检查主机名');
+      }
+      remaining -= watch.elapsed;
+      if (remaining.inMilliseconds < 1) {
+        return const PingResult(null, null, '域名解析超时');
+      }
+    }
+    if (processes?._stopped == true) {
+      return const PingResult(null, null, '已停止');
+    }
+    final ms = remaining.inMilliseconds;
     final List<String> args;
     final String exe;
     if (Platform.isWindows) {
@@ -82,15 +118,15 @@ abstract final class NetSystem {
         '-w',
         '$ms',
         if (size != null) ...['-l', '$size'],
-        host,
+        ip,
       ];
-    } else if (_isV6(host)) {
+    } else if (_isV6(ip)) {
       exe = 'ping6';
       args = [
         '-c',
         '1',
         if (size != null) ...['-s', '$size'],
-        host,
+        ip,
       ];
     } else {
       exe = 'ping';
@@ -100,7 +136,7 @@ abstract final class NetSystem {
         '-W',
         '$ms',
         if (size != null) ...['-s', '$size'],
-        host,
+        ip,
       ];
     }
     try {
@@ -109,13 +145,15 @@ abstract final class NetSystem {
         args,
         processes: processes,
         timeout: processes == null
-            ? timeout + const Duration(seconds: 2)
-            : timeout,
+            ? remaining + const Duration(seconds: 2)
+            : remaining,
       );
       final text = '${result.stdout}\n${result.stderr}';
       for (final line in text.split('\n')) {
         final reply = NetParsers.pingReply(line);
-        if (reply != null) return PingResult(reply.ms, reply.ttl, line.trim());
+        if (reply != null) {
+          return PingResult(reply.ms, reply.ttl, line.trim(), targetIp: ip);
+        }
       }
       final reason = text
           .split('\n')
@@ -128,18 +166,23 @@ abstract final class NetSystem {
             ).hasMatch(l),
             orElse: () => '请求超时',
           );
-      return PingResult(null, null, reason);
+      return PingResult(null, null, reason, targetIp: ip);
     } catch (e) {
-      return PingResult(null, null, '无法执行 ping：$e');
+      return PingResult(null, null, '无法执行 ping：$e', targetIp: ip);
     }
   }
 
   /// 逐跳输出路由。连续 [maxSilentHops] 跳无响应时提前结束，避免目标
   /// 不回 ICMP 时等满 30 跳。
+  /// [tcpPort] 仅 macOS 的 IPv4 生效：系统 traceroute 带 setuid，可直接发 TCP
+  /// SYN 探测该端口，比 ICMP 更不易被防火墙丢弃；其他平台忽略并使用 ICMP。
+  static bool get supportsTcpTrace => Platform.isMacOS;
+
   static Stream<TraceHop> traceroute(
     String host, {
     int maxHops = 30,
     int maxSilentHops = 8,
+    int? tcpPort,
     NetProcesses? processes,
   }) async* {
     final List<String> args;
@@ -150,6 +193,22 @@ abstract final class NetSystem {
     } else if (_isV6(host)) {
       exe = 'traceroute6';
       args = ['-n', '-q', '1', '-w', '1', '-m', '$maxHops', host];
+    } else if (tcpPort != null && supportsTcpTrace) {
+      exe = 'traceroute';
+      args = [
+        '-n',
+        '-P',
+        'tcp',
+        '-p',
+        '$tcpPort',
+        '-q',
+        '1',
+        '-w',
+        '1',
+        '-m',
+        '$maxHops',
+        host,
+      ];
     } else {
       exe = 'traceroute';
       args = ['-n', '-I', '-q', '1', '-w', '1', '-m', '$maxHops', host];

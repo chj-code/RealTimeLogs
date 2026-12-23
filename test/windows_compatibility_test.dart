@@ -44,6 +44,7 @@ void main() {
       ),
     );
     expect(built, 0);
+    expect(find.text('调试工具 · 运行环境'), findsOneWidget);
     await tester.tap(find.text('打开官方下载页'));
     await tester.pumpAndSettle();
     expect(installs, 1);

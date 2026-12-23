@@ -31,15 +31,20 @@ class _PackagingPageState extends State<PackagingPage> {
   Map<String, dynamic>? _confirmation, _pendingBuild;
   Map<String, dynamic> _buildJob = {};
   Map<String, dynamic> _savedUploads = {};
+
   /// 上传任务 id → 它所属的构建任务 id，用于在历史里把同一次构建的各端上传合并展示。
   Map<String, dynamic> _uploadSources = {};
+
   /// 上传成功并清空工作台后保留的「上次结果」，便于再次查看产物与说明。
   Map<String, dynamic>? _lastResult;
+
   /// 项目 pubspec / 产物内嵌的 App 版本信息。
   PackagingAppInfo? _projectAppInfo;
   PackagingAppInfo? _buildAppInfo;
+
   /// 历史任务产物路径（按 job_id），用于判断本地包是否还在。
   final Map<String, List<Map<String, dynamic>>> _historyArtifacts = {};
+
   /// 预览结果仅内存缓存，按「包类型|环境|平台」区分；不写盘、重启即丢。
   final Map<String, String> _previewLogs = {};
   String _previewLog = '';
@@ -48,8 +53,10 @@ class _PackagingPageState extends State<PackagingPage> {
   int _cursor = 0, _revision = 0;
   bool _busy = true, _polling = false, _ready = false;
   bool _persistJob = true;
+
   /// 正在浏览历史任务（非本会话新构建）；主界面不把历史当成当前打包结果常驻。
   bool _historyBrowse = false;
+
   /// 正在看真实构建日志；切换配置后改回对应环境的预览（无则空）。
   bool _showBuildLog = false;
   Timer? _timer;
@@ -144,9 +151,7 @@ class _PackagingPageState extends State<PackagingPage> {
         saved['uploadSources'] as Map? ?? {},
       );
       final last = saved['lastResult'];
-      _lastResult = last is Map
-          ? Map<String, dynamic>.from(last)
-          : null;
+      _lastResult = last is Map ? Map<String, dynamic>.from(last) : null;
       final history = saved['historyArtifacts'] as Map? ?? {};
       _historyArtifacts
         ..clear()
@@ -328,7 +333,8 @@ class _PackagingPageState extends State<PackagingPage> {
     final jobId = _job['job_id'] as String?;
     final buildId = _buildJob['job_id'] as String?;
     final historyBrowse = _historyBrowse;
-    final artifacts = (_buildJob['artifacts'] as List?) ??
+    final artifacts =
+        (_buildJob['artifacts'] as List?) ??
         (_job['operation'] == 'build' ? _job['artifacts'] as List? : null);
     final hasArtifacts = artifacts?.isNotEmpty == true;
     final resolved = await PackagingAppInfo.resolve(
@@ -345,7 +351,8 @@ class _PackagingPageState extends State<PackagingPage> {
     if (historyBrowse != _historyBrowse) return;
     if (resolved == null || resolved.isEmpty) return;
     final changed =
-        jsonEncode(_buildAppInfo?.toJson() ?? {}) != jsonEncode(resolved.toJson());
+        jsonEncode(_buildAppInfo?.toJson() ?? {}) !=
+        jsonEncode(resolved.toJson());
     _buildAppInfo = resolved;
     if (_buildJob.isNotEmpty) {
       _buildJob = {..._buildJob, 'app_info': resolved.toJson()};
@@ -395,7 +402,9 @@ class _PackagingPageState extends State<PackagingPage> {
     final channel = draft['channel'] ?? 'env';
     final artifact = draft['artifact'] ?? 'all';
     final ios = artifact == 'all' || artifact == 'ipa';
-    final plist = ios ? (draft['exportOptionsPlist'] as String? ?? '').trim() : '';
+    final plist = ios
+        ? (draft['exportOptionsPlist'] as String? ?? '').trim()
+        : '';
     return _previewCacheKey({
       'internal': channel == 'env',
       'debug': channel == 'debug',
@@ -482,11 +491,38 @@ class _PackagingPageState extends State<PackagingPage> {
     return byPath.values.toList();
   }
 
+  String? _toolsPrint;
+
+  Future<void> _restartServerIfToolsChanged() async {
+    final root = _root;
+    if (root == null || _running || _client == null) return;
+    final now = await PackagingMcpClient.toolsFingerprint(root);
+    if (now == _toolsPrint) return;
+    _flow = '检测到分支或打包脚本变化，正在重启打包服务…';
+    _publish();
+    await _client?.close();
+    _client = null;
+    final client = PackagingMcpClient();
+    try {
+      await client.connect(root, sdk: _sdk);
+      _status = await client.call('iot_status');
+    } catch (_) {
+      await client.close();
+      rethrow;
+    }
+    _client = client;
+    _toolsPrint = now;
+    _confirmation = null;
+    _pendingBuild = null;
+    _projectAppInfo = await PackagingAppInfo.readPubspec(root);
+  }
+
   Future<void> _connect(String root) async {
     await _client?.close();
     _client = null;
     final client = PackagingMcpClient();
     try {
+      _toolsPrint = await PackagingMcpClient.toolsFingerprint(root);
       await client.connect(root, sdk: _sdk);
       final status = await client.call('iot_status');
       if (!mounted) throw StateError('页面已关闭');
@@ -584,7 +620,8 @@ class _PackagingPageState extends State<PackagingPage> {
 
   /// 将当前构建/上传结果归档为「上次」，并清空日志与工作台，方便开始下一次打包。
   void _prepareNextBuild({Map<String, dynamic>? notes}) {
-    final artifacts = (_buildJob['artifacts'] as List?) ??
+    final artifacts =
+        (_buildJob['artifacts'] as List?) ??
         (_job['artifacts'] as List?) ??
         const [];
     if (artifacts.isNotEmpty || _receipts.isNotEmpty) {
@@ -681,20 +718,18 @@ class _PackagingPageState extends State<PackagingPage> {
   }
 
   List<Map<String, dynamic>> _sessionOrLastArtifacts() {
-    final current = _buildJob['artifacts'] as List? ??
+    final current =
+        _buildJob['artifacts'] as List? ??
         (_job['artifacts'] as List?) ??
         const [];
     if (current.isNotEmpty) {
-      return [
-        for (final row in current) Map<String, dynamic>.from(row as Map),
-      ];
+      return [for (final row in current) Map<String, dynamic>.from(row as Map)];
     }
-    final archived = (_lastResult?['buildJob'] as Map?)?['artifacts'] as List? ??
+    final archived =
+        (_lastResult?['buildJob'] as Map?)?['artifacts'] as List? ??
         (_lastResult?['job'] as Map?)?['artifacts'] as List? ??
         const [];
-    return [
-      for (final row in archived) Map<String, dynamic>.from(row as Map),
-    ];
+    return [for (final row in archived) Map<String, dynamic>.from(row as Map)];
   }
 
   List<Map<String, dynamic>> _sessionOrLastReceipts() {
@@ -754,8 +789,8 @@ class _PackagingPageState extends State<PackagingPage> {
           id as String?,
           next['artifacts'],
         );
-        shouldRefreshAppInfo = next['artifacts'] is List &&
-            (next['artifacts'] as List).isNotEmpty;
+        shouldRefreshAppInfo =
+            next['artifacts'] is List && (next['artifacts'] as List).isNotEmpty;
       } else if (next['operation'] == 'upload' && _buildJob.isNotEmpty) {
         _buildJob['uploads'] = _receipts;
         _savedUploads['$_root:${_buildJob['job_id']}'] = _receipts;
@@ -917,6 +952,14 @@ class _PackagingPageState extends State<PackagingPage> {
           await _connect(path);
         }
       } else {
+        if (const {
+          'refresh',
+          'changes',
+          'build',
+          'inspectIde',
+        }.contains(action)) {
+          await _restartServerIfToolsChanged();
+        }
         final client = _client;
         if (client == null || !client.connected) {
           throw StateError('项目未连接，请先选择项目或重新连接');
@@ -929,6 +972,8 @@ class _PackagingPageState extends State<PackagingPage> {
           return await client.call('iot_status', {'inspect_ide': true});
         }
         if (action == 'refresh') {
+          _flow = '正在刷新项目信息…';
+          _publish();
           _status = await client.call('iot_status');
           // 分支切换后 pubspec 版本可能已变；刷新时一并重读，避免顶栏卡在旧号。
           if (_root != null) {
@@ -974,10 +1019,7 @@ class _PackagingPageState extends State<PackagingPage> {
               _pendingBuild = null;
               _flow = '打包任务已启动，正在同步进度…';
               _publish();
-              await _watch(
-                result['job_id'] as String,
-                launchArgs: launchArgs,
-              );
+              await _watch(result['job_id'] as String, launchArgs: launchArgs);
             }
           }
         } else if (action == 'declineBuild') {
@@ -1032,17 +1074,13 @@ class _PackagingPageState extends State<PackagingPage> {
           );
           final state = '${_job['state'] ?? ''}';
           if (state != 'succeeded') {
-            return {
-              'error':
-                  _job['error']?.toString() ?? '上传未成功，请核对回执',
-            };
+            return {'error': _job['error']?.toString() ?? '上传未成功，请核对回执'};
           }
           final artifacts = _buildJob['artifacts'] as List? ?? const [];
           final index = request['index'] as int? ?? -1;
           Map<String, dynamic>? mine;
           if (index >= 0 && index < artifacts.length) {
-            final artifactPath =
-                (artifacts[index] as Map)['path'] as String?;
+            final artifactPath = (artifacts[index] as Map)['path'] as String?;
             for (final row in _receipts) {
               if (row['path'] == artifactPath) {
                 mine = row;
@@ -1052,9 +1090,7 @@ class _PackagingPageState extends State<PackagingPage> {
           }
           if (mine != null && mine['status'] != 'uploaded') {
             return {
-              'error':
-                  mine['message']?.toString() ??
-                  '上传结果待核对，请先查看服务端，勿直接重复上传',
+              'error': mine['message']?.toString() ?? '上传结果待核对，请先查看服务端，勿直接重复上传',
             };
           }
           return {'ok': true, 'receipts': _receipts};

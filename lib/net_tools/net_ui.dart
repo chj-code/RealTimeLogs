@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +10,7 @@ import '../ui/app_toast.dart';
 import 'tool_labels.dart';
 
 part 'net_log.dart';
+part 'timing_ui.dart';
 
 /// 主题里按钮的最小尺寸是整行宽，放进 Row 会得到无限宽约束，这里统一收窄。
 const _compactSize = Size(0, 36);
@@ -502,7 +504,7 @@ class NetToolFrame extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     widthFactor: 1,
-                    child: NetStatusChip(status!),
+                    child: SelectionArea(child: NetStatusChip(status!)),
                   ),
                 ),
               ],
@@ -514,9 +516,11 @@ class NetToolFrame extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Text(
-            description,
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          SelectionArea(
+            child: Text(
+              description,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
           ),
           const SizedBox(height: 14),
           if (controls.isNotEmpty) ...[
@@ -528,7 +532,7 @@ class NetToolFrame extends StatelessWidget {
             ),
             const SizedBox(height: 14),
           ],
-          Expanded(child: child),
+          Expanded(child: SelectionArea(child: child)),
         ],
       ),
     );
@@ -557,7 +561,19 @@ class NetPanel extends StatelessWidget {
 }
 
 class NetStat extends StatelessWidget {
-  const NetStat(this.label, this.value, {super.key, this.color, this.help});
+  const NetStat(
+    this.label,
+    this.value, {
+    super.key,
+    this.color,
+    this.help,
+    this.timing,
+  });
+  NetStat.timed(this.label, TimingValue duration, {super.key, this.help})
+    : value = duration.text,
+      color = null,
+      timing = duration;
+  final TimingValue? timing;
   final String? help;
 
   final String label;
@@ -589,7 +605,28 @@ class NetStat extends StatelessWidget {
                   ),
                 ),
               ),
-              if (help != null)
+              if (timing != null)
+                IconButton(
+                  tooltip: help ?? '了解$label耗时范围',
+                  constraints: const BoxConstraints.tightFor(
+                    width: 24,
+                    height: 22,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.help_outline,
+                    size: 15,
+                    color: scheme.onSurfaceVariant,
+                    semanticLabel: '了解$label',
+                  ),
+                  onPressed: () => showTimingGuide(
+                    context,
+                    [timing!.kind],
+                    title: label,
+                    help: help,
+                  ),
+                )
+              else if (help != null)
                 Tooltip(
                   message: help!,
                   child: IconButton(
@@ -608,7 +645,10 @@ class NetStat extends StatelessWidget {
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: Text(label),
-                        content: SizedBox(width: 390, child: Text(help!)),
+                        content: SizedBox(
+                          width: 390,
+                          child: SelectionArea(child: Text(help!)),
+                        ),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(ctx),
@@ -627,7 +667,7 @@ class NetStat extends StatelessWidget {
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: color,
+              color: color ?? timing?.color(context),
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -709,9 +749,59 @@ class NetTextBlock extends StatelessWidget {
   }
 }
 
-void copyText(BuildContext context, String text) {
-  Clipboard.setData(ClipboardData(text: text));
-  AppToast.show(context, '已复制');
+/// 仅在所选记录持有焦点时处理复制，避免影响分屏另一侧和文本输入框。
+class SelectionCopyShortcuts extends StatelessWidget {
+  const SelectionCopyShortcuts({
+    super.key,
+    this.focusNode,
+    this.autofocus = false,
+    required this.onCopy,
+    required this.child,
+  });
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final VoidCallback? onCopy;
+  final Widget child;
+
+  static const _copy = [
+    SingleActivator(
+      LogicalKeyboardKey.keyC,
+      control: true,
+      includeRepeats: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.keyC, meta: true, includeRepeats: false),
+    SingleActivator(
+      LogicalKeyboardKey.insert,
+      control: true,
+      includeRepeats: false,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: focusNode,
+    autofocus: autofocus,
+    skipTraversal: true,
+    onKeyEvent: (node, event) {
+      if (!node.hasPrimaryFocus ||
+          onCopy == null ||
+          !_copy.any((key) => key.accepts(event, HardwareKeyboard.instance))) {
+        return KeyEventResult.ignored;
+      }
+      onCopy!();
+      return KeyEventResult.handled;
+    },
+    child: child,
+  );
+}
+
+Future<void> copyText(BuildContext context, String text) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) AppToast.show(context, '已复制');
+  } catch (_) {
+    if (context.mounted) AppToast.show(context, '复制失败，请稍后重试');
+  }
 }
 
 /// 取必填输入，为空时提示并返回 null。
@@ -741,116 +831,6 @@ TextStyle _axisStyle(BuildContext context) =>
       fontSize: 10,
       color: Theme.of(context).colorScheme.onSurfaceVariant,
     );
-
-/// 延迟时间线：柱高为延迟，丢包画满高红柱。
-class LatencyChart extends StatelessWidget {
-  const LatencyChart({
-    super.key,
-    required this.samples,
-    this.height = 140,
-    this.maxSamples = 120,
-  });
-
-  /// null 表示丢包。
-  final List<double?> samples;
-
-  /// 为空时撑满父级，需放在有界约束内。
-  final double? height;
-  final int maxSamples;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: height,
-      child: CustomPaint(
-        painter: _LatencyPainter(
-          samples.length > maxSamples
-              ? samples.sublist(samples.length - maxSamples)
-              : samples,
-          maxSamples,
-          scheme.primary,
-          scheme.error,
-          scheme.outline,
-          _axisStyle(context),
-        ),
-        size: Size.infinite,
-      ),
-    );
-  }
-}
-
-class _LatencyPainter extends CustomPainter {
-  _LatencyPainter(
-    this.samples,
-    this.capacity,
-    this.bar,
-    this.loss,
-    this.grid,
-    this.text,
-  );
-
-  final List<double?> samples;
-  final int capacity;
-  final Color bar;
-  final Color loss;
-  final Color grid;
-  final TextStyle text;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const left = 44.0;
-    final width = size.width - left;
-    final values = samples.whereType<double>();
-    final peak = values.isEmpty ? 10.0 : values.reduce(max);
-    final top = _niceCeil(max(peak * 1.15, 5));
-    final gridPaint = Paint()
-      ..color = grid.withValues(alpha: 0.6)
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final y = size.height * i / 4;
-      canvas.drawLine(Offset(left, y), Offset(size.width, y), gridPaint);
-      final label = TextPainter(
-        text: TextSpan(text: _axisLabel(top * (4 - i) / 4), style: text),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      label.paint(
-        canvas,
-        Offset(
-          left - 6 - label.width,
-          (y - label.height / 2).clamp(0, size.height - label.height),
-        ),
-      );
-    }
-    if (samples.isEmpty || width <= 0) return;
-    final step = width / capacity;
-    final barWidth = max(1.0, step * 0.7);
-    final ok = Paint()..color = bar;
-    final lost = Paint()..color = loss.withValues(alpha: 0.85);
-    final offset = capacity - samples.length;
-    for (var i = 0; i < samples.length; i++) {
-      final x = left + (offset + i) * step;
-      final value = samples[i];
-      if (value == null) {
-        canvas.drawRect(Rect.fromLTWH(x, 0, barWidth, size.height), lost);
-      } else {
-        final h = max(1.5, size.height * (value / top).clamp(0, 1));
-        canvas.drawRect(Rect.fromLTWH(x, size.height - h, barWidth, h), ok);
-      }
-    }
-  }
-
-  static double _niceCeil(double value) {
-    final magnitude = pow(10, (log(value) / ln10).floor()).toDouble();
-    for (final m in [1, 2, 4, 6, 8, 10]) {
-      if (value <= m * magnitude) return m * magnitude;
-    }
-    return 10 * magnitude;
-  }
-
-  @override
-  bool shouldRepaint(covariant _LatencyPainter old) => true;
-}
 
 /// 吞吐量折线，用于测速。
 class ThroughputChart extends StatelessWidget {
@@ -965,13 +945,22 @@ class NetTable extends StatelessWidget {
   final String empty;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => NetColumnResize(
+    flex: [for (var i = 0; i < columns.length; i++) flex?[i] ?? 1],
+    builder: (context, flex, header) => _build(context, flex, header),
+  );
+
+  Widget _build(
+    BuildContext context,
+    List<int> flex,
+    Widget Function(Widget) header,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     Widget row(List<String> cells, {bool header = false, int index = 0}) => Row(
       children: [
         for (var i = 0; i < columns.length; i++)
           Expanded(
-            flex: flex?[i] ?? 1,
+            flex: flex[i],
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
               child: Text(
@@ -994,7 +983,7 @@ class NetTable extends StatelessWidget {
       padding: 0,
       child: Column(
         children: [
-          row(columns, header: true),
+          header(row(columns, header: true)),
           Divider(height: 1, color: scheme.outline),
           Expanded(
             child: rows.isEmpty
@@ -1027,6 +1016,144 @@ class NetTable extends StatelessWidget {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 按比例分配列宽的表格：拖动表头的列分隔线在相邻两列之间调整宽度，双击恢复默认。
+/// [builder] 拿到当前比例，并用 `header` 包住表头行以放置拖动手柄。
+class NetColumnResize extends StatefulWidget {
+  const NetColumnResize({
+    super.key,
+    required this.flex,
+    required this.builder,
+    this.minWidth = 32,
+  });
+
+  final List<int> flex;
+  final Widget Function(
+    BuildContext context,
+    List<int> flex,
+    Widget Function(Widget header) header,
+  )
+  builder;
+  final double minWidth;
+
+  @override
+  State<NetColumnResize> createState() => _NetColumnResizeState();
+}
+
+class _NetColumnResizeState extends State<NetColumnResize> {
+  late List<double> _weights = _defaults();
+
+  List<double> _defaults() => [for (final f in widget.flex) f.toDouble()];
+
+  @override
+  void didUpdateWidget(NetColumnResize old) {
+    super.didUpdateWidget(old);
+    if (!_sameFlex(old.flex, widget.flex)) _weights = _defaults();
+  }
+
+  static bool _sameFlex(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _drag(int boundary, double dx, double width) {
+    final total = _weights.fold<double>(0, (s, w) => s + w);
+    final min = widget.minWidth * total / width;
+    final left = _weights[boundary], right = _weights[boundary + 1];
+    final delta = (dx * total / width).clamp(min - left, right - min);
+    if (delta == 0 || left + right < 2 * min) return;
+    setState(() {
+      _weights[boundary] = left + delta;
+      _weights[boundary + 1] = right - delta;
+    });
+  }
+
+  Widget _header(Widget child) => LayoutBuilder(
+    builder: (context, box) {
+      final width = box.maxWidth;
+      final total = _weights.fold<double>(0, (s, w) => s + w);
+      if (!width.isFinite || total <= 0) return child;
+      var x = 0.0;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          for (var i = 0; i < _weights.length - 1; i++)
+            Positioned(
+              left: (x += _weights[i] / total * width) - 5,
+              top: 0,
+              bottom: 0,
+              width: 10,
+              child: NetColumnHandle(
+                onDrag: (dx) => _drag(i, dx, width),
+                onReset: () => setState(() => _weights = _defaults()),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, [
+    for (final w in _weights) max(1, (w * 1000).round()),
+  ], _header);
+}
+
+/// 表头列分隔线上的拖动手柄。
+class NetColumnHandle extends StatefulWidget {
+  const NetColumnHandle({
+    super.key,
+    required this.onDrag,
+    required this.onReset,
+  });
+
+  final ValueChanged<double> onDrag;
+  final VoidCallback onReset;
+
+  @override
+  State<NetColumnHandle> createState() => _NetColumnHandleState();
+}
+
+class _NetColumnHandleState extends State<NetColumnHandle> {
+  bool _hover = false, _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final active = _hover || _dragging;
+    return Tooltip(
+      message: '拖动调整列宽，双击恢复',
+      waitDuration: const Duration(milliseconds: 800),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: (_) => setState(() => _dragging = true),
+          onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
+          onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+          onHorizontalDragCancel: () => setState(() => _dragging = false),
+          onDoubleTap: widget.onReset,
+          child: Center(
+            child: Container(
+              width: active ? 2 : 1,
+              margin: EdgeInsets.symmetric(vertical: active ? 3 : 8),
+              color: active
+                  ? scheme.primary
+                  : scheme.outlineVariant.withValues(alpha: 0.7),
+            ),
+          ),
+        ),
       ),
     );
   }

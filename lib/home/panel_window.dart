@@ -14,13 +14,15 @@ enum ConsolePanel {
   maintenance('翻译维护'),
   packaging('打包上传'),
   network('网络工具'),
-  translation('翻译协作');
+  translation('翻译协作'),
+  notes('记事本');
 
   const ConsolePanel(this.label);
   final String label;
 
   bool get enabled => switch (this) {
     logs => true,
+    notes => !AppFeatures.logsOnly,
     device => AppFeatures.deviceLog,
     network || protocols => AppFeatures.netTools,
     packaging || maintenance => AppFeatures.workspaceTools,

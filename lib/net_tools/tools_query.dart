@@ -17,6 +17,7 @@ import 'diagnostic_report.dart';
 import 'net_ui.dart';
 import 'probe_batch.dart';
 import 'probe_log.dart';
+import 'registration_lookup.dart';
 
 class DnsTool extends StatefulWidget {
   const DnsTool({super.key});
@@ -97,26 +98,35 @@ class _DnsToolState extends State<DnsTool> {
       },
       onResult: (round, total, result) {
         final state = NetLog.status(result);
-        final row = ProbeRow(state, [
-          '$round/$total',
-          state == NetState.timeout
-              ? '超时'
-              : state == NetState.error
-              ? '失败'
-              : state == NetState.ok
-              ? '成功'
-              : '提醒',
-          probeStamp(_batch.startedAt),
-          input,
-          system ? 'A/AAAA' : type.label,
-          system ? _system : server,
-          logMs(_batch.elapsedMs),
-          '${_batch.timeout.parsed} ms',
-          answers?.toString() ?? '—',
-          transport,
-          records,
-          result.text,
-        ], detail: _output);
+        final row = ProbeRow(
+          state,
+          [
+            '$round/$total',
+            !_batch.busy
+                ? '已停止'
+                : state == NetState.timeout
+                ? '超时'
+                : state == NetState.error
+                ? '失败'
+                : state == NetState.ok
+                ? '成功'
+                : '提醒',
+            probeStamp(_batch.startedAt),
+            input,
+            system ? 'A/AAAA' : type.label,
+            system ? _system : server,
+            TimingValue(TimingKind.dns, _batch.elapsedMs),
+            '${_batch.timeout.parsed} ms',
+            answers?.toString() ?? '—',
+            transport,
+            records,
+            result.text,
+          ],
+          series:
+              '$input · ${system ? _system : server} · ${system ? "A/AAAA" : type.label}',
+          interrupted: !_batch.busy,
+          detail: _output,
+        );
         _dnsLog.prepend([row]);
         batchRows.add(row);
         ReportScope.read(context)?.history?.save(
@@ -627,6 +637,7 @@ class HttpToolState extends State<HttpTool> {
                               NetLog.http(t!.statusLine!) ?? NetState.idle,
                             )
                           : null,
+                      timing: metric.timing,
                       help: metric.help,
                     ),
                 ],
@@ -668,7 +679,8 @@ class HttpToolState extends State<HttpTool> {
 }
 
 class WhoisTool extends StatefulWidget {
-  const WhoisTool({super.key});
+  const WhoisTool({super.key, this.service = const RegistrationLookup()});
+  final RegistrationLookup service;
 
   @override
   State<WhoisTool> createState() => _WhoisToolState();
@@ -687,21 +699,42 @@ class _WhoisToolState extends State<WhoisTool> {
   }
 
   Future<void> _run() async {
-    final query = requireInput(context, _query, '域名或 IP');
-    if (query == null) return;
+    if (_busy) return;
+    final input = requireInput(context, _query, '域名、网址或 IP');
+    if (input == null) return;
+    final String query;
+    try {
+      query = registrationHost(input);
+    } on FormatException catch (e) {
+      AppToast.show(context, e.message);
+      return;
+    }
     setState(() {
       _busy = true;
+      _output = '';
       _status = NetStatus.running('正在查询 $query');
     });
     String output;
     NetStatus status;
     try {
-      final result = await Whois.lookup(query);
-      output = '来源：${result.server}\n\n${result.text.trim()}';
-      status = NetStatus.ok('来源 ${result.server}');
+      final result = await widget.service.lookup(query);
+      final isIp = InternetAddress.tryParse(query) != null;
+      output = [
+        '来源：${result.server}',
+        if (query != result.target) '查询主机：$query',
+        '${isIp ? "查询 IP" : "注册域名"}：${result.target}',
+        '',
+        result.text,
+      ].join('\n');
+      status = NetStatus.ok('已查询 ${result.target}');
     } catch (e) {
-      output = '查询失败：${errorText(e)}';
-      status = NetStatus.error('查询失败：${errorText(e)}');
+      final reason = e is TimeoutException
+          ? '查询超时，请稍后重试'
+          : e is SocketException
+          ? '无法连接注册服务，请检查网络后重试'
+          : errorText(e);
+      output = '查询失败：$reason';
+      status = NetStatus.error(output);
     }
     if (mounted) {
       setState(() {
@@ -709,9 +742,10 @@ class _WhoisToolState extends State<WhoisTool> {
         _output = output;
         _status = status;
       });
-      ReportScope.read(
-        context,
-      )?.record('Whois', '$query · ${status.text}\n$output');
+      final record = status.state == NetState.error
+          ? '$query · $output'
+          : '$query · ${status.text}\n$output';
+      ReportScope.read(context)?.record('Whois', record);
     }
   }
 
@@ -720,12 +754,13 @@ class _WhoisToolState extends State<WhoisTool> {
     title: 'Whois',
     status: _status,
     description:
-        '查询域名或 IP 的注册信息。先向 IANA 获取负责的 whois 服务器，再查询详细记录（TCP 43 端口，部分网络会拦截）。',
+        '查询域名或 IP 的公开注册信息。输入子域名时会显示对应的注册域名。域名优先使用 HTTPS 查询，IP 使用 WHOIS。',
     controls: [
       NetField(
         controller: _query,
-        label: '域名或 IP',
-        hint: '示例：example.com',
+        label: '域名、网址或 IP',
+        enabled: !_busy,
+        hint: '示例：hub.biqu3d.com',
         width: 260,
         onSubmitted: (_) => _run(),
       ),
@@ -739,7 +774,7 @@ class _WhoisToolState extends State<WhoisTool> {
     child: NetTextBlock(
       _output,
       lineState: (index, line) => index == 0 ? NetLog.line(index, line) : null,
-      placeholder: '查询结果显示在这里',
+      placeholder: _busy ? '正在查询注册信息…' : '查询结果显示在这里',
       onClear: () => setState(() {
         _output = '';
         _status = const NetStatus.idle('未查询');
@@ -892,6 +927,7 @@ class _PortScanToolState extends State<PortScanTool> {
                   : (v) => setState(() => _banner = v ?? true),
             ),
             const Text('读取欢迎信息', style: TextStyle(fontSize: 13)),
+            const TimingHelp(kinds: [TimingKind.rtt]),
           ],
         ),
         _busy
@@ -928,6 +964,8 @@ class _PortScanToolState extends State<PortScanTool> {
           Expanded(
             child: NetTable(
               columns: const ['端口', '服务', '连接耗时', '欢迎信息'],
+              cellColor: (i, c) =>
+                  c == 2 ? TimingKind.rtt.color(context, _open[i].ms) : null,
               flex: const [1, 2, 2, 6],
               rows: [
                 for (final r in _open)

@@ -24,10 +24,19 @@ class _ChannelFilter {
       .toList();
   bool get active => device != null || topics.isNotEmpty;
   bool get excluding => mode == _ChannelMode.exclude;
-  String get label {
-    if (topics.isEmpty) return 'device/$device/#';
-    if (mode == _ChannelMode.single) return topics.single;
-    return '${excluding ? "已排除" : "已选"} ${topics.length} 个频道';
+
+  List<String> deviceCodes(
+    Iterable<_MqttSub> subs,
+    Iterable<MqttLogEntry> rows,
+  ) {
+    // 明确订阅的设备即使尚未发消息也保留，通配订阅从匹配的消息中补齐 SN。
+    final codes = <String>{
+      for (final sub in subs)
+        if (sub.device != null && matches(sub.topic)) sub.device!,
+      if (device == null && (excluding || _wildcards.isNotEmpty))
+        for (final row in rows) ?mqttDeviceCode(row.topic),
+    };
+    return codes.toList()..sort();
   }
 
   bool matches(String topic) {
@@ -50,6 +59,17 @@ class _ChannelFilter {
     topics: next == _ChannelMode.single ? const [] : topics,
   );
 
+  _ChannelFilter toggleGroup(List<_MqttSub> group) {
+    final names = group.map((sub) => sub.topic);
+    final next = {...topics};
+    if (names.every(topics.contains)) {
+      next.removeAll(names);
+    } else {
+      next.addAll(names);
+    }
+    return withTopics(next);
+  }
+
   _ChannelFilter toggle(String topic) {
     if (mode == _ChannelMode.single) {
       return withTopics(topics.contains(topic) ? const [] : [topic]);
@@ -61,7 +81,8 @@ class _ChannelFilter {
 }
 
 class _ChannelChoice {
-  const _ChannelChoice(this.subs, this.code);
+  const _ChannelChoice(this.subs, this.code, this.editedAliases);
+  final Set<String> editedAliases;
   final List<_MqttSub> subs;
   final String? code;
 }
@@ -92,7 +113,26 @@ class _ChannelDialogState extends State<_ChannelDialog> {
     for (final name in deviceChannels(widget.code))
       TextEditingController(text: name),
   ];
+  late final _aliases = [
+    for (final row in _deviceRows)
+      TextEditingController(text: _aliasFor(row.text)),
+  ];
+  final _edited = <int>{};
   final _selected = List.filled(deviceChannelPaths.length, true);
+
+  String _aliasFor(String topic) {
+    for (final sub in widget.existing) {
+      if (sub.topic == topic) return sub.alias;
+    }
+    return defaultChannelAlias(topic);
+  }
+
+  void _syncAlias(int index) {
+    if (!_edited.contains(index)) {
+      _aliases[index].text = _aliasFor(_deviceRows[index].text.trim());
+    }
+  }
+
   late Color _color = widget.editing?.color ?? widget.color;
   late final _hex = TextEditingController(text: _rgb(_color));
   late bool _custom = !_topicColors.contains(_color);
@@ -110,18 +150,26 @@ class _ChannelDialogState extends State<_ChannelDialog> {
 
   @override
   void dispose() {
-    for (final ctrl in [_input, _alias, _code, _hex, ..._deviceRows]) {
+    for (final ctrl in [
+      _input,
+      _alias,
+      _code,
+      _hex,
+      ..._deviceRows,
+      ..._aliases,
+    ]) {
       ctrl.dispose();
     }
     super.dispose();
   }
 
   void _updateCode(String code) {
-    for (final row in _deviceRows) {
+    for (final (index, row) in _deviceRows.indexed) {
       final parts = row.text.split('/');
       if (parts.length >= 3 && parts.first == 'device') {
         parts[1] = code.trim();
         row.text = parts.join('/');
+        _syncAlias(index);
       }
     }
     setState(() {});
@@ -167,22 +215,39 @@ class _ChannelDialogState extends State<_ChannelDialog> {
       AppToast.show(context, '请填写 6 位十六进制颜色值');
       return;
     }
+    final rowAliases = <String, String>{
+      if (widget.device)
+        for (final (index, row) in _deviceRows.indexed)
+          if (_selected[index]) row.text.trim(): _aliases[index].text.trim(),
+    };
     final start = _topicColors.indexOf(_color);
     Navigator.pop(
       context,
-      _ChannelChoice([
-        for (final (i, topic) in topics.indexed)
-          _MqttSub(
-            topic,
-            qos: _qos,
-            color: _custom
-                ? _customColor!
-                : i == 0
-                ? _color
-                : _topicColors[(start + i) % _topicColors.length],
-            alias: topics.length == 1 ? _alias.text.trim() : '',
-          ),
-      ], widget.device ? code : null),
+      _ChannelChoice(
+        [
+          for (final (i, topic) in topics.indexed)
+            _MqttSub(
+              topic,
+              qos: _qos,
+              color: _custom
+                  ? _customColor!
+                  : i == 0
+                  ? _color
+                  : _topicColors[(start + i) % _topicColors.length],
+              alias:
+                  rowAliases[topic] ??
+                  (!widget.device && topics.length == 1
+                      ? _alias.text.trim()
+                      : defaultChannelAlias(topic)),
+            ),
+        ],
+        widget.device ? code : null,
+        {
+          if (widget.device)
+            for (final index in _edited)
+              if (_selected[index]) _deviceRows[index].text.trim(),
+        },
+      ),
     );
   }
 
@@ -212,6 +277,13 @@ class _ChannelDialogState extends State<_ChannelDialog> {
           ],
         ),
         const SizedBox(height: 6),
+        const Row(
+          children: [
+            SizedBox(width: 36),
+            Expanded(flex: 2, child: Text('频道')),
+            Expanded(child: Text('别名（可选）')),
+          ],
+        ),
         for (final (index, row) in _deviceRows.indexed)
           Row(
             children: [
@@ -221,15 +293,34 @@ class _ChannelDialogState extends State<_ChannelDialog> {
                 visualDensity: VisualDensity.compact,
               ),
               Expanded(
+                flex: 2,
                 child: TextField(
+                  key: ValueKey('topic:$index'),
                   controller: row,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(() => _syncAlias(index)),
                   style: const TextStyle(fontSize: 13),
                   decoration: const InputDecoration(
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       vertical: 7,
                       horizontal: 10,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: TextField(
+                  key: ValueKey('alias:$index'),
+                  controller: _aliases[index],
+                  onChanged: (_) => _edited.add(index),
+                  style: const TextStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: '别名（可选）',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 7,
                     ),
                   ),
                 ),
@@ -259,7 +350,7 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             : '添加订阅',
       ),
       content: SizedBox(
-        width: 540,
+        width: widget.device ? 680 : 540,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -292,7 +383,7 @@ class _ChannelDialogState extends State<_ChannelDialog> {
                     onChanged: (v) => setState(() => _qos = v),
                   ),
                   const SizedBox(width: 10),
-                  if (topics.length <= 1)
+                  if (!widget.device && topics.length <= 1)
                     Expanded(
                       child: NetField(
                         controller: _alias,
@@ -304,7 +395,7 @@ class _ChannelDialogState extends State<_ChannelDialog> {
                     Expanded(
                       child: Text(
                         found > 0
-                            ? '已有 $found 个频道，将自动跳过'
+                            ? '已有 $found 个频道，不重复订阅'
                             : (_custom ? '新频道将使用同一个自定义颜色' : '将按顺序为频道分配颜色'),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),

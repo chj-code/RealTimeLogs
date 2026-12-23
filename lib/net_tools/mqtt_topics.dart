@@ -1,15 +1,23 @@
 import 'dart:convert';
 
 const sampleDeviceCode = 'V28841FE8EA00F4';
-const deviceChannelPaths = [
-  'up/telemetry',
-  'up/ack',
-  'up/event',
-  'up/state',
-  'down/cmd',
-  'down/config',
-  'down/reply',
-];
+const deviceChannelAliases = {
+  'up/telemetry': '遥测数据',
+  'up/ack': '指令确认',
+  'up/event': '事件上报',
+  'up/state': '状态上报',
+  'down/cmd': '指令下发',
+  'down/config': '配置下发',
+  'down/reply': '服务端回复',
+};
+
+final deviceChannelPaths = deviceChannelAliases.keys.toList(growable: false);
+
+String defaultChannelAlias(String topic) {
+  final device = mqttDeviceCode(topic);
+  if (device == null || topic == 'device/$device') return '';
+  return deviceChannelAliases[topic.substring('device/$device/'.length)] ?? '';
+}
 
 List<String> deviceChannels(String code) => [
   for (final path in deviceChannelPaths) 'device/${code.trim()}/$path',

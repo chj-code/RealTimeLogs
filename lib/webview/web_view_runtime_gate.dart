@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../app_identity.dart';
+
 /// Native Flutter fallback: never construct HTML pages until WebView2 is ready.
 class WebViewRuntimeGate extends StatefulWidget {
   const WebViewRuntimeGate({
@@ -63,7 +65,7 @@ class _WebViewRuntimeGateState extends State<WebViewRuntimeGate> {
     if (_error == null) return widget.builder(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('FlutterAppConsole · 运行环境'),
+        title: const Text('$appDisplayName · 运行环境'),
         actions: [
           if (Platform.isWindows)
             IconButton(

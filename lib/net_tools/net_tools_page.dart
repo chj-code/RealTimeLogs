@@ -13,6 +13,7 @@ import 'tools_debug.dart';
 import 'tools_diagnose.dart';
 import 'tools_local.dart';
 import 'tools_query.dart';
+import 'tools_reqtrace.dart';
 import 'tools_subnet.dart';
 import 'tools_time.dart';
 
@@ -57,6 +58,50 @@ class NetToolsPage extends StatefulWidget {
 
 class NetToolsPageState extends State<NetToolsPage> {
   final _httpKey = GlobalKey<HttpToolState>();
+  final _form = FocusNode(skipTraversal: true, canRequestFocus: false);
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (widget.active) _activateInput(resuming: true);
+      },
+    );
+    if (widget.active) _activateInput();
+  }
+
+  @override
+  void didUpdateWidget(NetToolsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _activateInput();
+  }
+
+  // IndexedStack 保留了后台工具。只在切换时定位可用输入框，
+  // 恢复窗口时仅重连已有焦点，不抢走另一分屏或弹窗的输入。
+  void _activateInput({bool resuming = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !widget.active ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
+      for (final node in _form.traversalDescendants) {
+        if ((resuming || _form.hasFocus) && !node.hasPrimaryFocus) continue;
+        final editor = node.context
+            ?.findAncestorStateOfType<EditableTextState>();
+        if (editor == null ||
+            editor.widget.focusNode != node ||
+            editor.widget.readOnly) {
+          continue;
+        }
+        editor.requestKeyboard();
+        break;
+      }
+    });
+  }
+
   void openHttp(Map draft) {
     final index = _tools.indexWhere((tool) => tool.id == 'HTTP / TLS');
     setState(() {
@@ -83,6 +128,8 @@ class NetToolsPageState extends State<NetToolsPage> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _form.dispose();
     if (widget.reports == null) _reports.dispose();
     super.dispose();
   }
@@ -127,6 +174,12 @@ class NetToolsPageState extends State<NetToolsPage> {
       'HTTP / TLS',
       Icons.http,
       (_) => HttpTool(key: _httpKey, parseCurl: widget.parseCurl),
+    ),
+    _ToolEntry(
+      '查询与计算',
+      '请求链路追踪',
+      Icons.account_tree_outlined,
+      (_) => RequestTraceTool(parseCurl: widget.parseCurl),
     ),
     _ToolEntry(
       '查询与计算',
@@ -220,10 +273,13 @@ class NetToolsPageState extends State<NetToolsPage> {
             borderRadius: BorderRadius.circular(8),
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => setState(() {
-                _index = i;
-                _visited.add(i);
-              }),
+              onTap: () {
+                setState(() {
+                  _index = i;
+                  _visited.add(i);
+                });
+                _activateInput();
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -306,14 +362,20 @@ class NetToolsPageState extends State<NetToolsPage> {
         Expanded(
           child: ReportScope(
             book: _reports.book,
-            child: IndexedStack(
-              index: _index,
-              children: [
-                for (var i = 0; i < _tools.length; i++)
-                  _visited.contains(i)
-                      ? _tools[i].builder(widget.active && i == _index)
-                      : const SizedBox.shrink(),
-              ],
+            child: Focus(
+              focusNode: _form,
+              canRequestFocus: false,
+              skipTraversal: true,
+              descendantsAreFocusable: widget.active,
+              child: IndexedStack(
+                index: _index,
+                children: [
+                  for (var i = 0; i < _tools.length; i++)
+                    _visited.contains(i)
+                        ? _tools[i].builder(widget.active && i == _index)
+                        : const SizedBox.shrink(),
+                ],
+              ),
             ),
           ),
         ),

@@ -16,7 +16,7 @@ jobs:
   build-windows:
     runs-on: windows-2022
     env:
-      PACKAGE: FlutterAppConsole-windows-x64${{ inputs.offline && '-offline' || '' }}
+      PACKAGE: 调试工具-windows-x64${{ inputs.offline && '-offline' || '' }}
     permissions:
       contents: read
 
@@ -37,6 +37,13 @@ jobs:
           flutter test --dart-define=WORKSPACE_TOOLS_DISABLED=true
           test/windows_logs_only_test.dart test/translation_paths_test.dart
           test/protocol_tools_page_test.dart test/console_log_store_test.dart
+
+      - name: Check desktop input, clipboard and focus switching
+        shell: pwsh
+        run: >-
+          flutter test --no-pub --dart-define=WORKSPACE_TOOLS_DISABLED=true
+          test/net_input_test.dart test/desktop_editing_test.dart test/notes_test.dart
+          test/net_history_test.dart test/probe_log_test.dart
 
       - name: Check MQTT subscriptions, reconnect, history and clipboard
         shell: pwsh

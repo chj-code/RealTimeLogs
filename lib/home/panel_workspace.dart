@@ -15,6 +15,7 @@ class PanelWorkspace extends StatefulWidget {
     required this.second,
     required this.axis,
     required this.onSelect,
+    required this.onReplace,
     required this.onOpen,
     required this.onClose,
   });
@@ -23,6 +24,7 @@ class PanelWorkspace extends StatefulWidget {
   final ConsolePanel? second;
   final Axis axis;
   final ValueChanged<ConsolePanel> onSelect, onOpen, onClose;
+  final void Function(ConsolePanel current, ConsolePanel next) onReplace;
 
   @override
   State<PanelWorkspace> createState() => _PanelWorkspaceState();
@@ -35,6 +37,7 @@ class _PanelWorkspaceState extends State<PanelWorkspace> {
   Widget _header(ConsolePanel panel) {
     final colors = Theme.of(context).colorScheme;
     final selected = widget.active == panel;
+    final other = panel == widget.first ? widget.second : widget.first;
     return Material(
       color: selected
           ? colors.primaryContainer
@@ -43,38 +46,65 @@ class _PanelWorkspaceState extends State<PanelWorkspace> {
         height: 32,
         child: Row(
           children: [
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
             Expanded(
-              child: PopupMenuButton<ConsolePanel>(
-                tooltip: '切换此面板',
-                popUpAnimationStyle: AnimationStyle.noAnimation,
-                onSelected: (next) {
-                  widget.onSelect(panel);
-                  widget.onSelect(next);
-                },
-                itemBuilder: (_) => [
-                  for (final choice in widget.pages.keys)
-                    if (choice != widget.first && choice != widget.second)
-                      PopupMenuItem(value: choice, child: Text(choice.label)),
-                ],
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        panel.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: MenuAnchor(
+                  alignmentOffset: const Offset(0, 2),
+                  menuChildren: [
+                    for (final choice in widget.pages.keys)
+                      MenuItemButton(
+                        onPressed: choice == other || choice == panel
+                            ? null
+                            : () => widget.onReplace(panel, choice),
+                        leadingIcon: choice == panel
+                            ? Icon(Icons.check, size: 16, color: colors.primary)
+                            : const SizedBox.square(dimension: 16),
+                        trailingIcon: choice == other
+                            ? const Text('另一侧', style: TextStyle(fontSize: 11))
+                            : null,
+                        child: Text(choice.label),
+                      ),
+                  ],
+                  builder: (context, controller, child) => Tooltip(
+                    message: '切换此面板',
+                    child: TextButton(
+                      onPressed: () => controller.isOpen
+                          ? controller.close()
+                          : controller.open(),
+                      style: TextButton.styleFrom(
+                        foregroundColor: selected
+                            ? colors.onPrimaryContainer
+                            : colors.onSurface,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: selected
-                              ? colors.onPrimaryContainer
-                              : colors.onSurface,
                         ),
                       ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              panel.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Icon(
+                            controller.isOpen
+                                ? Icons.arrow_drop_up
+                                : Icons.arrow_drop_down,
+                            size: 16,
+                          ),
+                        ],
+                      ),
                     ),
-                    const Icon(Icons.arrow_drop_down, size: 16),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -107,8 +137,14 @@ class _PanelWorkspaceState extends State<PanelWorkspace> {
     final form =
         panel == ConsolePanel.network ||
         panel == ConsolePanel.protocols ||
+        panel == ConsolePanel.notes ||
         panel == ConsolePanel.translation;
-    final minWidth = panel == ConsolePanel.network ? 920.0 : 800.0;
+    final minWidth = switch (panel) {
+      ConsolePanel.notes => 340.0,
+      ConsolePanel.network => 920.0,
+      _ => 800.0,
+    };
+    final minHeight = panel == ConsolePanel.notes ? 300.0 : 540.0;
     final bodyHeight = max(0.0, height - (split ? 32 : 0));
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -130,7 +166,7 @@ class _PanelWorkspaceState extends State<PanelWorkspace> {
                       primary: false,
                       child: SizedBox(
                         width: split ? max(width, minWidth) : width,
-                        height: split ? max(bodyHeight, 540.0) : bodyHeight,
+                        height: split ? max(bodyHeight, minHeight) : bodyHeight,
                         child: content,
                       ),
                     ),

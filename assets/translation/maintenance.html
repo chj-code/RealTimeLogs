@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
-<title>FlutterAppConsole · 翻译维护</title>
+<title>调试工具 · 翻译维护</title>
 <style>
 :root{
   color-scheme:light;
@@ -1256,15 +1256,31 @@ bindDivider('dividerRight',event=>{
   document.documentElement.style.setProperty('--aside',Math.round(right)+'px');
 });
 
-window.__facEdit=(action,text)=>{
-  if(action==='copy')return String(window.getSelection());
-  if(action==='paste'){
-    const node=document.activeElement;
-    if(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement){
-      node.setRangeText(text,node.selectionStart,node.selectionEnd,'end');
-      node.dispatchEvent(new Event('input'));
+window.__facEdit = (action, text = '') => {
+  const node = document.activeElement;
+  const input = node instanceof HTMLTextAreaElement ||
+    (node instanceof HTMLInputElement && /^(text|url|email|search|password|tel|number)$/.test(node.type));
+  if (action === 'selectAll') {
+    if (input) node.select();
+    else { const range = document.createRange(); range.selectNodeContents(document.body); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+    return '';
+  }
+  const start = input ? node.selectionStart : null;
+  const end = input ? node.selectionEnd : null;
+  const selected = start !== null ? node.value.slice(start, end) : getSelection().toString();
+  if (action === 'copy') return selected;
+  if (!input || node.readOnly || node.disabled) return '';
+  if ((action === 'cut' && !selected) || (action === 'paste' && !text)) return '';
+  if (action === 'cut' || action === 'paste') {
+    const replacement = action === 'cut' ? '' : String(text);
+    if (start !== null) {
+      node.setRangeText(replacement, start, end, 'end');
+      node.dispatchEvent(new Event('input', {bubbles: true}));
+    } else {
+      document.execCommand(action === 'cut' ? 'delete' : 'insertText', false, replacement);
     }
   }
+  return action === 'cut' ? selected : '';
 };
 window.__facWheel=(x,y,dx,dy)=>{
   const node=document.elementFromPoint(x,y);

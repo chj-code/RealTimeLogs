@@ -890,6 +890,7 @@ class _LanScanToolState extends State<LanScanTool> {
           },
           onChanged: (v) => setState(() => _kindFilter = v),
         ),
+        const TimingHelp(kinds: [TimingKind.rtt]),
         NetButton(
           label: '复制结果',
           icon: Icons.copy,
@@ -941,6 +942,9 @@ class _LanScanToolState extends State<LanScanTool> {
               minSecond: 340,
               first: NetTable(
                 columns: const ['IP', '类型', '名称', 'MAC', '端口 / 服务', '延迟'],
+                cellColor: (i, c) => c == 5
+                    ? TimingKind.rtt.color(context, devices[i].ms)
+                    : null,
                 flex: const [5, 4, 4, 4, 4, 2],
                 selected: selectedIndex < 0 ? null : selectedIndex,
                 onRowTap: (i) => setState(() => _selectedIp = devices[i].ip),

@@ -332,6 +332,16 @@ button.fav-on{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 4
 /* 列表行：级别用整行颜色表达（错误红 / 警告橙），时间 + 模块 + 内容 */
 .lr{position:absolute;left:0;right:0;display:flex;align-items:center;gap:var(--col-gap,6px);padding:6px 14px 6px 11px;border-bottom:1px solid var(--line-soft);border-left:3px solid transparent;cursor:pointer;overflow:hidden;transition:background .12s}
 .lr:hover{background:var(--panel2)}
+/* 只绘制最新行的叠层，保留错误级别、选中框和对话气泡原有配色。 */
+.bub.is-latest,.npill.is-latest{position:relative}
+.is-latest::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset -4px 0 var(--accent);background:rgba(64,144,255,.11)
+}
+@keyframes latest-in{from{background-color:rgba(64,144,255,.32)}}
+@media (prefers-reduced-motion:no-preference){
+  .is-latest.fresh::after{animation:latest-in 240ms ease-out var(--arrival-delay,0ms)}
+}
 /* 选中框四边都是 2px：顶边由外阴影盖住上一行的分隔线补 1px，底边由本行分隔线补 1px。 */
 .lr.sel{
   background:var(--accent-bg);border-bottom-color:var(--accent);z-index:1;
@@ -967,8 +977,9 @@ applyTheme(false);
 /* ===================== 数据与解析 ===================== */
 const STANDALONE = !window.__facHost;   // 非桌面端内嵌页：独立离线看板，不连接实时中转
 const WB = document.documentElement.classList.contains('wb');   // /replay：独立的接口调试窗口
-// 桌面端主题改由顶部状态栏切换，隐藏网页内按钮。
+// 桌面端由左侧面板显示标题，顶部状态栏负责切换主题。
 if (!STANDALONE) {
+  document.querySelector('header h1').hidden = true;
   const themeBtn = document.getElementById('btnTheme');
   if (themeBtn) themeBtn.hidden = true;
 }
@@ -976,7 +987,7 @@ const FACETS = [
   { k: 'levels',  title: '级别', get: (e) => e.level },
   { k: 'types',   title: '类型', get: (e) => e.type },
   // 实时多设备：按 session（e.run）筛选；支持多选并看，仅实时来源展示。
-  { k: 'devices', title: '设备', get: (e) => e.run, liveOnly: true },
+  { k: 'devices', title: '日志链', get: (e) => e.run, liveOnly: true },
 ];
 const LEVELS = ['error', 'warning', 'info'];
 const LEVEL_TEXT = { error: '错误', warning: '警告', info: '信息' };
@@ -1006,13 +1017,15 @@ const S = {
   httpFilter: { tab: 'method', method: new Set(), status: new Set(), path: new Set(), prefix: new Set() },
   httpFacets: { method: new Map(), status: new Map(), path: new Map(), prefix: new Map() },
   knownHttp: { method: new Set(), status: new Set(), path: new Set(), prefix: new Set() },
-  multi: null,         // Shift / Cmd 多选时的日志 i 集合；null 表示只选中 S.sel
+  multi: null,         // Shift / Cmd 多选时的日志标识集合；null 表示只选中 S.sel
   anchor: null,        // Shift 连选的起点
   facetQ: {},          // 筛选分组里的“在列表中查找”
   facetCounts: {},
   // 会话内出现过的级别/类型/设备；清空数据后级别类型仍保留，设备按连接情况重建。
   knownFacets: { levels: new Set(LEVELS), types: new Set(Object.keys(TYPE_TEXT)), devices: new Set() },
-  deviceLabels: {},      // session → 展示名（由桌面端 liveDevices 推送）
+  logDevices: new Map(), // session → 型号、设备名称与 IP，跨重启保留
+  logModels: new Set(),  // 左侧原生面板多选的型号
+  chainLabels: new Map(),
   connectedSessions: new Set(), // 当前在线且已上报 session 的设备
   httpSort: { k: 'count', dir: -1 },
   follow: true,          // 实时模式：列表是否自动跟随最新一条
@@ -1321,9 +1334,11 @@ function scheduleMirrorRefresh(tabId) {
     const bag = S.imports.find(b => b.id === S.source);
     if (!bag) return; // 等待刷新期间已关闭，不重建标签。
     if (!S.timeBound.ready && bag.entries.length) syncTimeDefaults();
+    const previous = latestVisibleLog();
     applyFilters();
     if (U.logMode === 'chat') buildChat();
     if (S.sel && !selStillThere()) { S.sel = null; renderDetail(); }
+    noteLatestArrival(previous);
     const follow = S.follow && S.tab === 'logs';
     renderAll({ ...(follow ? followTarget() : { anchor: true }), noSide: false });
   }, 200);
@@ -1435,7 +1450,8 @@ function applyFilters() {
   const to = Number.isNaN(toVal) ? Infinity : toVal;
   // 「类型」facet 支持筛选（包含）和排除（排除选中项）两种模式；其余 facet 始终是包含模式。
   // 任意 facet 未选中时（size === 0）视为"不限"，直接放行，不影响性能。
-  // 「设备」仅实时来源生效；导入日志忽略设备筛选。
+  // 型号先限定可选日志链，级别、类型与关键词只影响链的条数。
+  const sessions = syncLogModels();
   const passFacet = (e, skip) => FACETS.every((x) => {
     if (x.k === skip || !f[x.k].size) return true;
     if (x.liveOnly && S.source !== 'live') return true;
@@ -1444,7 +1460,7 @@ function applyFilters() {
   });
   const all = currentLogs();
   for (const e of all) {
-    e._b = e.t >= from && e.t <= to && (!m || m(e)) && f.extras.every((x) => x.fn(e));
+    e._b = (!sessions || sessions.has(e.run)) && e.t >= from && e.t <= to && (!m || m(e)) && f.extras.every((x) => x.fn(e));
   }
   S.view = all.filter((e) => e._b && passFacet(e, null));
   // 「类型=埋点」时按事件名二次过滤；离开该焦点时保留勾选，切回后仍可用。
@@ -1488,14 +1504,8 @@ function applyFilters() {
     if (!(x.liveOnly && S.source !== 'live')) {
       for (const e of all) {
         const v = x.get(e);
-        if (v != null && v !== '') known.add(v);
+        if (!x.liveOnly && v != null && v !== '') known.add(v);
         if (e._b && passFacet(e, x.k)) c.set(v, (c.get(v) || 0) + 1);
-      }
-    }
-    if (x.k === 'devices' && S.source === 'live') {
-      for (const session of S.connectedSessions) {
-        known.add(session);
-        if (!c.has(session)) c.set(session, 0);
       }
     }
     // 已知项与已选项即使计数为 0 也保留，清空数据后不必重选。
@@ -1505,14 +1515,56 @@ function applyFilters() {
   }
 }
 function deviceFacetVisible() {
-  if (S.source !== 'live') return false;
-  const counts = S.facetCounts.devices;
-  const n = counts ? counts.size : 0;
-  return n >= 2 || S.f.devices.size > 0 || S.connectedSessions.size >= 2;
+  return S.source === 'live' && (S.chainLabels.size >= 2 || S.f.devices.size > 0);
 }
 function deviceLabel(session) {
-  return S.deviceLabels[session] || session;
+  return S.chainLabels.get(session) || session;
 }
+
+let lastModelState = '';
+function syncLogModels() {
+  const live = S.source === 'live';
+  const models = new Set();
+  const visible = new Set();
+  S.chainLabels.clear();
+  if (live) {
+    const ids = new Map(S.runs.map(r => [r.name, r.firstTime]));
+    for (const id of S.connectedSessions) if (!ids.has(id)) ids.set(id, null);
+    for (const [id, firstTime] of ids) {
+      const device = S.logDevices.get(id);
+      const model = device?.model || '未知型号';
+      models.add(model);
+      // 按收到首帧的顺序编号，避免同一设备多次启动显示完全相同。
+      const label = device?.label || id;
+      const time = firstTime == null ? '' : fmtClock(firstTime).slice(0, 8) + ' · ';
+      S.chainLabels.set(id, `#${S.chainLabels.size + 1} · ${time}${label}`);
+      if (!S.logModels.size || S.logModels.has(model)) visible.add(id);
+    }
+    for (const id of S.f.devices) if (!visible.has(id)) S.f.devices.delete(id);
+  }
+  S.knownFacets.devices = visible;
+  const host = window.flutter_inappwebview;
+  if (host?.callHandler) {
+    const selected = live ? [...S.logModels] : [];
+    for (const model of selected) models.add(model);
+    const state = [[...models], selected];
+    const key = JSON.stringify(state);
+    if (key !== lastModelState) {
+      lastModelState = key;
+      host.callHandler('facLogModels', ...state).catch(() => { lastModelState = ''; });
+    }
+  }
+  return live && S.logModels.size ? visible : null;
+}
+
+window.toggleLogModel = function (model) {
+  if (S.source !== 'live') return;
+  if (model == null) S.logModels.clear();
+  else if (!S.logModels.delete(model)) S.logModels.add(model);
+  S.f.devices.clear();
+  delete S.facetQ.devices;
+  refresh();
+};
 /** 左侧类型恰好只选埋点（包含模式）时，列表顶栏提供事件过滤。 */
 function analyticsTypeFocus() {
   return !U.typeExclude && S.f.types.size === 1 && S.f.types.has('analytics');
@@ -1720,7 +1772,7 @@ function renderSide() {
       ${items.length > 8 ? `<input type="text" class="fs" data-fq="${x.k}" placeholder="在 ${items.length} 项中查找" value="${esc(S.facetQ[x.k] || '')}">` : ''}
       <div class="flist" data-f="${x.k}">${items.length ? items.map(([v, c]) => `
         <div class="fitem ${f[x.k].has(v) ? 'on' : ''} ${c ? '' : 'zero'}" data-act="facet" data-f="${x.k}" data-v="${enc(v)}" ${fq && !label(v).toLowerCase().includes(fq) ? 'hidden' : ''}>
-          <i class="ck"></i>${x.k === 'levels' ? `<i class="dot" style="background:var(--${v})"></i>` : ''}<span class="t" title="${esc(label(v))}">${esc(label(v))}</span><span class="c">${fmtNum(c)}</span>
+          <i class="ck"></i>${x.k === 'levels' ? `<i class="dot" style="background:var(--${v})"></i>` : ''}<span class="t" title="${esc(x.k === 'devices' ? deviceLabel(v) + ' · ' + v : label(v))}">${esc(label(v))}</span><span class="c">${fmtNum(c)}</span>
         </div>`).join('') : '<div class="fitem muted">无数据</div>'}</div></div>`;
   }).join('');
   const hasFilter = hasLogFilters();
@@ -1879,11 +1931,17 @@ function vlSet(n, heightOf, draw, emptyHtml, keepAnchor) {
   const box = $('#listBox');
   let ai = 0, within = 0;
   if (keepAnchor && VL.n) { ai = vlFind(box.scrollTop); within = box.scrollTop - VL.off[Math.min(ai, VL.n)]; }
+  // 倒序插入和乱序补发会移动行号，按原日志对象保持阅读位置。
+  if (keepAnchor && VL.anchor && VL.draw === draw && ai === VL.anchorIndex) {
+    const chat = draw === drawChat;
+    const index = (chat ? S.chat.pos : S.pos).get(VL.anchor.i);
+    if (index != null && (chat ? S.chat.items[index].e : S.view[index]) === VL.anchor) ai = index;
+  }
   const off = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) off[i + 1] = off[i] + heightOf(i);
   VL.n = n; VL.off = off; VL.draw = draw;
   const sp = $('#spacer');
-  if (!n) { sp.style.height = 'auto'; sp.innerHTML = emptyHtml || ''; return; }
+  if (!n) { VL.anchor = null; sp.style.height = 'auto'; sp.innerHTML = emptyHtml || ''; return; }
   sp.style.height = off[n] + 'px';
   if (keepAnchor) box.scrollTop = off[Math.min(ai, n - 1)] + within;
   vlRender();
@@ -1894,8 +1952,37 @@ function vlRender() {
   const a = Math.max(0, vlFind(top) - 6), b = Math.min(VL.n, vlFind(bot) + 7);
   let html = '';
   for (let i = a; i < b; i++) html += VL.draw(i, VL.off[i], VL.off[i + 1] - VL.off[i]);
+  VL.anchorIndex = vlFind(top);
+  VL.anchor = VL.draw === drawChat ? S.chat.items[VL.anchorIndex]?.e : S.view[VL.anchorIndex];
   $('#spacer').innerHTML = html;
+  markLatestLog();
   if (VL.draw === drawChat) chatSettle();
+}
+// 虚拟列表会在滚动时重建 DOM。沿用本批的到达时间，避免重绘重复播放动画。
+let arrivalEntry = null, arrivalAt = 0;
+function latestVisibleLog() {
+  if (!S.follow || S.tab !== 'logs' || !isLiveSource()) return null;
+  if (U.logMode === 'chat') return S.chat.entries[S.chat.entries.length - 1];
+  return S.sort === 'desc' ? S.view[0] : S.view[S.view.length - 1];
+}
+function markLatestLog() {
+  const e = latestVisibleLog();
+  if (!e) return;
+  const row = document.querySelector('#spacer [data-act="open"][data-i="' + e.i + '"]');
+  if (!row) return;
+  row.classList.add('is-latest');
+  row.setAttribute('aria-current', 'true');
+  const age = performance.now() - arrivalAt;
+  if (arrivalEntry === e && age < 240) {
+    row.style.setProperty('--arrival-delay', '-' + age + 'ms');
+    row.classList.add('fresh');
+  }
+}
+function noteLatestArrival(previous, batch) {
+  const entry = latestVisibleLog();
+  if (!entry || entry === previous || (batch && !batch.includes(entry))) return;
+  arrivalEntry = entry;
+  arrivalAt = performance.now();
 }
 /* 按字体实测的字符宽度估算行高：中文按全角、其余按等宽，宁可估高也不裁掉内容。 */
 const MEAS = { wl: 7.2, ww: 12 };
@@ -3925,9 +4012,11 @@ function syncDetailNav() {
   p.disabled = idx === undefined || idx <= 0;
   n.disabled = idx === undefined || idx >= nav.list.length - 1;
 }
+// 实时和镜像的行号会随乱序补发、缓存淘汰而变化。离线记录保持原有行号。
+const selectionId = (entry) => entry._key ?? entry.i;
 function isPicked(e) {
   if (!S.sel || !e) return false;
-  return S.multi ? S.multi.has(e.i) : S.sel.i === e.i;
+  return S.multi ? S.multi.has(selectionId(e)) : S.sel.i === e.i;
 }
 /** 当前选中的日志（按列表顺序）；多选里已被筛掉的不算。 */
 function pickedEntries() {
@@ -3935,19 +4024,19 @@ function pickedEntries() {
   if (!S.multi) return [S.sel];
   const nav = navCtx();
   const list = nav ? nav.list : currentLogs();
-  return list.filter((e) => S.multi.has(e.i));
+  return list.filter((e) => S.multi.has(selectionId(e)));
 }
 /** Shift：从起点连选到 e；toggle（Cmd / Ctrl）：加入或移出 e。 */
 function extendSelection(e, toggle) {
   const nav = navCtx();
   if (!nav || !S.sel) return selectEntry(e, false);
   if (toggle) {
-    const set = S.multi ? new Set(S.multi) : new Set([S.sel.i]);
-    if (set.has(e.i) && set.size > 1) {
-      set.delete(e.i);
-      if (S.sel.i === e.i) S.sel = nav.list.find((x) => set.has(x.i)) || S.sel;
+    const set = S.multi ? new Set(S.multi) : new Set([selectionId(S.sel)]);
+    if (set.has(selectionId(e)) && set.size > 1) {
+      set.delete(selectionId(e));
+      if (S.sel.i === e.i) S.sel = nav.list.find((x) => set.has(selectionId(x))) || S.sel;
     } else {
-      set.add(e.i);
+      set.add(selectionId(e));
       S.sel = e;
     }
     S.anchor = e;
@@ -3957,7 +4046,7 @@ function extendSelection(e, toggle) {
     const a = nav.pos.get(anchor.i), b = nav.pos.get(e.i);
     if (a === undefined || b === undefined) return selectEntry(e, false);
     const [lo, hi] = a < b ? [a, b] : [b, a];
-    S.multi = hi > lo ? new Set(nav.list.slice(lo, hi + 1).map((x) => x.i)) : null;
+    S.multi = hi > lo ? new Set(nav.list.slice(lo, hi + 1).map(selectionId)) : null;
     S.anchor = anchor;
     S.sel = e;
   }
@@ -4161,7 +4250,7 @@ new ResizeObserver(() => relayout()).observe($('#listBox'));
 // want：是否应该保持 /view 连接。桌面端内嵌时由 App 通过 liveSet() 控制（只在监听中连接）；
 // 普通浏览器打开（开发调试）没有宿主，启动后一直连接。
 // synced：本页已完整收到中转缓存里的日志，下次连接可以跳过回放。
-const LIVE = { ws: null, map: new Map(), pending: [], timer: 0, received: 0, retry: 0, retryTimer: 0, progAt: 0, sideAt: 0,
+const LIVE = { ws: null, map: new Map(), pending: [], timer: 0, received: 0, retry: 0, retryTimer: 0, sideAt: 0,
   want: false, synced: false };
 const LOG_MAX_BYTES = 512 * 1024 * 1024; // 桌面端日志内存上限，与中转回放缓存一致
 const _utf8 = new TextEncoder();
@@ -4188,7 +4277,13 @@ function trimLogs() {
   }
   if (drop) {
     S.all.splice(0, drop);
-    S.all.forEach((e, i) => { e.i = i; });
+    const retained = new Set();
+    S.all.forEach((e, i) => { e.i = i; retained.add(e.run); });
+    for (const e of LIVE.pending) retained.add(e.run);
+    S.runs = S.runs.filter(r => retained.has(r.name));
+    for (const id of S.logDevices.keys()) {
+      if (!retained.has(id) && !S.connectedSessions.has(id)) S.logDevices.delete(id);
+    }
   }
   let i = 0;
   while (logBytes > LOG_MAX_BYTES && i < S.imports.length) {
@@ -4272,30 +4367,23 @@ function liveSet(on) {
   else { disconnectLive(); liveIdleStatus(); }
 }
 window.liveSet = liveSet;
-/** 桌面端推送当前在线设备，用于「设备」筛选展示名与可见性。 */
+/** 在线设备和缓存中的历史日志链分开维护，重连不覆盖上一次启动的型号。 */
 window.liveDevices = function (list) {
-  const labels = {};
   const connected = new Set();
   for (const d of list || []) {
     if (!d || typeof d.session !== 'string' || !d.session) continue;
-    connected.add(d.session);
+    if (d.online !== false) connected.add(d.session);
     const name = String(d.name || '').trim();
     const ip = String(d.ip || '').trim();
-    labels[d.session] = name ? (ip && ip !== 'unknown' ? `${name} · ${ip}` : name) : (ip && ip !== 'unknown' ? ip : d.session);
+    const model = String(d.model || '').trim() || (name !== d.session ? name : '');
+    const label = [name || model, ip !== 'unknown' ? ip : ''].filter(Boolean).join(' · ');
+    S.logDevices.set(d.session, {model, label});
   }
-  const prevConnected = [...S.connectedSessions].sort().join('\0');
-  const nextConnected = [...connected].sort().join('\0');
-  const prevLabels = JSON.stringify(S.deviceLabels);
   S.connectedSessions = connected;
-  S.deviceLabels = labels;
   if (S.source !== 'live') return;
-  if (prevConnected === nextConnected && prevLabels === JSON.stringify(labels)) return;
-  // 设备连接变化时补一次侧栏；已有关键词输入焦点则跳过，避免失焦。
-  const typing = document.getElementById('side')?.contains(document.activeElement) && /INPUT/.test(document.activeElement?.tagName || '');
-  if (!typing) {
-    applyFilters();
-    renderSide();
-  }
+  // 型号可能晚于首批日志到达，需要同步更新列表、筛选计数和导出范围。
+  LIVE.sideAt = 0;
+  liveRefresh();
 };
 /** 一帧 = { session, entries: [...] }，entries 与磁盘日志同格式。 */
 function liveFrame(frame) {
@@ -4309,6 +4397,7 @@ function liveFrame(frame) {
   for (const j of frame.entries) {
     const e = toEntry(j, run);
     if (!e) { run.skipped++; continue; }
+    run.firstTime ??= e.t;
     const key = session + ':' + e.id;
     e._key = key;
     const old = LIVE.map.get(key);
@@ -4362,19 +4451,20 @@ function liveFlush() {
   if (S.all.length !== before) S.all.forEach((e, i) => { e.i = i; });
   // 实时首批日志到达后，把起始时间默认到最早一条；结束时间保持「--」。
   if (!S.timeBound.ready && isLiveSource() && S.all.length) syncTimeDefaults();
-  if (S.source === 'live' || mayTrimOtherSources) liveRefresh();
+  if (S.source === 'live' || mayTrimOtherSources) liveRefresh(batch);
   else renderSources();
 }
-function liveRefresh() {
+function liveRefresh(batch) {
+  const previous = latestVisibleLog();
   applyFilters();
   if (U.logMode === 'chat') buildChat();
+  if (batch && batch.length) noteLatestArrival(previous, batch);
   if (S.sel && !selStillThere()) { S.sel = null; renderDetail(); }
   // 侧栏计数约每秒刷新一次；正在输入搜索时不重绘，避免输入框失焦。
   const typing = document.getElementById('side').contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName);
   const sideDue = Date.now() - LIVE.sideAt > 1000 && !typing;
   if (sideDue) LIVE.sideAt = Date.now();
-  const follow = S.follow && S.tab === 'logs' && S.source === 'live';
-  LIVE.progAt = Date.now();
+  const follow = S.follow && S.tab === 'logs' && isLiveSource();
   const to = follow ? followTarget() : { anchor: true };
   renderAll({ ...to, noSide: !sideDue });
 }
@@ -4383,6 +4473,7 @@ function followTarget() {
   return S.sort === 'desc' && U.logMode === 'list' ? { top: true } : { bottom: true };
 }
 function liveReset() {
+  arrivalEntry = null;
   if (LIVE.timer) { clearTimeout(LIVE.timer); LIVE.timer = 0; }
   LIVE.epoch = (LIVE.epoch || 0) + 1;
   LIVE.map.clear();
@@ -4444,7 +4535,7 @@ function refresh() {
   if (U.logMode === 'chat') buildChat();
   // 重新导入后旧记录已不存在，右侧回到提示；仅仅被筛掉的记录继续保留详情。
   if (S.sel && !selStillThere()) { S.sel = null; renderDetail(); }
-  const followLive = S.follow && LIVE.received && S.source === 'live' && S.tab === 'logs';
+  const followLive = S.follow && isLiveSource() && S.tab === 'logs';
   renderAll(followLive ? followTarget() : {
     top: S.tab === 'logs' && U.logMode === 'list',
     bottom: S.tab === 'logs' && U.logMode === 'chat',
@@ -4455,7 +4546,7 @@ function setTab(tab) {
   S.tab = tab;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${tab}`));
   syncSideTools();
-  const followLive = S.follow && LIVE.received && S.source === 'live' && tab === 'logs';
+  const followLive = S.follow && isLiveSource() && tab === 'logs';
   renderAll(followLive ? followTarget() : {
     top: tab === 'logs' && U.logMode === 'list',
     bottom: tab === 'logs' && U.logMode === 'chat',
@@ -4479,7 +4570,7 @@ function addExtra(label, fn) {
 }
 function hasLogFilters() {
   const f = S.f;
-  return FACETS.some(x => f[x.k].size) || f.q || f.extras.length || f.from || f.to ||
+  return (S.source === 'live' && S.logModels.size) || FACETS.some(x => f[x.k].size) || f.q || f.extras.length || f.from || f.to ||
     S.eventFilter.size || httpFilterActive() || Object.values(S.chatFilter).some(values => values.size);
 }
 function clearFilters() {
@@ -4510,7 +4601,11 @@ function clearQuery() {
   S.qBad = false;
   refresh();
 }
-function resetAll() { clearFilters(); refresh(); }
+function resetAll() {
+  if (S.source === 'live') S.logModels.clear();
+  clearFilters();
+  refresh();
+}
 /** 序列化为 JSONL；与 App 磁盘 jsonl 同格式，可再导入。 */
 function rowsToJsonl(rows) {
   const ordered = rows.slice().sort((a, b) => a.t - b.t || a.id - b.id);
@@ -5089,7 +5184,12 @@ document.addEventListener('change', (ev) => {
   else if (t.id === 'sortSel') { S.sort = t.value; refresh(); }
   else if (t.id === 'wrapSel') { U.wrap = Number(t.value); U.wrapSet = true; saveUI(); renderLogs({ anchor: true }); }
   else if (['tf', 'tt', 'tfd', 'ttd'].includes(t.id)) fillTimeInputs(t.id);
-  else if (t.id === 'followChk') { S.follow = t.checked; if (t.checked) liveRefresh(); }
+  else if (t.id === 'followChk') {
+    S.follow = t.checked;
+    arrivalEntry = null;
+    if (S.follow) liveRefresh();
+    else vlRender();
+  }
   else if (t.id === 'exNotesChk') { U.chatNotes = !t.checked; saveUI(); buildChat(); renderLogs({ bottom: true }); syncDetailNav(); }
   else if (t.id === 'exOtherChk') { U.chatOther = !t.checked; saveUI(); buildChat(); renderLogs({ bottom: true }); syncDetailNav(); }
   else if (t.dataset && t.dataset.act === 'compareRun') {
@@ -5129,20 +5229,21 @@ document.addEventListener('keydown', (ev) => {
   applyQueryFromInput();
 }, true);
 $('#listBox').addEventListener('scroll', () => {
-  vlRender();
-  if (S.source !== 'live') return;
   const box = $('#listBox');
-  // 程序滚动到底部后的 400ms 内忽略，避免把自己的滚动当成用户操作。
-  if (Date.now() - LIVE.progAt < 400 || !S.follow) return;
-  if (box.scrollTop + box.clientHeight < box.scrollHeight - 60) {
-    S.follow = false;
-    const chk = $('#followChk');
-    if (chk) chk.checked = false;
+  if (S.follow && S.tab === 'logs' && isLiveSource() && box.clientHeight) {
+    const distance = S.sort === 'desc' && U.logMode === 'list'
+      ? box.scrollTop : box.scrollHeight - box.clientHeight - box.scrollTop;
+    if (distance > 12) {
+      S.follow = false;
+      arrivalEntry = null;
+      $('#followChk').checked = false;
+    }
   }
+  vlRender();
 });
 document.addEventListener('keydown', (ev) => {
   if (WB) return;
-  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+  const typing = editingText();
   if (ev.key === 'Escape') { if (typing) document.activeElement.blur(); else clearSel(); return; }
   if (typing || !S.sel) return;
   if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'c') {
@@ -5153,7 +5254,7 @@ document.addEventListener('keydown', (ev) => {
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'a' && S.tab === 'logs') {
     const nav = navCtx();
     if (nav && nav.list.length > 1) {
-      S.multi = new Set(nav.list.map((x) => x.i));
+      S.multi = new Set(nav.list.map(selectionId));
       vlRender(); syncPickHint(); ev.preventDefault();
     }
     return;
@@ -5169,16 +5270,20 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === 'ArrowUp' || ev.key === 'k') { stepSel(-1); ev.preventDefault(); }
 });
 let lastPickCopyAt = 0;
-/** 页面上有用户自己划选的文字（列表行除外）时，交给系统复制。 */
+function editingText() {
+  const el = document.activeElement;
+  return el && (el.isContentEditable || el.matches('textarea,select,input:not([type=checkbox]):not([type=radio])'));
+}
+/** 划选的文字优先复制，列表多选时保留整行复制。 */
 function hasTextSelection() {
   const s = window.getSelection();
   if (!s || s.isCollapsed || !String(s).trim()) return false;
   const node = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
-  return !(node && node.closest('#listBox'));
+  return !(node && node.closest('#listBox') && S.multi?.size > 1);
 }
 // 部分 WebView 由系统菜单处理 ⌘C，不会把按键交给页面，只派发 copy 事件。
 document.addEventListener('copy', (ev) => {
-  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || !S.sel || hasTextSelection() || WB) return;
+  if (editingText() || !S.sel || hasTextSelection() || WB) return;
   if (Date.now() - lastPickCopyAt < 300) { ev.preventDefault(); return; }
   const rows = pickedEntries();
   if (!rows.length || !ev.clipboardData) return;
@@ -5244,7 +5349,8 @@ $('#btnClear').onclick = () => {
   // 设备筛选项随当前连接重建，清空后去掉已选设备与历史 session。
   S.runs = []; S.all = []; S.sel = null;
   S.f.devices.clear();
-  S.knownFacets.devices = new Set(S.connectedSessions);
+  S.logModels.clear();
+  for (const id of S.logDevices.keys()) if (!S.connectedSessions.has(id)) S.logDevices.delete(id);
   liveReset(); renderDetail(); refresh();
 };
 // 拖拽导入
@@ -5285,15 +5391,23 @@ window.__facWheel = function (x, y, dx, dy) {
 // Windows 桌面端兜底编辑快捷键：App 拦截 Ctrl+C/V/X/A 后通过此函数与页面交互。
 window.__facEdit = function (cmd, text) {
   const el = document.activeElement;
-  const isField = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !el.disabled;
+  const isField = el && el.matches('input:not([type=checkbox]):not([type=radio]),textarea') && !el.disabled;
   if (cmd === 'copy') {
     if (isField && typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd) {
       return el.value.slice(el.selectionStart, el.selectionEnd);
     }
-    return String(window.getSelection ? window.getSelection() : '');
+    const selected = String(window.getSelection ? window.getSelection() : '');
+    if (editingText() || WB || hasTextSelection() || !S.sel) return selected;
+    const rows = pickedEntries();
+    return rows.length ? rowsText(rows) : selected;
   }
   if (cmd === 'cut') {
-    if (!isField || el.readOnly || typeof el.selectionStart !== 'number') return '';
+    if (!isField || el.readOnly) return '';
+    if (typeof el.selectionStart !== 'number') {
+      const selected = String(window.getSelection());
+      if (selected) document.execCommand('delete');
+      return selected;
+    }
     const s = el.selectionStart, e = el.selectionEnd;
     if (s === e) return '';
     const sel = el.value.slice(s, e);
@@ -5304,9 +5418,8 @@ window.__facEdit = function (cmd, text) {
   if (cmd === 'paste') {
     if (typeof text !== 'string' || !text) return false;
     if (isField && !el.readOnly) {
-      const s = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
-      const e = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
-      el.setRangeText(text, s, e, 'end');
+      if (typeof el.selectionStart !== 'number') return document.execCommand('insertText', false, text);
+      el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end');
       el.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }
@@ -5318,6 +5431,14 @@ window.__facEdit = function (cmd, text) {
   }
   if (cmd === 'selectAll') {
     if (isField) { el.select(); return true; }
+    if (!WB && !editingText() && S.tab === 'logs' && S.sel && !hasTextSelection()) {
+      const nav = navCtx();
+      if (nav?.list.length) {
+        S.multi = new Set(nav.list.map(selectionId));
+        vlRender(); syncPickHint();
+        return true;
+      }
+    }
     document.execCommand('selectAll');
     return true;
   }

@@ -18,6 +18,7 @@ class HistoryTool extends StatefulWidget {
 class _HistoryToolState extends State<HistoryTool> {
   final _search = TextEditingController();
   final _checked = <Object>{};
+  final _copyFocus = FocusNode();
   Object _key(HistoryEntry e) => e.id ?? e;
   List<HistoryEntry>? _shared;
   bool _busy = false;
@@ -33,6 +34,7 @@ class _HistoryToolState extends State<HistoryTool> {
   void _filter() => setState(_checked.clear);
   @override
   void dispose() {
+    _copyFocus.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -72,6 +74,37 @@ class _HistoryToolState extends State<HistoryTool> {
     }
   }
 
+  String get _query => _search.text.trim().toLowerCase();
+
+  List<HistoryEntry> _matchingRows() {
+    final rows = _shared ?? store.entries;
+    final query = _query;
+    if (query.isEmpty) return rows;
+    return rows
+        .where(
+          (e) =>
+              e.tool.toLowerCase().contains(query) ||
+              e.display.toLowerCase().contains(query),
+        )
+        .toList();
+  }
+
+  Future<void> _selectAll() async {
+    if (_shared == null) await _loadAll();
+    if (!mounted) return;
+    if (_shared == null && store.remaining > 0) {
+      AppToast.show(context, '部分历史未加载，请重试');
+      return;
+    }
+    final rows = _matchingRows();
+    _copyFocus.requestFocus();
+    setState(() {
+      _checked
+        ..clear()
+        ..addAll(rows.map(_key));
+    });
+  }
+
   Future<void> _open() async {
     final files = await FilePicker.pickFiles(
       dialogTitle: '只读打开检测历史',
@@ -107,7 +140,10 @@ class _HistoryToolState extends State<HistoryTool> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('删除选中的 ${rows.length} 条本机历史？'),
-        content: const Text('删除后无法恢复。正在运行的监测仍会继续保存。'),
+        content: Text(
+          '${_query.isEmpty ? '' : '仅删除符合当前搜索条件的所选记录。\n'}'
+          '删除后无法恢复。正在运行的监测仍会继续保存。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -121,8 +157,19 @@ class _HistoryToolState extends State<HistoryTool> {
       ),
     );
     if (ok != true || !mounted) return;
-    await store.remove(rows);
-    _checked.clear();
+    await _perform(() async {
+      await store.remove(rows);
+      if (!mounted) return;
+      final remaining = store.entries.map(_key).toSet();
+      final deleted = rows.where((e) => !remaining.contains(_key(e))).length;
+      _checked.clear();
+      AppToast.show(
+        context,
+        deleted == rows.length
+            ? '已删除 $deleted 条历史'
+            : '已删除 $deleted 条，另有 ${rows.length - deleted} 条已更新或无法删除',
+      );
+    });
   }
 
   void _show(HistoryEntry entry) => showDialog<void>(
@@ -151,16 +198,12 @@ class _HistoryToolState extends State<HistoryTool> {
     listenable: store,
     builder: (context, _) {
       final shared = _shared != null;
-      final query = _search.text.trim().toLowerCase();
-      final rows = (_shared ?? store.entries)
-          .where(
-            (e) =>
-                query.isEmpty ||
-                e.tool.toLowerCase().contains(query) ||
-                e.display.toLowerCase().contains(query),
-          )
-          .toList();
+      final query = _query;
+      final rows = _matchingRows();
+      final hasMore = !shared && store.remaining > 0;
       final chosen = rows.where((e) => _checked.contains(_key(e))).toList();
+      final allSelected =
+          !hasMore && rows.isNotEmpty && chosen.length == rows.length;
       final selected = _checked.isEmpty ? rows : chosen;
       final canSave = selected.isNotEmpty && !_busy;
       return NetToolFrame(
@@ -169,11 +212,12 @@ class _HistoryToolState extends State<HistoryTool> {
           '${shared ? "共享文件 · 只读" : "本机"} · ${rows.length} 条 · 已选 ${chosen.length} 条',
         ),
         description:
-            '点击记录查看详情，未勾选时导出已加载的筛选结果。TXT 可直接阅读，JSON 可在其他电脑打开。分享前请核对地址和检测内容。',
+            '全选会加载全部历史并按当前搜索条件选择。勾选后按 ⌘C 或 Ctrl+C 复制。未勾选时导出已加载的筛选结果。分享前请核对地址和检测内容。',
         controls: [
           NetField(
             controller: _search,
             label: '搜索已加载记录',
+            enabled: !_busy,
             hint: '工具、目标、日期或结果',
             width: 216,
           ),
@@ -186,6 +230,25 @@ class _HistoryToolState extends State<HistoryTool> {
                 : shared
                 ? () => _source(null)
                 : () => _perform(_open),
+          ),
+          SelectionCopyShortcuts(
+            focusNode: _copyFocus,
+            onCopy: chosen.isEmpty
+                ? null
+                : () => copyText(
+                    context,
+                    chosen.map((e) => e.display).join('\n\n'),
+                  ),
+            child: NetButton(
+              label: allSelected ? '取消全选' : '全选',
+              icon: allSelected ? Icons.deselect : Icons.select_all,
+              primary: false,
+              onPressed: _busy || (rows.isEmpty && !hasMore)
+                  ? null
+                  : allSelected
+                  ? () => setState(_checked.clear)
+                  : () => _perform(_selectAll),
+            ),
           ),
           NetButton(
             label: '导出 TXT',
@@ -206,11 +269,9 @@ class _HistoryToolState extends State<HistoryTool> {
             NetButton(
               label: '删除所选',
               primary: false,
-              onPressed: _busy || chosen.isEmpty
-                  ? null
-                  : () => _perform(() => _delete(chosen)),
+              onPressed: _busy || chosen.isEmpty ? null : () => _delete(chosen),
             ),
-          if (!shared && store.remaining > 0)
+          if (hasMore)
             NetButton(
               label: '加载全部（剩 ${store.remaining}）',
               primary: false,
@@ -241,13 +302,16 @@ class _HistoryToolState extends State<HistoryTool> {
                         return ListTile(
                           leading: Checkbox(
                             value: _checked.contains(_key(e)),
-                            onChanged: (v) => setState(() {
-                              if (v == true) {
-                                _checked.add(_key(e));
-                              } else {
-                                _checked.remove(_key(e));
-                              }
-                            }),
+                            onChanged: _busy
+                                ? null
+                                : (v) => setState(() {
+                                    _copyFocus.requestFocus();
+                                    if (v == true) {
+                                      _checked.add(_key(e));
+                                    } else {
+                                      _checked.remove(_key(e));
+                                    }
+                                  }),
                           ),
                           title: Text(
                             '${e.label}   ·   ${e.stamp}',

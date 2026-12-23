@@ -1,9 +1,12 @@
 import 'dart:async' show Completer;
 import 'dart:io';
 import 'dart:convert';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_app_console/relay/relay_server.dart';
+import 'package:flutter_app_console/ui/lan_address_button.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_app_console/app_features.dart';
@@ -16,11 +19,37 @@ import 'package:flutter_app_console/translation_maintenance/dart_translation_col
 
 class _LocalHttpOverrides extends HttpOverrides {}
 
+class _LogController extends Fake implements PlatformInAppWebViewController {
+  final handlers = <String, JavaScriptHandlerCallback>{};
+  final scripts = <String>[];
+
+  @override
+  void addJavaScriptHandler({
+    required String handlerName,
+    required JavaScriptHandlerCallback callback,
+  }) {
+    handlers[handlerName] = callback;
+  }
+
+  @override
+  Future<dynamic> evaluateJavascript({
+    required String source,
+    ContentWorld? contentWorld,
+  }) async {
+    scripts.add(source);
+  }
+}
+
 class _TestWebPlatform extends InAppWebViewPlatform {
+  late PlatformInAppWebViewWidgetCreationParams logPage;
+
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
-  ) => _TestWebWidget(params);
+  ) {
+    if (params.initialUrlRequest?.url?.host == '127.0.0.1') logPage = params;
+    return _TestWebWidget(params);
+  }
 }
 
 class _TestWebWidget extends PlatformInAppWebViewWidget {
@@ -151,8 +180,10 @@ void main() {
     expect(find.text('翻译协作'), findsNothing);
     expect(find.text('网络工具'), findsNothing);
     expect(find.text('协议调试'), findsNothing);
-    expect(find.textContaining('App端日志'), findsOneWidget);
+    expect(find.text('● App端日志'), findsOneWidget);
+    expect(find.text('App端日志'), findsOneWidget);
     expect(find.byTooltip('分屏布局'), findsNothing);
+    expect(find.text('记事本'), findsNothing);
     expect(
       find.byWidgetPredicate(
         (w) => [
@@ -167,6 +198,133 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
+  testWidgets('右键指定分屏、标题菜单定位与多功能独立开窗', (tester) async {
+    if (AppFeatures.logsOnly) return;
+    final dir = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('fac-tab-menu'),
+    ))!;
+    final session = (await tester.runAsync(() async {
+      final session = DartTranslationCollaboration(
+        File('${dir.path}/session.json'),
+      );
+      await session.restore();
+      return session;
+    }))!;
+    final launches = <ConsolePanel, Completer<bool>>{};
+    final requested = <ConsolePanel>[];
+    InAppWebViewPlatform.instance = _TestWebPlatform();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RelayHomePage(
+          light: true,
+          accent: const Color(0xFF2F7CF6),
+          onThemeChanged: (_) {},
+          onAccentChanged: (_) {},
+          collaboration: session,
+          openPanelWindow: (panel) {
+            requested.add(panel);
+            return (launches[panel] = Completer<bool>()).future;
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    final divider = find.byKey(const ValueKey('workspace-divider'));
+    Finder item(String label) => find.widgetWithText(MenuItemButton, label);
+    Future<void> rightClick(String label) async {
+      await tester.tap(
+        find.widgetWithText(TextButton, label).first,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      expect(item('独立窗口打开'), findsOneWidget);
+    }
+
+    Future<void> choose(String label) async {
+      await tester.tap(item(label));
+      // MenuItemButton 在菜单关闭的帧结束后才执行回调。
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await rightClick('协议调试');
+    expect(find.text('● App端日志'), findsOneWidget);
+    await choose('左右分屏');
+    final logs = find.byTooltip('独立打开App端日志');
+    final protocols = find.byTooltip('独立打开协议调试');
+    expect(tester.getCenter(logs).dx, lessThan(tester.getCenter(protocols).dx));
+    await tester.drag(divider, const Offset(64, 0));
+    await tester.pump();
+    final right = find.byTooltip('切换此面板').last;
+    final anchor = tester.getBottomLeft(right);
+    await tester.tap(right);
+    await tester.pump();
+    final firstItem = tester.getTopLeft(item('App端日志'));
+    expect(firstItem.dx, closeTo(anchor.dx, 8));
+    expect(firstItem.dy - anchor.dy, inInclusiveRange(0, 16));
+    expect(tester.widget<MenuItemButton>(item('App端日志')).onPressed, isNull);
+    expect(tester.widget<MenuItemButton>(item('协议调试')).onPressed, isNull);
+    expect(
+      item('打包上传'),
+      AppFeatures.workspaceTools ? findsOneWidget : findsNothing,
+    );
+    await choose('硬件设备');
+    expect(logs, findsOneWidget);
+    expect(protocols, findsNothing);
+    expect(find.text('● 硬件设备'), findsOneWidget);
+
+    // 从未激活的一侧切换功能，保留另一侧。
+    await tester.tap(find.byTooltip('切换此面板').first);
+    await tester.pump();
+    await choose('协议调试');
+    expect(logs, findsNothing);
+    expect(protocols, findsOneWidget);
+    expect(find.text('● 协议调试'), findsOneWidget);
+    await rightClick('硬件设备');
+    for (final label in ['左右分屏', '上下分屏']) {
+      expect(tester.widget<MenuItemButton>(item(label)).onPressed, isNull);
+    }
+    await choose('独立窗口打开');
+    await tester.tap(find.byTooltip('独立打开硬件设备'));
+    await tester.pump();
+    await rightClick('网络工具');
+    await choose('独立窗口打开');
+    expect(requested, [ConsolePanel.device, ConsolePanel.network]);
+    expect(divider, findsOneWidget);
+    launches[ConsolePanel.network]!.complete(true);
+    await tester.pump();
+    expect(divider, findsOneWidget);
+    launches[ConsolePanel.device]!.complete(true);
+    await tester.pump();
+    expect(divider, findsNothing);
+    expect(find.text('● 协议调试'), findsOneWidget);
+
+    await rightClick('硬件设备');
+    await choose('上下分屏');
+    final device = find.byTooltip('独立打开硬件设备');
+    expect(
+      tester.getCenter(protocols).dy,
+      lessThan(tester.getCenter(device).dy),
+    );
+    await tester.tap(device);
+    await tester.pump();
+    for (final label in ['App端日志', '硬件设备']) {
+      await tester.tap(find.widgetWithText(TextButton, label).first);
+      await tester.pump();
+    }
+    launches[ConsolePanel.device]!.complete(true);
+    await tester.pump();
+    expect(divider, findsOneWidget);
+    expect(device, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await dir.delete(recursive: true);
+    });
+  });
+
   testWidgets('分屏切换、拖动与状态保留遵守平台功能配置', (tester) async {
     if (!AppFeatures.collaboration) return;
     final dir = (await tester.runAsync(
@@ -179,7 +337,8 @@ void main() {
       session = DartTranslationCollaboration(File('${dir.path}/session.json'));
       await session.restore();
     });
-    InAppWebViewPlatform.instance = _TestWebPlatform();
+    final platform = _TestWebPlatform();
+    InAppWebViewPlatform.instance = platform;
     await tester.pumpWidget(
       MaterialApp(
         home: RelayHomePage(
@@ -200,6 +359,59 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pump();
+    expect(find.text('调试工具'), findsNothing);
+    expect(find.text('FlutterAppConsole'), findsNothing);
+    expect(find.text('Flutter 应用开发控制台'), findsNothing);
+    final title = find.text('App端日志');
+    expect(
+      tester.getCenter(title).dy,
+      closeTo(tester.getCenter(find.byTooltip('折叠侧栏')).dy, 1),
+    );
+    final refresh = find.byTooltip('刷新电脑 IP');
+    expect(refresh, findsOneWidget);
+    expect(tester.getCenter(title).dy, lessThan(tester.getCenter(refresh).dy));
+    final sidebarAddress = find.byType(LanAddressButton);
+    expect(sidebarAddress, findsOneWidget);
+    expect(
+      tester.getCenter(refresh).dy,
+      lessThan(tester.getCenter(find.text('端口：')).dy),
+    );
+    expect(
+      tester.getCenter(sidebarAddress).dy,
+      closeTo(tester.getCenter(refresh).dy, 1),
+    );
+    final port = find.byWidgetPredicate(
+      (w) => w is TextField && w.controller?.text == '8787',
+    );
+    await tester.enterText(port, '9090');
+    await tester.pump();
+    expect(tester.widget<LanAddressButton>(sidebarAddress).port, 9090);
+    final native = _LogController();
+    final page = platform.logPage;
+    page.onWebViewCreated!(page.controllerFromPlatform!(native));
+    final updateModels = native.handlers['facLogModels']!;
+    const model = 'Pixel 8';
+    const longName = '测试设备 123456789012345678901234567890123456789';
+    updateModels([
+      [model, longName],
+      [model],
+    ]);
+    await tester.pump();
+    expect(find.text('设备型号'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('设备型号')).dy,
+      greaterThan(tester.getCenter(find.text('端口：')).dy),
+    );
+    final chip = find.widgetWithText(FilterChip, model);
+    expect(tester.widget<FilterChip>(chip).selected, isTrue);
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    await tester.tap(chip);
+    await tester.pump();
+    expect(native.scripts.last, contains('toggleLogModel("Pixel 8")'));
+    updateModels([[], []]);
+    await tester.pump();
+    expect(find.text('设备型号'), findsNothing);
     final projectTabs = AppFeatures.workspaceTools
         ? findsOneWidget
         : findsNothing;
@@ -207,6 +419,7 @@ void main() {
     expect(find.text('打包上传'), projectTabs);
     expect(find.text('翻译协作'), findsOneWidget);
     expect(find.text('硬件设备'), findsOneWidget);
+    expect(find.text('记事本'), findsOneWidget);
     expect(
       tester.getCenter(find.text('硬件设备')).dx,
       lessThan(tester.getCenter(find.text('协议调试')).dx),
@@ -230,6 +443,14 @@ void main() {
     final device = find.byTooltip('独立打开硬件设备');
     await layout('左右分屏');
     expect(find.byTooltip('关闭此分屏'), findsNWidgets(2));
+    expect(refresh, findsNothing);
+    await tester.tap(find.text('日志服务已关闭'));
+    await tester.pump();
+    expect(find.text('端口 9090'), findsOneWidget);
+    expect(find.text('刷新'), findsOneWidget);
+    await tester.tap(find.text('日志服务已关闭'));
+    await tester.pump();
+    expect(find.text('端口 9090'), findsNothing);
     expect(tester.getCenter(logs).dx, lessThan(tester.getCenter(device).dx));
     final startButton = find.byTooltip('开启连接服务');
     expect(

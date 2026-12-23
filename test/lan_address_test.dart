@@ -70,4 +70,71 @@ void main() {
     expect(copied, '10.0.0.3:9000');
     expect(find.byType(PopupMenuButton<String>), findsNothing);
   });
+  testWidgets('服务状态菜单中刷新网卡、复制主机名与实际端口', (tester) async {
+    String? copied;
+    var refreshed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, update) => LanAddressMenu(
+              addresses: refreshed
+                  ? const [
+                      LanAddress('10.0.0.8', 'Wi-Fi'),
+                      LanAddress('10.8.0.1', 'VPN'),
+                    ]
+                  : const [],
+              hostname: 'workstation.local',
+              port: refreshed ? 9000 : 8787,
+              onCopy: (value) => copied = value,
+              onRefresh: () => update(() => refreshed = true),
+              child: Text(refreshed ? '日志服务已开启' : '日志服务已关闭'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('刷新'), findsNothing);
+    await tester.tap(find.text('日志服务已关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('端口 8787'), findsOneWidget);
+    expect(find.text('未检测到局域网 IP'), findsOneWidget);
+    await tester.tap(find.text('刷新'));
+    await tester.pumpAndSettle();
+    expect(find.text('端口 9000'), findsOneWidget);
+    expect(find.text('workstation.local:8787'), findsNothing);
+    expect(find.text('Wi-Fi'), findsOneWidget);
+    await tester.tap(find.text('10.8.0.1:9000'));
+    await tester.pumpAndSettle();
+    expect(copied, '10.8.0.1:9000');
+    expect(find.text('刷新'), findsNothing);
+    await tester.tap(find.text('日志服务已开启'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('workstation.local:9000'));
+    await tester.pumpAndSettle();
+    expect(copied, 'workstation.local:9000');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄侧栏长 IP 和五位端口不溢出，复制不截断', (tester) async {
+    String? copied;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 118,
+            child: LanAddressButton(
+              addresses: const [LanAddress('192.168.123.123', 'Wi-Fi')],
+              port: 65535,
+              onCopy: (value) => copied = value,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('192.168.123.123:65535'));
+    expect(copied, '192.168.123.123:65535');
+    expect(tester.takeException(), isNull);
+  });
 }

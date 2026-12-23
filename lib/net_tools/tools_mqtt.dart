@@ -4,16 +4,19 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
 import '../app_support_paths.dart';
 import '../ui/app_toast.dart';
+import 'json_text.dart';
 import 'mqtt_lite.dart';
 import 'mqtt_archive.dart';
 import 'mqtt_topics.dart';
 import 'net_parsers.dart';
 import 'diagnostic_report.dart';
 import 'net_ui.dart';
+import 'protocol_layout.dart';
 import 'traffic_insights.dart';
 
 part 'mqtt_messages.dart';
@@ -48,7 +51,7 @@ enum _PayloadFormat {
         final raw = utf8.decode(bytes, allowMalformed: true);
         try {
           jsonDecode(raw);
-          return _jsonSpan(raw, false).toPlainText();
+          return jsonTextSpan(raw, false).toPlainText();
         } catch (_) {
           return raw;
         }
@@ -91,12 +94,18 @@ String _randomId([String prefix = 'fac_']) {
 class _MqttSub {
   _MqttSub(this.topic, {this.qos = 0, required this.color, this.alias = ''});
 
-  factory _MqttSub.fromJson(Map<String, dynamic> j) => _MqttSub(
-    j['topic'] as String,
-    qos: j['qos'] as int? ?? 0,
-    color: Color(j['color'] as int? ?? _topicColors.first.toARGB32()),
-    alias: j['alias'] as String? ?? '',
-  )..enabled = j['enabled'] as bool? ?? true;
+  factory _MqttSub.fromJson(Map<String, dynamic> j) {
+    final topic = j['topic'] as String;
+    final saved = (j['alias'] as String? ?? '').trim();
+    return _MqttSub(
+      topic,
+      qos: j['qos'] as int? ?? 0,
+      color: Color(j['color'] as int? ?? _topicColors.first.toARGB32()),
+      alias: saved.isEmpty && j['useTopic'] != true
+          ? defaultChannelAlias(topic)
+          : saved,
+    )..enabled = j['enabled'] as bool? ?? true;
+  }
 
   final String topic;
   int qos;
@@ -115,6 +124,8 @@ class _MqttSub {
     'qos': qos,
     'color': color.toARGB32(),
     'alias': alias,
+    // 旧版空别名使用默认值，用户主动清空后仍显示原始频道。
+    if (alias.isEmpty) 'useTopic': true,
     'enabled': enabled,
   };
 }
@@ -558,6 +569,7 @@ class _MqttToolState extends State<MqttTool> {
   String _lastCode = sampleDeviceCode;
   bool _connectionsCollapsed = false;
   bool _topicsCollapsed = false;
+  bool _showTopics = false;
 
   void _toggleConnections() =>
       setState(() => _connectionsCollapsed = !_connectionsCollapsed);
@@ -588,6 +600,7 @@ class _MqttToolState extends State<MqttTool> {
       _legacyChannels = (data['channels'] as List? ?? [])
           .whereType<String>()
           .toList();
+      _showTopics = data['showTopics'] == true;
       _lastCode = data['deviceCode'] as String? ?? sampleDeviceCode;
       _history.addAll((data['history'] as List? ?? const []).cast<String>());
     } catch (_) {}
@@ -613,6 +626,7 @@ class _MqttToolState extends State<MqttTool> {
         jsonEncode({
           if (_legacyChannels.isNotEmpty) 'channels': _legacyChannels,
           'deviceCode': _lastCode,
+          'showTopics': _showTopics,
           'connections': [for (final s in _sessions) s.config.toJson()],
           'history': _history.take(30).toList(),
         }),
@@ -747,7 +761,7 @@ class _MqttToolState extends State<MqttTool> {
     }
     final collapsed = _connectionsCollapsed && _topicsCollapsed;
     final connectionRail = _connectionsCollapsed
-        ? _MqttRail(label: '连接', onExpand: _toggleConnections)
+        ? ProtocolRail(label: '连接', onExpand: _toggleConnections)
         : null;
     final connections = _ConnectionList(
       onCollapse: _toggleConnections,
@@ -767,96 +781,109 @@ class _MqttToolState extends State<MqttTool> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
         children: [
-          Row(
-            children: [
-              if (live)
-                IconButton(
-                  tooltip: collapsed ? '展开侧栏' : '收起侧栏',
-                  icon: Icon(
-                    collapsed
-                        ? Icons.view_sidebar_outlined
-                        : Icons.vertical_split_outlined,
-                    size: 19,
-                  ),
-                  onPressed: () => setState(() {
-                    _connectionsCollapsed = !collapsed;
-                    _topicsCollapsed = !collapsed;
-                  }),
-                ),
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Tooltip(
-                        message: live
-                            ? '${selected.config.url} · ${selected.config.clientId}'
-                            : 'MQTT',
-                        child: Text(
-                          editing != null
-                              ? (_editingNew ? '新建连接' : '编辑连接')
-                              : selected?.config.title ?? 'MQTT',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
+          ProtocolToolbar(
+            status: _status,
+            child: LayoutBuilder(
+              builder: (context, bounds) => Row(
+                children: [
+                  if (live)
+                    IconButton(
+                      tooltip: collapsed ? '展开侧栏' : '收起侧栏',
+                      icon: Icon(
+                        collapsed
+                            ? Icons.view_sidebar_outlined
+                            : Icons.vertical_split_outlined,
+                        size: 19,
+                      ),
+                      onPressed: () => setState(() {
+                        _connectionsCollapsed = !collapsed;
+                        _topicsCollapsed = !collapsed;
+                      }),
+                    ),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Tooltip(
+                            message: live
+                                ? '${selected.config.url} · ${selected.config.clientId}'
+                                : 'MQTT',
+                            child: Text(
+                              editing != null
+                                  ? (_editingNew ? '新建连接' : '编辑连接')
+                                  : selected?.config.title ?? 'MQTT',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        if (live)
+                          Flexible(
+                            flex: 2,
+                            child: NetStatusChip(_status, compact: true),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    if (live)
-                      Flexible(
-                        flex: 2,
-                        child: NetStatusChip(_status, compact: true),
+                  ),
+                  if (live) ...[
+                    if (bounds.maxWidth > 580)
+                      Text(
+                        '收 ${selected.received} · 发 ${selected.sent}',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
+                    IconButton(
+                      tooltip: '编辑连接',
+                      onPressed: () => _edit(selected),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
                   ],
-                ),
+                  if (bounds.maxWidth < 490)
+                    IconButton(
+                      tooltip: '历史日志',
+                      onPressed: () => _openHistory(context, _archive),
+                      icon: const Icon(Icons.history, size: 18),
+                    )
+                  else
+                    TextButton.icon(
+                      onPressed: () => _openHistory(context, _archive),
+                      icon: const Icon(Icons.history, size: 17),
+                      label: const Text('历史日志'),
+                    ),
+                  if (live) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 120,
+                      child:
+                          selected.connected ||
+                              selected.retrying ||
+                              selected.state == _ConnState.connecting
+                          ? NetButton(
+                              label: selected.connected
+                                  ? '断开'
+                                  : selected.retrying
+                                  ? '取消重连'
+                                  : '取消',
+                              primary: false,
+                              icon: Icons.link_off,
+                              onPressed: selected.disconnect,
+                            )
+                          : NetButton(
+                              label: '连接',
+                              icon: Icons.link,
+                              onPressed: selected.config.host.isEmpty
+                                  ? () => _edit(selected)
+                                  : () => selected.connect(),
+                            ),
+                    ),
+                  ],
+                ],
               ),
-              if (live) ...[
-                Text(
-                  '收 ${selected.received} · 发 ${selected.sent}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                IconButton(
-                  tooltip: '编辑连接',
-                  onPressed: () => _edit(selected),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                ),
-              ],
-              TextButton.icon(
-                onPressed: () => _openHistory(context, _archive),
-                icon: const Icon(Icons.history, size: 17),
-                label: const Text('历史日志'),
-              ),
-              if (live) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 120,
-                  child:
-                      selected.connected ||
-                          selected.retrying ||
-                          selected.state == _ConnState.connecting
-                      ? NetButton(
-                          label: selected.connected
-                              ? '断开'
-                              : selected.retrying
-                              ? '取消重连'
-                              : '取消',
-                          primary: false,
-                          icon: Icons.link_off,
-                          onPressed: selected.disconnect,
-                        )
-                      : NetButton(
-                          label: '连接',
-                          icon: Icons.link,
-                          onPressed: selected.config.host.isEmpty
-                              ? () => _edit(selected)
-                              : () => selected.connect(),
-                        ),
-                ),
-              ],
-            ],
+            ),
           ),
           ValueListenableBuilder<String?>(
             valueListenable: _archive.warning,
@@ -892,6 +919,11 @@ class _MqttToolState extends State<MqttTool> {
                     connectionRail: connectionRail,
                     topicsCollapsed: _topicsCollapsed,
                     onToggleTopics: _toggleTopics,
+                    showTopics: _showTopics,
+                    onToggleNames: () {
+                      setState(() => _showTopics = !_showTopics);
+                      _save();
+                    },
                     deviceCode: _lastCode,
                     onDeviceCode: (v) => _lastCode = v,
                     onConfigChanged: () {
@@ -947,69 +979,6 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-class _MqttRail extends StatelessWidget {
-  const _MqttRail({required this.label, required this.onExpand});
-
-  static const width = 32.0;
-  final String label;
-  final VoidCallback onExpand;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: width,
-      child: Tooltip(
-        message: '展开$label栏',
-        child: Material(
-          color: colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(8),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onExpand,
-            child: Column(
-              children: [
-                const SizedBox(height: 12),
-                Icon(
-                  Icons.keyboard_double_arrow_right_rounded,
-                  size: 18,
-                  color: colors.primary,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  label.split('').join('\n'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CollapseButton extends StatelessWidget {
-  const _CollapseButton(this.label, this.onPressed);
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: '收起$label栏',
-    icon: const Icon(Icons.keyboard_double_arrow_left_rounded, size: 18),
-    constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-    padding: EdgeInsets.zero,
-    onPressed: onPressed,
-  );
-}
-
 class _ConnectionList extends StatelessWidget {
   const _ConnectionList({
     required this.onCollapse,
@@ -1055,7 +1024,7 @@ class _ConnectionList extends StatelessWidget {
                   onPressed: onNew,
                   icon: Icon(Icons.add, size: 18, color: scheme.primary),
                 ),
-                _CollapseButton('连接', onCollapse),
+                ProtocolCollapseButton('连接', onCollapse),
               ],
             ),
           ),
@@ -1490,6 +1459,8 @@ class _SessionView extends StatefulWidget {
     required this.connectionRail,
     required this.topicsCollapsed,
     required this.onToggleTopics,
+    required this.showTopics,
+    required this.onToggleNames,
     required this.deviceCode,
     required this.onDeviceCode,
     required this.onConfigChanged,
@@ -1502,6 +1473,8 @@ class _SessionView extends StatefulWidget {
   final Widget? connectionRail;
   final bool topicsCollapsed;
   final VoidCallback onToggleTopics;
+  final bool showTopics;
+  final VoidCallback onToggleNames;
   final String deviceCode;
   final ValueChanged<String> onDeviceCode;
   final VoidCallback onConfigChanged;
@@ -1517,6 +1490,7 @@ class _SessionViewState extends State<_SessionView> {
   late final _payload = TextEditingController(text: s.pubPayload);
   final _feedKey = GlobalKey();
   var _channels = _ChannelFilter();
+  final _collapsedGroups = <String?>{};
   String? get _device => _channels.device;
 
   void _filterDevice(String? code) => setState(() {
@@ -1570,8 +1544,18 @@ class _SessionViewState extends State<_SessionView> {
     if (choice.code != null) widget.onDeviceCode(choice.code!);
     final subs = s.config.subs;
     final pending = <_MqttSub>[];
+    var aliasChanged = false;
     if (editing != null) {
       final next = choice.subs.single..enabled = editing.enabled;
+      if (editing.topic == next.topic &&
+          editing.qos == next.qos &&
+          editing.error == null) {
+        // 只编辑展示信息时保留原订阅确认状态，避免重复接收保留消息。
+        editing.alias = next.alias;
+        editing.color = next.color;
+        widget.onConfigChanged();
+        return;
+      }
       if (editing.topic != next.topic && editing.enabled) {
         unawaited(s.unsubscribe(editing));
       }
@@ -1589,13 +1573,21 @@ class _SessionViewState extends State<_SessionView> {
         if (previous == null) {
           subs.add(item);
           pending.add(item);
-        } else if (!previous.enabled || previous.error != null) {
-          previous.enabled = true;
-          pending.add(previous);
+        } else {
+          if (choice.editedAliases.contains(item.topic) &&
+              previous.alias != item.alias) {
+            previous.alias = item.alias;
+            aliasChanged = true;
+          }
+          if (!previous.enabled || previous.error != null) {
+            previous.enabled = true;
+            pending.add(previous);
+          }
         }
       }
     }
     final changedTopics = editing == null ? pending : choice.subs;
+    _collapsedGroups.removeAll(changedTopics.map((sub) => sub.device));
     if (_device != null && changedTopics.any((sub) => sub.device != _device)) {
       _channels = _ChannelFilter(mode: _channels.mode);
     }
@@ -1605,7 +1597,7 @@ class _SessionViewState extends State<_SessionView> {
     }
     widget.onConfigChanged();
     if (pending.isEmpty && editing == null) {
-      AppToast.show(context, '所选频道已添加');
+      AppToast.show(context, aliasChanged ? '已更新频道别名' : '所选频道已添加');
       return;
     }
     if (!s.connected) {
@@ -1684,7 +1676,7 @@ class _SessionViewState extends State<_SessionView> {
   void _formatJson() {
     try {
       jsonDecode(_payload.text);
-      _payload.text = _jsonSpan(_payload.text, false).toPlainText();
+      _payload.text = jsonTextSpan(_payload.text, false).toPlainText();
     } catch (_) {
       AppToast.show(context, '内容不是有效的 JSON');
     }
@@ -1692,11 +1684,25 @@ class _SessionViewState extends State<_SessionView> {
 
   @override
   Widget build(BuildContext context) {
+    // 分组只影响展示，保留配置中的订阅顺序和重连顺序。
+    final groups = <String?, List<_MqttSub>>{};
+    for (final sub in s.config.subs) {
+      (groups[sub.device] ??= []).add(sub);
+    }
+    final devices = groups.keys.whereType<String>().toList()..sort();
+    final grouped = devices.length > 1 && _device == null;
     final feed = _MqttFeed(
+      showDeviceSn: grouped,
+      aliases: {
+        for (final sub in s.config.subs)
+          if (sub.alias.isNotEmpty) sub.topic: sub.alias,
+      },
+      showTopics: widget.showTopics,
       key: _feedKey,
       messages: s.messages,
+      live: true,
       channels: _channels.active ? _channels : null,
-      clearChannel: () => _filterDevice(null),
+      subscriptions: s.config.subs,
       onClear: s.clear,
       onAnalyze: _analyze,
       colorFor: _colorFor,
@@ -1736,7 +1742,7 @@ class _SessionViewState extends State<_SessionView> {
     return LayoutBuilder(
       builder: (_, bounds) {
         // 只有展开的栏需要预留可拖动的分隔条。收起任一栏后立即把空间还给消息。
-        const rail = _MqttRail.width + NetSplit.collapsedGap;
+        const rail = ProtocolRail.width + NetSplit.collapsedGap;
         const messagesMin = 344.0;
         final topicsMin = widget.topicsCollapsed
             ? rail
@@ -1765,9 +1771,9 @@ class _SessionViewState extends State<_SessionView> {
                 initialExtent: (width * 0.24).clamp(212.0, 292.0),
                 minFirst: 204,
                 minSecond: messagesMin,
-                first: _subsPanel(context),
+                first: _subsPanel(context, groups, devices, grouped),
                 collapsedFirst: widget.topicsCollapsed
-                    ? _MqttRail(label: '频道', onExpand: widget.onToggleTopics)
+                    ? ProtocolRail(label: '频道', onExpand: widget.onToggleTopics)
                     : null,
                 second: main,
               ),
@@ -1853,15 +1859,15 @@ class _SessionViewState extends State<_SessionView> {
     );
   }
 
-  Widget _subsPanel(BuildContext context) {
+  Widget _subsPanel(
+    BuildContext context,
+    Map<String?, List<_MqttSub>> groups,
+    List<String> devices,
+    bool grouped,
+  ) {
     final all = s.config.subs;
     final subscribedCount = all.where((sub) => sub.confirmed).length;
-    final devices =
-        all.map((sub) => sub.device).whereType<String>().toSet().toList()
-          ..sort();
-    final subs = _device == null
-        ? all
-        : all.where((sub) => sub.device == _device).toList();
+    final subs = _device == null ? all : groups[_device] ?? const <_MqttSub>[];
     final scheme = Theme.of(context).colorScheme;
     return NetPanel(
       padding: 0,
@@ -1882,12 +1888,24 @@ class _SessionViewState extends State<_SessionView> {
                   ),
                 ),
                 IconButton(
+                  tooltip: widget.showTopics ? '优先显示别名' : '显示完整频道',
+                  isSelected: widget.showTopics,
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.tag, size: 18),
+                  selectedIcon: Icon(
+                    Icons.tag,
+                    size: 18,
+                    color: scheme.primary,
+                  ),
+                  onPressed: widget.onToggleNames,
+                ),
+                IconButton(
                   tooltip: '添加订阅',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _addSub(),
                   icon: Icon(Icons.add, size: 19, color: scheme.primary),
                 ),
-                _CollapseButton('频道', widget.onToggleTopics),
+                ProtocolCollapseButton('频道', widget.onToggleTopics),
               ],
             ),
           ),
@@ -1957,11 +1975,26 @@ class _SessionViewState extends State<_SessionView> {
                       onPressed: () => _addSub(),
                     ),
                   )
-                : ListView.builder(
-                    key: PageStorageKey(('mqtt-topics', s.config.id, _device)),
-                    padding: const EdgeInsets.all(5),
-                    itemCount: subs.length,
-                    itemBuilder: (context, i) => _subItem(context, subs[i]),
+                : SelectionArea(
+                    child: CustomScrollView(
+                      key: PageStorageKey((
+                        'mqtt-topics',
+                        s.config.id,
+                        _device,
+                        grouped,
+                      )),
+                      primary: false,
+                      slivers: [
+                        if (grouped)
+                          for (final code in <String?>[
+                            ...devices,
+                            if (groups.containsKey(null)) null,
+                          ])
+                            _deviceGroup(context, code, groups[code]!)
+                        else
+                          _channelRows(subs),
+                      ],
+                    ),
                   ),
           ),
         ],
@@ -1969,7 +2002,131 @@ class _SessionViewState extends State<_SessionView> {
     );
   }
 
-  Widget _subItem(BuildContext context, _MqttSub sub) {
+  Widget _channelRows(List<_MqttSub> subs, {bool grouped = false}) =>
+      SliverPadding(
+        padding: const EdgeInsets.all(5),
+        sliver: SliverList.builder(
+          itemCount: subs.length,
+          itemBuilder: (context, i) =>
+              _subItem(context, subs[i], grouped: grouped),
+        ),
+      );
+
+  Widget _deviceGroup(BuildContext context, String? code, List<_MqttSub> subs) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = code ?? '其他频道';
+    final collapsed = _collapsedGroups.contains(code);
+    final multi = _channels.mode != _ChannelMode.single;
+    final selected = subs
+        .where((s) => _channels.topics.contains(s.topic))
+        .length;
+    final all = selected == subs.length;
+    final action = _channels.excluding ? '排除' : '选择';
+    final color = _channels.excluding ? scheme.error : scheme.primary;
+
+    return SliverMainAxisGroup(
+      key: ValueKey(('mqtt-group', code)),
+      slivers: [
+        PinnedHeaderSliver(
+          child: Material(
+            color: scheme.surfaceContainerHigh,
+            animationDuration: Duration.zero,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Tooltip(
+                    message: '${collapsed ? "展开" : "收起"} $name',
+                    child: InkWell(
+                      splashFactory: NoSplash.splashFactory,
+                      onTap: () => setState(() {
+                        if (collapsed) {
+                          _collapsedGroups.remove(code);
+                        } else {
+                          _collapsedGroups.add(code);
+                        }
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              collapsed
+                                  ? Icons.chevron_right
+                                  : Icons.expand_more,
+                              size: 17,
+                            ),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: Text(
+                                name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              multi
+                                  ? '$selected/${subs.length}'
+                                  : '${subs.length}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: selected > 0
+                                    ? color
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (multi)
+                  IconButton(
+                    tooltip: '${all ? "取消$action" : action} $name 的所有频道',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () =>
+                        setState(() => _channels = _channels.toggleGroup(subs)),
+                    icon: Icon(
+                      all
+                          ? Icons.check_box
+                          : selected == 0
+                          ? Icons.check_box_outline_blank
+                          : Icons.indeterminate_check_box,
+                      size: 17,
+                      color: selected > 0 ? color : scheme.onSurfaceVariant,
+                    ),
+                  )
+                else if (code != null)
+                  IconButton(
+                    tooltip: '只看 $code',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _filterDevice(code),
+                    icon: Icon(
+                      Icons.filter_alt_outlined,
+                      size: 17,
+                      color: scheme.primary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (!collapsed) _channelRows(subs, grouped: true),
+      ],
+    );
+  }
+
+  Widget _subItem(BuildContext context, _MqttSub sub, {required bool grouped}) {
     final scheme = Theme.of(context).colorScheme;
     final focused = _channels.topics.contains(sub.topic);
     final excluded = focused && _channels.excluding;
@@ -1978,12 +2135,15 @@ class _SessionViewState extends State<_SessionView> {
         ? scheme.onErrorContainer
         : scheme.onPrimaryContainer;
     final count = s.countFor(sub.topic);
-    final parts = sub.topic.split('/');
-    final title = sub.alias.isNotEmpty
-        ? sub.alias
-        : parts.length >= 4 && parts.first == 'device'
-        ? parts.skip(2).join('/')
-        : sub.topic;
+    final device = sub.device;
+    final detail = device == null
+        ? sub.topic
+        : grouped && sub.topic.startsWith('device/$device/')
+        ? sub.topic.substring('device/$device/'.length)
+        : device;
+    final title = widget.showTopics || sub.alias.isEmpty
+        ? sub.topic
+        : sub.alias;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
@@ -2032,7 +2192,7 @@ class _SessionViewState extends State<_SessionView> {
                       children: [
                         Text(
                           title,
-                          maxLines: 1,
+                          maxLines: title == sub.topic ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: focused
@@ -2047,7 +2207,7 @@ class _SessionViewState extends State<_SessionView> {
                         ),
                         Text(
                           sub.error ??
-                              '${sub.enabled ? "QoS ${sub.qos}" : "已暂停"}${title == sub.topic ? "" : " · ${parts.first == 'device' ? parts.elementAtOrNull(1) : sub.topic}"}',
+                              '${sub.enabled ? "QoS ${sub.qos}" : "已暂停"}${title == sub.topic ? "" : " · $detail"}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

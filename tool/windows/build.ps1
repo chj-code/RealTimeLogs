@@ -53,7 +53,7 @@ function Get-MicrosoftInstaller($Url, $Path, $MinimumSize) {
     if ((Get-Item $Path).Length -lt $MinimumSize) { throw "Unexpected installer size: $Path" }
 }
 # Only package explicitly selected files, even after switching modes in the same checkout.
-$package = 'FlutterAppConsole-windows-x64'
+$package = '调试工具-windows-x64'
 $redistVersion = $null
 if ($Offline) {
     $package += '-offline'
@@ -123,7 +123,7 @@ $metadata | ConvertTo-Json -Depth 5 | Set-Content "$release/windows-build.json" 
 
 if (!$SkipSmokeTest) {
     $startedAt = Get-Date
-    $process = Start-Process "$release/FlutterAppConsole.exe" -WorkingDirectory $release -PassThru
+    $process = Start-Process "$release/调试工具.exe" -WorkingDirectory $release -PassThru
     try {
         $marker = "pid=$($process.Id)"
         $logDir = "$env:APPDATA/FlutterAppConsole/console_logs"
@@ -169,7 +169,9 @@ Copy-Item "$PSScriptRoot/INSTALL_RUNTIME.cmd" "$release/INSTALL_RUNTIME.cmd" -Fo
 $dist = Join-Path $root 'build/windows/dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 $zip = "$dist/$package-portable.zip"
-Compress-Archive -Path "$release/*" -DestinationPath $zip -Force
+# An incremental build can still contain the executable with the old name.
+$portableFiles = Get-ChildItem -LiteralPath $release | Where-Object { $_.Name -ne 'FlutterAppConsole.exe' }
+Compress-Archive -LiteralPath $portableFiles.FullName -DestinationPath $zip -Force
 iscc "/F$package-setup" "$root/windows/packaging/inno.iss"
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 $setup = "$root/build/windows/installer/$package-setup.exe"

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_app_console/net_tools/diagnostic_report.dart';
 import 'package:flutter_app_console/net_tools/http_metrics.dart';
 import 'package:flutter_app_console/net_tools/net_probes.dart';
@@ -226,6 +227,63 @@ void main() {
     expect(find.text('累计首字节耗时'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('全选补齐未加载的历史，按搜索结果确认删除并保留其他记录', (tester) async {
+    final store = _MemoryHistory();
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: HistoryTool(history: store)),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'example');
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(store.remaining, 0);
+    expect(find.textContaining('已选 2 条'), findsOneWidget);
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(copied, contains('完整详情'));
+    expect(copied, contains('example.org'));
+    await tester.tap(find.text('取消全选'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已选 0 条'), findsOneWidget);
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除所选'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除选中的 2 条本机历史？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(3));
+    await tester.tap(find.text('删除所选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(store.entries.single.text, 'localhost');
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除所选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(store.entries, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('历史列表可筛选、勾选、打开详情', (tester) async {
     final store = _MemoryHistory();
     addTearDown(store.dispose);
@@ -254,5 +312,20 @@ class _MemoryHistory extends NetworkHistory {
     HistoryEntry('DNS', 'localhost', DateTime.now()),
   ];
   @override
-  Future<void> load({bool more = false}) async {}
+  int remaining = 1;
+
+  @override
+  Future<void> load({bool more = false}) async {
+    if (more && remaining > 0) {
+      entries.add(HistoryEntry('DNS', 'example.org', DateTime.now()));
+      remaining = 0;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> remove(List<HistoryEntry> rows) async {
+    entries.removeWhere(rows.contains);
+    notifyListeners();
+  }
 }

@@ -1,12 +1,12 @@
-# FlutterAppConsole — Flutter 应用开发控制台
+# 调试工具
 
 面向 Flutter 应用开发与协作的桌面控制台，集成实时日志、离线日志分析、设备连接、日志共享与镜像，以及翻译编辑、审核、提交和代码同步。
 每位同事在自己电脑上运行，互不影响。
 
 ## 使用
 
-1. 运行桌面应用（`flutter run -d macos`，或打包后的 `FlutterAppConsole.app` / Windows 可执行文件）。
-2. 顶部栏实时显示当前监听状态与本机 `IP:端口`（点击可复制）。
+1. 运行桌面应用（`flutter run -d macos`，或打包后的 `调试工具.app` / `调试工具.exe`）。
+2. 在 App 端日志左侧面板查看、刷新或复制本机 `IP:端口`。点击顶部服务状态可展开地址菜单，查看各网卡地址、主机名和端口。
 3. 左侧输入监听端口（默认 `8787`，范围 `1024–65535`），点击「开启」；监听期间端口锁定，点击「关闭」后可修改端口。
 4. App 端（悬浮球 → 日志(远端)）填写相同的 IP 和端口并开始推送，连接成功后悬浮球变绿，实时日志直接展示在右侧分析器页面。
 5. 不开始监听也可直接使用右侧分析器，点击「导入日志文件」查看外部 `.jsonl` 日志。
@@ -94,9 +94,9 @@ macOS「翻译维护」读取项目 Dart 翻译，提供模块筛选、中英对
 
 ## 品牌与本机数据
 
-FlutterAppConsole 集成App端日志、设备连接、日志共享/镜像，以及翻译编辑和协作。服务已开启表示可以接收连接，不代表当前正在收到日志；设备数另行展示。
+调试工具集成 App 端日志、设备连接、日志共享/镜像，以及翻译编辑和协作。「日志服务已开启」表示可以接收连接，不代表当前正在收到日志；设备数另行展示。
 
-应用展示名和产物名为 `FlutterAppConsole`，Dart 包名为 `flutter_app_console`。macOS Bundle ID 和 Windows 安装标识统一为 `com.biqu.flutterAppConsole`，macOS 测试包为 `com.biqu.flutterAppConsole.RunnerTests`。本机数据目录为 `FlutterAppConsole`（macOS Application Support / Windows APPDATA），MethodChannel 与 WebView 桥接均使用 `flutter_app_console` / `__fac*` 前缀，不迁移旧版 `biqu_logs` 数据。手机 App 导出目录若仍为 `BIQU_Logs`，看板中按真实路径展示。
+应用展示名和产物名为 `调试工具`，Dart 包名为 `flutter_app_console`。macOS Bundle ID 和 Windows 安装标识统一为 `com.biqu.flutterAppConsole`，macOS 测试包为 `com.biqu.flutterAppConsole.RunnerTests`。本机数据目录为 `FlutterAppConsole`（macOS Application Support / Windows APPDATA），MethodChannel 与 WebView 桥接均使用 `flutter_app_console` / `__fac*` 前缀，不迁移旧版 `biqu_logs` 数据。手机 App 导出目录若仍为 `BIQU_Logs`，看板中按真实路径展示。
 
 Logo 母版：`assets/branding/app_logo.svg`。macOS 可运行 `swift tool/generate_brand_icon.swift "$PWD"` 重建 PNG、macOS AppIcon 与 Windows ICO；Windows 使用仓库中的成品图标，无需 Swift。
 
@@ -143,10 +143,10 @@ macOS 应用版本为 `1.2.0`、构建号为 `12`；Windows EXE 数字版本为 
 
 ### macOS 产物
 
-`flutter build macos --release` 的产物在 `build/macos/Build/Products/Release/FlutterAppConsole.app`。当前为**未签名**包：直接双击会被 Gatekeeper 拦截。对方首次打开二选一：
+`flutter build macos --release` 的产物在 `build/macos/Build/Products/Release/调试工具.app`。当前为**未签名**包：直接双击会被 Gatekeeper 拦截。对方首次打开二选一：
 
 - 右键（或按住 Control 点击）.app → 「打开」→ 弹出提示后再次点「打开」；
-- 或终端执行 `xattr -cr /path/to/FlutterAppConsole.app` 后再双击。
+- 或终端执行 `xattr -cr /path/to/调试工具.app` 后再双击。
 
 如需正式分发（无拦截弹窗），后续应配置开发者签名与公证，见「端到端签名/公证」流程（本轮未做）。
 
@@ -154,8 +154,8 @@ macOS 应用版本为 `1.2.0`、构建号为 `12`；Windows EXE 数字版本为 
 
 在 Windows 上执行 `./tool/windows/build.ps1`，产物在 `build/windows/dist/`：
 
-- `FlutterAppConsole-windows-x64-setup.exe` 需要管理员授权，缺少 WebView2 时需联网。
-- `FlutterAppConsole-windows-x64-portable.zip` 解压后打开应用，缺少 WebView2 时运行 `INSTALL_RUNTIME.cmd`。
+- `调试工具-windows-x64-setup.exe` 需要管理员授权，缺少 WebView2 时需联网。
+- `调试工具-windows-x64-portable.zip` 解压后打开 `调试工具.exe`，缺少 WebView2 时运行 `INSTALL_RUNTIME.cmd`。
 - 加 `-Offline` 或在 GitHub Actions 手动构建时勾选离线选项，文件名会在 `x64` 后增加 `-offline`，内含完整的 VC++ 和 WebView2 安装程序。
 
 Python / pyserial / esptool 不属于运行库，对方仍按上表自备。设备日志在 Windows 发布包中正常启用（已不受工作区工具裁剪标志影响），构建脚本会校验串口脚本与页面资源确实打进产物。

@@ -13,6 +13,36 @@ class PackagingMcpClient {
 
   bool get connected => _process != null;
 
+  /// 服务启动后一直沿用当时加载的脚本；切分支或脚本更新后指纹会变，需重启服务。
+  static Future<String> toolsFingerprint(String root) async {
+    final buf = StringBuffer();
+    try {
+      buf.writeln(await File('$root/.git/HEAD').readAsString());
+    } catch (_) {}
+    final dir = Directory('$root/tool');
+    if (await dir.exists()) {
+      final files = <File>[
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        ))
+          if (entity is File &&
+              entity.path.endsWith('.py') &&
+              !entity.path.contains('__pycache__'))
+            entity,
+      ]..sort((a, b) => a.path.compareTo(b.path));
+      for (final file in files) {
+        try {
+          final stat = await file.stat();
+          buf.writeln(
+            '${file.path}|${stat.size}|${stat.modified.microsecondsSinceEpoch}',
+          );
+        } catch (_) {}
+      }
+    }
+    return buf.toString();
+  }
+
   Future<void> connect(
     String root, {
     String python = 'python3',

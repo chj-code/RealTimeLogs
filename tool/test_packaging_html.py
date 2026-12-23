@@ -15,7 +15,7 @@ checks=r'''
    {action:'archive',configuration:'Release',channel:'release',environment:'prod',entry:false,firebase:'biqu-410ee'},
    {action:'run',configuration:'Debug',channel:'debug',environment:'dev-local',entry:true,firebase:'test-c5f00'}]};
  const calls=[],alerts=[],toasts=[];window.alert=m=>alerts.push(m);window.confirm=()=>true;
- window.flutter_inappwebview={callHandler:async(name,r)=>{if(name==='facToast'){toasts.push(r);return true}calls.push(r);if(r.action==='inspectIde')return {ide};if(r.action==='changes')return {changes:{files:['lib/a.dart'],diff:'+ real business change',next_file_offset:1}};return {}}};
+ window.flutter_inappwebview={callHandler:async(name,r)=>{if(name==='facToast'){toasts.push(r);return true}calls.push(r);if(r.action==='refresh'){const wasBusy=state.busy;state={...state,revision:(state.revision||0)+0.0005,busy:true};window.translationHost(state);setTimeout(()=>{state={...state,revision:(state.revision||0)+0.0005,busy:wasBusy};window.translationHost(state)},30);return {}}if(r.action==='inspectIde')return {ide};if(r.action==='changes')return {changes:{files:['lib/a.dart'],diff:'+ real business change',next_file_offset:1}};return {}}};
  let state={revision:0,ready:false,busy:true,mac:true,root:null,status:{},draft:{},job:{},log:''};
  window.translationHost(state);check(document.querySelector('#inspectIde').disabled,'inspection locked offline');check(document.querySelector('#build').disabled,'initialization locks build');check(!calls.length,'opening page never builds');
  const themeStyle=document.createElement('style');themeStyle.textContent='*{transition:none!important}';document.head.append(themeStyle);
@@ -123,6 +123,7 @@ checks=r'''
  check(liveRows2[1].dataset.state==='building'&&liveRows2[1].textContent.includes('构建中'),'apk shows building while gradle runs');
  state={...state,revision:4,running:false,job:{job_id:'abc',state:'partial',started_at:1700000000,finished_at:1700000120,environment:'prod',artifacts:[{path:'/project/build_iot/app.apk',sha256:'hash'}],platform_results:[{platform:'ipa',complete:false},{platform:'apk',complete:true}],uploads:[{status:'uncertain',page:'https://example.test/install'}]},buildJob:{job_id:'abc',environment:'prod',artifacts:[{path:'/project/build_iot/app.apk',sha256:'hash'}]}};window.translationHost(state);
  check(document.querySelector('#state').textContent==='部分完成','partial not success');check(document.querySelector('#progressCard').dataset.tone==='warn','partial tone');check(document.querySelector('#resultDialog').open,'finished job opens result dialog');
+ check(document.querySelector('#resultTitle').textContent==='本次打包结果 · 部分完成','finished build titles as this build result: '+document.querySelector('#resultTitle').textContent);
  check(document.querySelector('#resultMeta').classList.contains('meta-grid'),'result meta uses two-column grid');
  check(document.querySelector('#resultReceipts').textContent.includes('不要直接重复上传'),'uncertain upload warning');
  [...document.querySelectorAll('#resultArtifacts button')].find(b=>b.textContent==='上传此包').click();await settle();check(!document.querySelector('#upload').checked,'manual upload independent of auto-upload');check(document.querySelector('#uploadConfirm').open,'upload confirmation');check(document.querySelector('#uploadMeta').textContent.includes('app.apk')&&document.querySelector('#uploadNotesPreview').textContent.includes('1. 修复连接'),'upload preview shows package and notes');check(!calls.some(c=>c.action==='upload'),'upload only after approval');document.querySelector('#approveUpload').click();await settle();check(calls.some(c=>c.action==='upload'&&c.notes==='1. 修复连接'),'upload explicit notes');
@@ -168,7 +169,8 @@ checks=r'''
  for(const index of [0,1]){[...document.querySelectorAll('#resultArtifacts button')].filter(b=>b.textContent==='上传此包')[index].click();check(document.querySelector('#uploadNotesPreview').textContent.includes(sharedNotes),'confirmation shows common notes');document.querySelector('#approveUpload').click();await settle()}
  const sharedUploads=calls.filter(c=>c.action==='upload').slice(beforeUploads);check(sharedUploads.length===2&&sharedUploads.every(c=>c.notes===sharedNotes),'iOS and Android manual uploads reuse notes');check(sharedUploads[0].index===0&&sharedUploads[1].index===1,'separate platform uploads');
  document.querySelector('#artifact').value='all';document.querySelector('#upload').checked=true;document.querySelector('#preview').click();await settle();const sharedBuild=calls.filter(c=>c.action==='build').at(-1).arguments;check(sharedBuild.artifact==='all'&&sharedBuild.upload&&sharedBuild.notes===sharedNotes,'dual platform auto-upload preview still shows upload');
- document.querySelector('#notes').value=sharedNotes;document.querySelector('#upload').checked=true;document.querySelector('#build').click();await settle();
+ document.querySelector('#notes').value=sharedNotes;document.querySelector('#upload').checked=true;const buildsBefore=calls.filter(c=>c.action==='build').length;document.querySelector('#build').click();for(let i=0;i<100&&calls.filter(c=>c.action==='build').length===buildsBefore;i++)await settle();
+ const lastBuildAt=calls.findLastIndex(c=>c.action==='build');check(calls.slice(lastBuildAt-2,lastBuildAt).map(c=>c.action).join()==='refresh,saveDraft','real build refreshes project first: '+calls.slice(lastBuildAt-3,lastBuildAt+1).map(c=>c.action).join());
  const realAutoBuild=calls.filter(c=>c.action==='build').at(-1).arguments;check(realAutoBuild.upload===false,'real build defers upload to desktop confirm');check(pendingAutoUpload===true,'auto-upload armed after build click');
  state={...state,revision:7.1,running:true,historyBrowse:false,job:{job_id:'autoUp',state:'running',started_at:1700001000},buildJob:{job_id:'autoUp',environment:'prod',artifacts:[]},log:'构建中'};window.translationHost(state);
  state={...state,revision:7.2,running:false,job:{job_id:'autoUp',state:'succeeded',started_at:1700001000,finished_at:1700001120,environment:'prod',artifacts:[{path:'/project/build_iot/app.ipa',sha256:'hash2'},{path:'/project/build_iot/app.apk',sha256:'hash'}]},buildJob:{job_id:'autoUp',environment:'prod',artifacts:[{path:'/project/build_iot/app.ipa',sha256:'hash2'},{path:'/project/build_iot/app.apk',sha256:'hash'}]},log:'构建成功'};window.translationHost(state);
@@ -242,6 +244,13 @@ checks=r'''
  check(document.querySelector('#resultNotesBody')?.textContent.includes('归档说明文案'),'last result shows archived notes');
  check(![...document.querySelectorAll('#resultArtifacts button')].some(b=>b.textContent==='上传此包'),'last result hides re-upload actions');
  check([...document.querySelectorAll('#resultArtifacts button')].some(b=>b.textContent==='打开安装页'),'last result can open install page');
+ if(document.querySelector('#resultDialog').open)document.querySelector('#closeResult').click();
+ // 已有上次归档、产物还没推过来时构建结束：弹窗仍应是本次打包结果，而不是上次 / 历史。
+ state={...state,revision:11,running:true,historyBrowse:false,job:{job_id:'next1',state:'running'},buildJob:{job_id:'next1',artifacts:[]},receipts:[]};window.translationHost(state);
+ state={...state,revision:12,running:false,job:{job_id:'next1',state:'succeeded'},buildJob:{job_id:'next1',artifacts:[]}};window.translationHost(state);
+ check(document.querySelector('#resultDialog').open&&document.querySelector('#resultTitle').textContent==='本次打包结果 · 完成','build finish with archived last result still shows this build: '+document.querySelector('#resultTitle').textContent);
+ state={...state,revision:13,buildJob:{job_id:'next1',artifacts:[{path:'/project/next.apk',label:'next.apk'}]}};window.translationHost(state);
+ check(document.querySelector('#resultTitle').textContent==='本次打包结果 · 完成'&&document.querySelector('#resultArtifacts').textContent.includes('next.apk'),'late artifacts fill this build result: '+document.querySelector('#resultTitle').textContent+' | '+document.querySelector('#resultArtifacts').textContent.slice(0,200));
 
  document.body.dataset.testResult='PASS packaging UI checks';
 }catch(e){document.body.dataset.testResult='FAIL '+e.stack}})();

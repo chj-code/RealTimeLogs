@@ -64,6 +64,12 @@ checks = r'''<script>
 
  // ---------------- /replay：接口调试窗口 ----------------
  if(!document.documentElement.classList.contains('wb')||getComputedStyle($('#app')).display!=='none')throw Error('未进入接口调试窗口模式');
+ let analyticsCalls=0;
+ window.flutter_inappwebview={callHandler:async(name)=>{if(name==='analyticsDocument')analyticsCalls++;}};
+ window.dispatchEvent(new Event('flutterInAppWebViewPlatformReady'));
+ await sleep(25);
+ delete window.flutter_inappwebview;
+ if(analyticsCalls)throw Error('接口调试窗口不应加载埋点文档');
  await until(()=>R&&R.origin==='log','收到日志页送来的请求');
  if(WBS.tabs.length!==1||R.tab!=='body'||R.query.length!==2||R.query[1].v!=='中'||!$('#wbTabs .wb-tab.on'))throw Error('接口调试窗口初始化错误');
  await until(()=>R.cfg,'读取签名设置');

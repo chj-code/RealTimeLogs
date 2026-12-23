@@ -37,6 +37,14 @@ checks = r"""
   const live = {...base,ports:['COM12'],port:'COM12',running:true,totalFrames:2};
   const row = seq => ({seq,raw:'连接 '+seq,text:'连接 '+seq,level:'info',tag:'test',time:'12:00:00'});
   try {
+    const input=document.createElement('textarea');
+    document.body.appendChild(input);input.value='串口COM1';input.focus();input.setSelectionRange(2,6);
+    check(window.__facEdit('copy')==='COM1','复制串口选区');
+    window.__facEdit('paste','COM2');
+    check(input.value==='串口COM2','粘贴替换选区');
+    window.__facEdit('selectAll');
+    check(window.__facEdit('cut')==='串口COM2'&&!input.value,'全选剪切');
+    input.remove();
     const unconfigured = {...base,env:{basicOk:false,python:{ok:false},pyserial:{ok:false,required:true}}};
     window.translationHost(unconfigured);
     check($('refresh').disabled && $('rescan').disabled && !$('openEnv').disabled &&

@@ -27,6 +27,18 @@ const check=(value,message)=>{if(!value)throw Error(message)};
 window.flutter_inappwebview={callHandler:async(_,request)=>({items:[{file:'lib/page.dart',line:8,code:'L10n.account.settings.title'}]})};
 window.translationHost(FIXTURE);
 check(document.querySelectorAll('#rows tr[data-key]').length===4,'entry count');
+const clipField=document.createElement('textarea');
+document.body.appendChild(clipField);
+clipField.value='文本abc';clipField.focus();clipField.setSelectionRange(2,5);
+check(window.__facEdit('copy')==='abc','Windows copy selection');
+window.__facEdit('paste','新值');
+check(clipField.value==='文本新值','Windows paste selection');
+window.__facEdit('selectAll');
+check(window.__facEdit('cut')==='文本新值' && !clipField.value,'Windows select all and cut');
+clipField.value='保留';clipField.readOnly=true;clipField.select();
+window.__facEdit('cut');window.__facEdit('paste','更改');
+check(clipField.value==='保留','Windows readonly');
+clipField.remove();
 const themeTestStyle=document.createElement('style');themeTestStyle.textContent='*{transition:none!important}';document.head.append(themeTestStyle);
 for(const mode of ['light','dark']){
   window.__facSetTheme(mode);

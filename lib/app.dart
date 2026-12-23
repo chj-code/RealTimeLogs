@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_identity.dart';
 import 'home/relay_home_page.dart';
 import 'ui/app_toast.dart';
 import 'ui/shell_theme.dart';
@@ -46,9 +47,29 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
   @override
   void initState() {
     super.initState();
+    _windowChannel.setMethodCallHandler(_handleWindowCall);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncWindowChrome(_mode == ThemeMode.light);
     });
+  }
+
+  @override
+  void dispose() {
+    _windowChannel.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  Future<void> _handleWindowCall(MethodCall call) async {
+    if (call.method != 'restoreTextInput') throw MissingPluginException();
+    final node = FocusManager.instance.primaryFocus;
+    final editor = node?.context?.findAncestorStateOfType<EditableTextState>();
+    if (editor == null ||
+        editor.widget.focusNode != node ||
+        editor.widget.readOnly ||
+        ModalRoute.isCurrentOf(editor.context) == false) {
+      return;
+    }
+    editor.requestKeyboard();
   }
 
   void _setLight(bool light) {
@@ -77,7 +98,7 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'FlutterAppConsole',
+      title: appDisplayName,
       debugShowCheckedModeBanner: false,
       builder: AppToast.builder,
       theme: ShellTheme.light(_accent),

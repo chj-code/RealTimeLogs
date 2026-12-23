@@ -422,12 +422,20 @@ abstract final class Whois {
       43,
       timeout: const Duration(seconds: 8),
     );
-    socket.add(utf8.encode('$query\r\n'));
-    final bytes = await socket
-        .timeout(const Duration(seconds: 10))
-        .fold<BytesBuilder>(BytesBuilder(), (b, c) => b..add(c));
-    socket.destroy();
-    return utf8.decode(bytes.toBytes(), allowMalformed: true);
+    try {
+      socket.add(utf8.encode('$query\r\n'));
+      final bytes = await socket
+          .fold<BytesBuilder>(BytesBuilder(), (b, c) {
+            if (b.length + c.length > 1024 * 1024) {
+              throw const FormatException('WHOIS 响应过大');
+            }
+            return b..add(c);
+          })
+          .timeout(const Duration(seconds: 10));
+      return utf8.decode(bytes.toBytes(), allowMalformed: true);
+    } finally {
+      socket.destroy();
+    }
   }
 
   /// 先问 IANA 拿到负责的 whois 服务器，再查询详细记录。

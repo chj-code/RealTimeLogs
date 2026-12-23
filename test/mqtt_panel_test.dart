@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -164,6 +165,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('旧频道补默认别名，快速订阅更新别名和清空别名后不重复添加', (tester) async {
+    final fixture = await _mount(tester);
+    final config = jsonDecode(fixture.file.readAsStringSync());
+    final topics = deviceChannels(sampleDeviceCode);
+    config['connections'].single['subs'] = [
+      {'topic': topics[0], 'alias': ''},
+      {'topic': topics[1], 'alias': '旧名称'},
+    ];
+    fixture.file.writeAsStringSync(jsonEncode(config));
+    Future<void> reload() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(fixture.root);
+      await tester.pumpAndSettle();
+    }
+
+    await reload();
+    expect(find.text('遥测数据'), findsOneWidget);
+    expect(find.text('旧名称'), findsOneWidget);
+    await tester.tap(find.text('快速订阅设备'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('alias:0')), '');
+    await tester.enterText(find.byKey(const ValueKey('alias:1')), '新名称');
+    await tester.tap(find.text('订阅（7）'));
+    await tester.pumpAndSettle();
+    await reload();
+    expect(find.text(topics[0]), findsOneWidget);
+    expect(find.text('新名称'), findsOneWidget);
+    expect(
+      jsonDecode(fixture.file.readAsStringSync())['connections'].single['subs'],
+      hasLength(7),
+    );
+  });
+
   testWidgets('窄屏快速订阅设备默认全选，可改设备码、编辑预设、增减频道，重启保留历史', (tester) async {
     final fixture = await _mount(tester);
     expect(
@@ -194,11 +228,24 @@ void main() {
     await tester.enterText(fields.first, 'NEW');
     await tester.pump();
     expect(find.text('device/NEW/up/ack'), findsOneWidget);
-    await tester.enterText(fields.at(3), 'device/NEW/up/edited');
-    await tester.tap(find.byType(Checkbox).first);
+    expect(find.text('指令确认'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('alias:1')), '设备确认');
+    await tester.enterText(
+      find.byKey(const ValueKey('topic:2')),
+      'device/NEW/up/edited',
+    );
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(Checkbox),
+          )
+          .first,
+    );
     await tester.pump();
-    await tester.ensureVisible(fields.at(8));
-    await tester.enterText(fields.at(8), 'one,two\nthree four one');
+    final extras = find.widgetWithText(TextField, '额外频道（可选）');
+    await tester.ensureVisible(extras);
+    await tester.enterText(extras, 'one,two\nthree four one');
     await tester.pump();
     await tester.tap(find.text('订阅（10）'));
     await tester.pumpAndSettle();
@@ -222,15 +269,26 @@ void main() {
     expect(savedTopics, isNot(contains('device/NEW/up/telemetry')));
     expect(savedTopics, hasLength(10));
     expect(data.containsKey('channels'), isFalse);
-    await tester.tap(find.text('up/ack').first);
+    expect(find.text('设备确认'), findsOneWidget);
+    await tester.tap(find.byTooltip('显示完整频道'));
     await tester.pump();
-    expect(find.textContaining('device/NEW/up/ack · 0 条'), findsOneWidget);
+    expect(find.text('设备确认'), findsNothing);
+    await tester.tap(find.text('device/NEW/up/ack').first);
+    await tester.pump();
+    expect(find.text('SN NEW'), findsOneWidget);
+    expect(find.text('共 1 台'), findsOneWidget);
+    expect(find.textContaining(' · 0 条'), findsNothing);
     await tester.tap(find.byTooltip('收起侧栏'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('显示全部'), findsOneWidget);
+    expect(find.textContaining('显示全部'), findsNothing);
+    expect(find.text('SN NEW'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(fixture.root);
     await tester.pumpAndSettle();
+    expect(find.byTooltip('优先显示别名'), findsOneWidget);
+    await tester.tap(find.byTooltip('优先显示别名'));
+    await tester.pump();
+    expect(find.text('设备确认'), findsOneWidget);
     await tester.tap(find.byTooltip('添加订阅'));
     await tester.pumpAndSettle();
     expect(find.textContaining('已用频道'), findsNothing);
@@ -242,13 +300,22 @@ void main() {
     await tester.pumpAndSettle();
     final config = jsonDecode(fixture.file.readAsStringSync());
     expect(config['connections'].single['subs'].last['color'], 0xffab31cd);
+    await tester.tap(find.text('多选频道'));
+    await tester.pump();
+    await tester.tap(find.text('全选'));
+    await tester.pump();
+    expect(find.text('SN B、NEW'), findsOneWidget);
+    expect(find.text('共 2 台'), findsOneWidget);
+    await tester.tap(find.text('单选'));
+    await tester.pump();
     await tester.tap(find.byTooltip('按设备筛选'));
     await tester.pump();
     await tester.tap(find.text('B').last);
     await tester.pumpAndSettle();
-    expect(find.text('up/status'), findsOneWidget);
-    expect(find.text('up/ack'), findsNothing);
-    expect(find.textContaining('device/B/# · 0 条'), findsOneWidget);
+    expect(find.text('device/B/up/status'), findsOneWidget);
+    expect(find.text('设备确认'), findsNothing);
+    expect(find.text('SN B'), findsOneWidget);
+    expect(find.text('共 1 台'), findsOneWidget);
     await tester.tap(find.byTooltip('频道操作'));
     await tester.pump();
     await tester.tap(find.text('暂停订阅'));
@@ -264,6 +331,98 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('多设备按 SN 分组，整组选择、排除、折叠和设备筛选互不干扰', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(880, 850);
+    addTearDown(tester.view.reset);
+    const a = 'V28841FE8EA00F4', b = 'V28841FE8EA00F5';
+    const topics = [
+      'device/$b/up/ack',
+      'general',
+      'device/$a/up/ack',
+      'device/+/up/event',
+      'device/$b/up/state',
+      'device/$a/up/state',
+    ];
+    await _mount(tester, topics: topics);
+    Finder channel(String topic) => find.byKey(ValueKey('count:$topic'));
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    final ordered = [
+      find.text(a),
+      channel(topics[2]),
+      channel(topics[5]),
+      find.text(b),
+      channel(topics[0]),
+      channel(topics[4]),
+      find.text('其他频道'),
+      channel(topics[1]),
+      channel(topics[3]),
+    ].map((finder) => tester.getCenter(finder).dy).toList();
+    expect(ordered, ordered.toList()..sort());
+    expect(find.text('指令确认'), findsNWidgets(2));
+    await tap(find.text('多选频道'));
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? selected;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        selected = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final label = tester.getRect(find.text('指令确认').first);
+    final drag = await tester.startGesture(
+      label.centerLeft + const Offset(1, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(label.center);
+    await tester.pump();
+    await drag.moveTo(label.centerRight);
+    await drag.up();
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(selected, contains('指令确认'));
+    expect(find.text('1/2'), findsNothing);
+    await tap(channel(topics[2]));
+    expect(find.text('1/2'), findsOneWidget);
+    await tap(find.byTooltip('选择 $a 的所有频道'));
+    expect(find.text('2/2'), findsOneWidget);
+    expect(find.text('SN $a'), findsOneWidget);
+    await tap(find.text(a));
+    expect(channel(topics[2]), findsNothing);
+    expect(find.text('指令确认'), findsOneWidget);
+    await tap(find.byTooltip('选择 $b 的所有频道'));
+    expect(find.text('SN $a、$b'), findsOneWidget);
+    await tap(find.byTooltip('取消选择 $a 的所有频道'));
+    expect(find.text('SN $b'), findsOneWidget);
+    await tap(find.text('排除频道'));
+    expect(find.text('SN $a'), findsOneWidget);
+    await tap(find.byTooltip('排除 $a 的所有频道'));
+    expect(find.textContaining('SN '), findsNothing);
+    await tap(find.byTooltip('取消排除 $b 的所有频道'));
+    expect(find.text('SN $b'), findsOneWidget);
+    await tap(find.text('单选'));
+    await tap(find.byTooltip('只看 $b'));
+    expect(find.text('SN $b'), findsOneWidget);
+    expect(find.text('其他频道'), findsNothing);
+    expect(channel(topics[4]), findsOneWidget);
+    await tap(find.byTooltip('按设备筛选'));
+    await tap(find.text('全部设备').last);
+    expect(find.byTooltip('展开 $a'), findsOneWidget);
+    await tap(find.text(a));
+    expect(find.text('指令确认'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -325,6 +484,19 @@ void main() {
       }
     }
     expect(find.text('hello'), findsOneWidget);
+    final follow = find.byKey(const ValueKey('mqtt-follow'));
+    expect(tester.widget<Checkbox>(follow).value, isTrue);
+    final latest = find.byKey(const ValueKey('mqtt-latest'));
+    expect(
+      find.descendant(of: latest, matching: find.text('hello')),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<TweenAnimationBuilder<double>>(latest).duration,
+      const Duration(milliseconds: 240),
+    );
+    await tester.pump(const Duration(milliseconds: 270));
+    expect(find.text('最新'), findsOneWidget);
     expect(
       tester.getTopRight(find.widgetWithText(NetButton, '断开')).dx,
       closeTo(784, 1),
@@ -394,9 +566,22 @@ void main() {
     expect(copied, isNot(contains(json)));
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
+    Future<void> copyKeys(LogicalKeyboardKey modifier) async {
+      copied = null;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pump();
+    }
+
+    await copyKeys(LogicalKeyboardKey.metaLeft);
+    expect(copied, contains(json));
+    final selectedText = copied;
+    await copyKeys(LogicalKeyboardKey.controlLeft);
+    expect(copied, selectedText);
     await tester.tap(find.text('复制所选'));
     await tester.pumpAndSettle();
-    expect(copied, contains(json));
+    expect(copied, selectedText);
     expect(copied!.indexOf(json), lessThan(copied!.indexOf('hello')));
     await tester.tap(find.text('取消'));
     await tester.pump();
@@ -420,6 +605,26 @@ void main() {
     expect(find.text('已订阅频道：8 个'), findsOneWidget);
     expect(find.textContaining('已订阅设备'), findsNothing);
     final ack = 'device/$sampleDeviceCode/up/ack';
+    await tester.tap(follow);
+    await tester.pumpAndSettle();
+    expect(find.text('最新'), findsNothing);
+    final lastCount = find.byKey(ValueKey('count:$ack'));
+    final viewport = find.byWidgetPredicate(
+      (w) => w is CustomScrollView && w.center != null,
+    );
+    final readingRow = tester
+        .widget<KeyedSubtree>(
+          find
+              .descendant(
+                of: viewport,
+                matching: find.byWidgetPredicate(
+                  (w) => w is KeyedSubtree && w.key is ObjectKey,
+                ),
+              )
+              .first,
+        )
+        .key!;
+    final readingPosition = tester.getTopLeft(find.byKey(readingRow));
     await tester.runAsync(() async {
       for (final message in {ack: 'confirmed', 'a': 'other'}.entries) {
         final topic = utf8.encode(message.key);
@@ -435,23 +640,49 @@ void main() {
       }
       await peer.flush();
     });
-    for (var i = 0; i < 40 && find.text('other').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 40 && tester.widget<Text>(lastCount).data != '1'; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump();
     }
+    expect(tester.widget<Text>(lastCount).data, '1');
+    expect(tester.getTopLeft(find.byKey(readingRow)), readingPosition);
+    expect(latest, findsNothing);
+    await tester.tap(find.text('跟随最新'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: latest, matching: find.text('other')),
+      findsOneWidget,
+    );
+    await tester.drag(find.text('other'), const Offset(0, 175));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Checkbox>(follow).value, isFalse);
+    await tester.tap(follow);
+    await tester.pumpAndSettle();
     expect(find.text('other'), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(ValueKey('count:$ack'))).data, '1');
     await tester.tap(find.byTooltip('按设备筛选'));
     await tester.pump();
     await tester.tap(find.text(sampleDeviceCode).last);
     await tester.pumpAndSettle();
     expect(find.text('other'), findsNothing);
     expect(find.text('confirmed'), findsOneWidget);
-    expect(find.text('up/ack'), findsOneWidget);
-    await tester.tap(find.text('显示全部 ×'));
-    await tester.pump();
+    expect(find.text('指令确认'), findsWidgets);
+    expect(find.text('SN $sampleDeviceCode'), findsOneWidget);
+    expect(
+      find.descendant(of: latest, matching: find.text('confirmed')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('显示全部'), findsNothing);
+    Future<void> resetDevice() async {
+      await tester.tap(find.byTooltip('按设备筛选'));
+      await tester.pump();
+      await tester.tap(find.text('全部设备').last);
+      await tester.pumpAndSettle();
+    }
+
+    await resetDevice();
+    expect(find.text('SN $sampleDeviceCode'), findsNothing);
     expect(find.text('other'), findsOneWidget);
 
     Future<void> selectChannel(String label) async {
@@ -460,24 +691,28 @@ void main() {
     }
 
     await selectChannel('多选频道');
-    await selectChannel('up/ack');
+    await selectChannel('指令确认');
     expect(find.text('confirmed'), findsOneWidget);
     expect(find.text('other'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('count:a')));
     await tester.pump();
     expect(find.text('confirmed'), findsOneWidget);
     expect(find.text('other'), findsOneWidget);
-    expect(find.textContaining('已选 2 个频道'), findsOneWidget);
+    expect(find.text('SN $sampleDeviceCode'), findsOneWidget);
+    expect(find.text('共 1 台'), findsOneWidget);
     await selectChannel('排除频道');
-    expect(find.textContaining('已排除 2 个频道'), findsOneWidget);
+    expect(find.text('SN $sampleDeviceCode'), findsOneWidget);
+    expect(find.text('共 1 台'), findsOneWidget);
     expect(find.text('other'), findsNothing);
     expect(find.text('confirmed'), findsNothing);
     await selectChannel('反选');
-    expect(find.textContaining('已排除 6 个频道'), findsOneWidget);
+    expect(find.text('SN $sampleDeviceCode'), findsOneWidget);
+    expect(find.text('共 1 台'), findsOneWidget);
     expect(find.text('other'), findsOneWidget);
     expect(find.text('confirmed'), findsOneWidget);
     await selectChannel('全选');
-    expect(find.textContaining('已排除 8 个频道'), findsOneWidget);
+    expect(find.text('SN $sampleDeviceCode'), findsNothing);
+    expect(find.text('共 1 台'), findsNothing);
     expect(find.text('other'), findsNothing);
     await selectChannel('清空');
     expect(find.text('other'), findsOneWidget);
@@ -487,12 +722,13 @@ void main() {
     await tester.tap(find.text(sampleDeviceCode).last);
     await tester.pumpAndSettle();
     await selectChannel('全选');
-    expect(find.textContaining('已选 7 个频道'), findsOneWidget);
+    expect(find.text('SN $sampleDeviceCode'), findsOneWidget);
+    expect(find.text('共 1 台'), findsOneWidget);
     expect(find.text('confirmed'), findsOneWidget);
     expect(find.text('other'), findsNothing);
     await selectChannel('清空');
     expect(find.text('other'), findsNothing);
-    await selectChannel('显示全部 ×');
+    await resetDevice();
     await selectChannel('单选');
     expect(find.text('已订阅频道：8 个'), findsOneWidget);
     expect(subscribed, ['a', ...deviceChannels(sampleDeviceCode)]);
@@ -539,9 +775,13 @@ void main() {
     copied = null;
     await tester.tap(find.text('多选').last);
     await tester.pump();
-    await tester.tap(find.byType(Checkbox).first);
+    await tester.tap(
+      find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Checkbox))
+          .first,
+    );
     await tester.pump();
-    await tester.tap(find.text('复制所选'));
+    await copyKeys(LogicalKeyboardKey.controlLeft);
     await tester.pump();
     expect(copied, contains(json));
     expect(copied, contains('接收 a\nhello'));
@@ -691,6 +931,7 @@ Future<({Widget root, File file, MqttArchive archive})> _mount(
   WidgetTester tester, {
   int? port,
   bool reconnect = false,
+  List<String> topics = const [],
 }) async {
   late Directory dir;
   late File file;
@@ -714,6 +955,7 @@ Future<({Widget root, File file, MqttArchive archive})> _mount(
             if (reconnect) 'removed': ['old'],
             'subs': [
               if (port != null) {'topic': 'a'},
+              for (final topic in topics) {'topic': topic},
               if (reconnect) ...[
                 {'topic': 'b'},
                 {'topic': 'pause', 'enabled': false},

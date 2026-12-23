@@ -1,51 +1,5 @@
 part of 'tools_mqtt.dart';
 
-/// 使用原始词法片段保留数字精度、转义和字段顺序，着色不改变复制内容。
-final _token = RegExp(r'"(?:\\.|[^"\\])*"|[^\s{}\[\],:"]+|[{}\[\],:]');
-TextSpan _jsonSpan(String raw, bool dark) {
-  final spans = <TextSpan>[];
-  final tokens = _token.allMatches(raw).iterator;
-  var depth = 0;
-  String? previous;
-  if (!tokens.moveNext()) return TextSpan(text: raw);
-  String? next = tokens.current[0];
-  while (next != null) {
-    final value = next;
-    next = tokens.moveNext() ? tokens.current[0] : null;
-    final opening = value == '{' || value == '[';
-    final closing = value == '}' || value == ']';
-    final empty = closing && (previous == '{' || previous == '[');
-    if (closing) depth--;
-    final newline =
-        !empty &&
-        (closing || previous == '{' || previous == '[' || previous == ',');
-    final prefix = newline
-        ? '\n${"  " * depth.clamp(0, 32)}'
-        : previous == ':'
-        ? ' '
-        : '';
-    Color? color;
-    if (value.startsWith('"')) {
-      color = next == ':'
-          ? (dark ? const Color(0xFF91C9FF) : const Color(0xFF1453A1))
-          : (dark ? const Color(0xFF87E2AF) : const Color(0xFF086233));
-    } else if (value == 'true' || value == 'false' || value == 'null') {
-      color = dark ? const Color(0xFFDEB2FF) : const Color(0xFF7430A4);
-    } else if (!opening && !closing && value != ',' && value != ':') {
-      color = dark ? const Color(0xFFFFC081) : const Color(0xFF944009);
-    }
-    spans.add(
-      TextSpan(
-        text: '$prefix$value',
-        style: color == null ? null : TextStyle(color: color),
-      ),
-    );
-    if (opening) depth++;
-    previous = value;
-  }
-  return TextSpan(children: spans);
-}
-
 class _MessageBody extends StatelessWidget {
   const _MessageBody(this.body, this.pretty);
   final String body;
@@ -66,7 +20,7 @@ class _MessageBody extends StatelessWidget {
     }
     if (pretty) {
       return SelectableText.rich(
-        _jsonSpan(body, Theme.of(context).brightness == Brightness.dark),
+        jsonTextSpan(body, Theme.of(context).brightness == Brightness.dark),
         style: style,
       );
     }
@@ -78,19 +32,35 @@ class _MqttFeed extends StatefulWidget {
   const _MqttFeed({
     super.key,
     required this.messages,
+    this.live = false,
+    this.showDeviceSn = false,
     this.channels,
-    this.clearChannel,
+    this.subscriptions = const [],
     this.onClear,
     this.onAnalyze,
     this.onReuse,
     this.colorFor,
+    this.aliases = const {},
+    this.showTopics = true,
   });
   final List<MqttLogEntry> messages;
+  final bool live, showDeviceSn;
   final _ChannelFilter? channels;
-  final VoidCallback? clearChannel, onClear;
+  final List<_MqttSub> subscriptions;
+  final VoidCallback? onClear;
   final ValueChanged<List<MqttLogEntry>>? onAnalyze;
   final ValueChanged<MqttLogEntry>? onReuse;
   final Color? Function(String topic)? colorFor;
+  final Map<String, String> aliases;
+  final bool showTopics;
+
+  String displayTopic(String topic) {
+    final alias = aliases[topic];
+    if (showTopics || alias == null) return topic;
+    final sn = showDeviceSn ? mqttDeviceCode(topic) : null;
+    return sn == null ? alias : '$alias · $sn';
+  }
+
   @override
   State<_MqttFeed> createState() => _MqttFeedState();
 }
@@ -101,6 +71,28 @@ class _MqttFeedState extends State<_MqttFeed> {
   _PayloadFormat _view = _PayloadFormat.json;
   bool _multi = false;
   final _picked = <MqttLogEntry>{};
+  final _copyFocus = FocusNode();
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final _center = UniqueKey();
+  bool _follow = true;
+  MqttLogEntry? _anchor, _seenTail, _arrival;
+
+  @override
+  void initState() {
+    super.initState();
+    _seenTail = widget.messages.lastOrNull;
+  }
+
+  void _setFollow(bool value, List<MqttLogEntry> rows) {
+    if (value == _follow) return;
+    if (value && _scroll.hasClients) _scroll.jumpTo(0);
+    setState(() {
+      _follow = value;
+      _anchor = value ? null : rows.lastOrNull;
+      _arrival = null;
+    });
+  }
+
   bool _foldAll = false;
   // 按消息对象保存状态，插入新消息或翻页时不会折叠到其他行。
   var _folded = Expando<bool>();
@@ -119,6 +111,8 @@ class _MqttFeedState extends State<_MqttFeed> {
 
   @override
   void dispose() {
+    _copyFocus.dispose();
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -132,6 +126,9 @@ class _MqttFeedState extends State<_MqttFeed> {
   List<MqttLogEntry> get _visible {
     final term = _search.text.trim().toLowerCase();
     final channels = widget.channels;
+    if (term.isEmpty && channels == null && _filter == _MsgFilter.all) {
+      return widget.messages.toList(growable: false);
+    }
     return widget.messages.where((m) {
       if (m.note != null) {
         return channels == null &&
@@ -145,11 +142,13 @@ class _MqttFeedState extends State<_MqttFeed> {
       if (channels != null && !channels.matches(m.topic)) return false;
       return term.isEmpty ||
           m.topic.toLowerCase().contains(term) ||
+          (widget.aliases[m.topic]?.toLowerCase().contains(term) ?? false) ||
           _body(m).toLowerCase().contains(term);
     }).toList();
   }
 
   void _toggle(MqttLogEntry row) => setState(() {
+    _copyFocus.requestFocus();
     if (!_picked.add(row)) _picked.remove(row);
   });
 
@@ -160,6 +159,9 @@ class _MqttFeedState extends State<_MqttFeed> {
         oldWidget.messages != widget.messages) {
       _picked.clear();
       _multi = false;
+      _anchor = null;
+      _arrival = null;
+      _seenTail = widget.messages.lastOrNull;
     }
   }
 
@@ -180,15 +182,6 @@ class _MqttFeedState extends State<_MqttFeed> {
     return 'HEX: ${NetParsers.hex(m.payload)}';
   }
 
-  Future<void> _writeClipboard(String text) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-      if (mounted) AppToast.show(context, '已复制');
-    } catch (_) {
-      if (mounted) AppToast.show(context, '复制失败，请稍后重试');
-    }
-  }
-
   void _copy(List<MqttLogEntry> selected) {
     final text = selected
         .map((m) {
@@ -200,17 +193,33 @@ class _MqttFeedState extends State<_MqttFeed> {
           return '[${m.stamp}] $label ${m.topic}\n${_copyBody(m)}';
         })
         .join('\n\n');
-    unawaited(_writeClipboard(text));
+    unawaited(copyText(context, text));
   }
 
   @override
   Widget build(BuildContext context) {
     final rows = _visible;
+    final devices = widget.channels?.deviceCodes(widget.subscriptions, rows);
+    final latest = widget.live && _follow && !_multi ? rows.lastOrNull : null;
+    // 会话原地追加及淘汰记录，按对象身份判断新批次，筛选或重绘不重播。
+    final tail = widget.messages.lastOrNull;
+    if (!identical(tail, _seenTail)) {
+      // 只检查这一批，避免筛掉高频消息时反向遍历整份历史。
+      if (latest != null &&
+          (identical(latest, tail) ||
+              widget.messages.reversed
+                  .takeWhile((m) => !identical(m, _seenTail))
+                  .contains(latest))) {
+        _arrival = latest;
+      }
+      _seenTail = tail;
+    }
+    if (_arrival != latest) _arrival = null;
+    final scheme = Theme.of(context).colorScheme;
     if (_multi && _picked.isNotEmpty) _picked.retainAll(rows);
     final chosen = _multi
         ? rows.where(_picked.contains).toList()
         : <MqttLogEntry>[];
-    final all = chosen.isNotEmpty && chosen.length == rows.length;
     return NetPanel(
       padding: 0,
       child: Column(
@@ -219,74 +228,56 @@ class _MqttFeedState extends State<_MqttFeed> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             child: _multi
-                ? Row(
-                    children: [
-                      Checkbox(
-                        value: all,
-                        onChanged: (v) => setState(() {
-                          _picked.clear();
-                          if (v!) _picked.addAll(rows);
-                        }),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '全选 · 已选 ${chosen.length}/${rows.length}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      TextButton.icon(
-                        icon: const Icon(Icons.copy, size: 16),
-                        label: const Text('复制所选'),
-                        onPressed: chosen.isEmpty ? null : () => _copy(chosen),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() {
-                          _multi = false;
-                          _picked.clear();
-                        }),
-                        child: const Text('取消'),
-                      ),
-                    ],
+                ? MessageSelectionBar(
+                    focusNode: _copyFocus,
+                    selected: chosen.length,
+                    total: rows.length,
+                    onCopy: () => _copy(chosen),
+                    onAll: (v) => setState(() {
+                      _picked.clear();
+                      if (v) _picked.addAll(rows);
+                    }),
+                    onCancel: () => setState(() {
+                      _multi = false;
+                      if (_follow) _anchor = null;
+                      _picked.clear();
+                    }),
                   )
                 : _toolbar(rows),
           ),
-          if (widget.channels != null)
-            Material(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              child: InkWell(
-                onTap: widget.clearChannel,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
+          if (devices != null && devices.isNotEmpty)
+            ColoredBox(
+              color: scheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Tooltip(
+                        message: devices.join('、'),
                         child: Text(
-                          '${widget.channels!.label} · ${rows.length} 条',
+                          'SN ${devices.join('、')}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onPrimaryContainer,
+                            color: scheme.onPrimaryContainer,
                           ),
                         ),
                       ),
-                      Text(
-                        '显示全部 ×',
-                        style: TextStyle(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onPrimaryContainer,
-                          fontSize: 12,
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '共 ${devices.length} 台',
+                      style: TextStyle(
+                        color: scheme.onPrimaryContainer,
+                        fontSize: 12,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -296,23 +287,51 @@ class _MqttFeedState extends State<_MqttFeed> {
                 ? Center(
                     child: Text(widget.messages.isEmpty ? '暂无消息' : '没有匹配的消息'),
                   )
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) {
-                      final m = rows[rows.length - i - 1];
-                      return KeyedSubtree(
-                        key: ObjectKey(m),
-                        child: _row(context, m),
-                      );
-                    },
-                  ),
+                : SelectionArea(child: _messageList(rows, latest)),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _messageList(List<MqttLogEntry> rows, MqttLogEntry? latest) {
+    // 取消跟随后，以原来的末条为滚动原点。新消息向下延伸，变高的 JSON 也不会挤走正在阅读的行。
+    final anchor = _anchor == null ? -1 : rows.lastIndexOf(_anchor!);
+    if (!_follow && anchor < 0) _anchor = rows.last;
+    final split = anchor < 0 ? rows.length : anchor + 1;
+    Widget item(BuildContext context, MqttLogEntry m) => KeyedSubtree(
+      key: ObjectKey(m),
+      child: _row(context, m, latest: identical(m, latest)),
+    );
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (widget.live &&
+            _follow &&
+            notification.depth == 0 &&
+            notification.direction == ScrollDirection.reverse) {
+          _setFollow(false, rows);
+        }
+        return false;
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: CustomScrollView(
+          controller: _scroll,
+          reverse: true,
+          center: _center,
+          slivers: [
+            if (split < rows.length)
+              SliverList.builder(
+                itemCount: rows.length - split,
+                itemBuilder: (context, i) => item(context, rows[split + i]),
+              ),
+            SliverList.builder(
+              key: _center,
+              itemCount: split,
+              itemBuilder: (context, i) => item(context, rows[split - i - 1]),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -320,19 +339,33 @@ class _MqttFeedState extends State<_MqttFeed> {
   Widget _toolbar(List<MqttLogEntry> rows) {
     final search = Row(
       children: [
+        if (widget.live) ...[
+          Checkbox(
+            key: const ValueKey('mqtt-follow'),
+            value: _follow,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onChanged: (value) => _setFollow(value!, rows),
+          ),
+          InkWell(
+            onTap: () => _setFollow(!_follow, rows),
+            child: const Text('跟随最新', style: TextStyle(fontSize: 12)),
+          ),
+          const SizedBox(width: 10),
+        ],
         PopupMenuButton<_MsgFilter>(
           tooltip: '消息方向',
           initialValue: _filter,
           onSelected: (v) => setState(() => _filter = v),
           itemBuilder: (_) => const [
-            PopupMenuItem(value: _MsgFilter.all, child: Text('全部消息')),
+            PopupMenuItem(value: _MsgFilter.all, child: Text('收发消息')),
             PopupMenuItem(value: _MsgFilter.received, child: Text('仅接收')),
             PopupMenuItem(value: _MsgFilter.sent, child: Text('仅发送')),
           ],
           child: Row(
             children: [
               Text(switch (_filter) {
-                _MsgFilter.all => '全部',
+                _MsgFilter.all => '收发',
                 _MsgFilter.received => '接收',
                 _MsgFilter.sent => '发送',
               }, style: const TextStyle(fontSize: 13)),
@@ -383,7 +416,12 @@ class _MqttFeedState extends State<_MqttFeed> {
           ),
         ),
         TextButton.icon(
-          onPressed: rows.isEmpty ? null : () => setState(() => _multi = true),
+          onPressed: rows.isEmpty
+              ? null
+              : () => setState(() {
+                  if (widget.live && _follow) _anchor = rows.last;
+                  _multi = true;
+                }),
           icon: const Icon(Icons.checklist, size: 17),
           label: const Text('多选'),
         ),
@@ -418,7 +456,7 @@ class _MqttFeedState extends State<_MqttFeed> {
     );
     return LayoutBuilder(
       builder: (context, bounds) {
-        if (bounds.maxWidth < 470) {
+        if (bounds.maxWidth < (widget.live ? 540 : 470)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -438,7 +476,7 @@ class _MqttFeedState extends State<_MqttFeed> {
     );
   }
 
-  Widget _row(BuildContext context, MqttLogEntry m) {
+  Widget _row(BuildContext context, MqttLogEntry m, {required bool latest}) {
     final scheme = Theme.of(context).colorScheme;
     final picked = _picked.contains(m);
     final time = m.stamp.substring(11);
@@ -461,7 +499,15 @@ class _MqttFeedState extends State<_MqttFeed> {
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
       padding: EdgeInsets.zero,
-      onPressed: () => _writeClipboard(_copyBody(m)),
+      onPressed: () => copyText(context, _copyBody(m)),
+    );
+    final badge = Text(
+      '最新',
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.bold,
+        color: scheme.primary,
+      ),
     );
     final content = m.note != null
         ? Row(
@@ -475,6 +521,7 @@ class _MqttFeedState extends State<_MqttFeed> {
                   ),
                 ),
               ),
+              if (latest) badge,
               if (!_multi) copy,
             ],
           )
@@ -493,7 +540,7 @@ class _MqttFeedState extends State<_MqttFeed> {
                     child: Tooltip(
                       message: m.topic,
                       child: Text(
-                        m.topic,
+                        widget.displayTopic(m.topic),
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12.5,
@@ -502,6 +549,7 @@ class _MqttFeedState extends State<_MqttFeed> {
                       ),
                     ),
                   ),
+                  if (latest) badge,
                   if (!_multi) copy,
                   if (!_multi && widget.onReuse != null && m.outgoing)
                     IconButton(
@@ -570,7 +618,7 @@ class _MqttFeedState extends State<_MqttFeed> {
                 _MessageBody(body, json && _view == _PayloadFormat.json),
             ],
           );
-    return Container(
+    final card = Container(
       decoration: BoxDecoration(
         color: picked
             ? scheme.primaryContainer.withValues(alpha: 0.55)
@@ -595,10 +643,32 @@ class _MqttFeedState extends State<_MqttFeed> {
               child: Row(
                 children: [
                   Checkbox(value: picked, onChanged: (_) => _toggle(m)),
-                  Expanded(child: IgnorePointer(child: content)),
+                  Expanded(
+                    child: SelectionContainer.disabled(
+                      child: IgnorePointer(child: content),
+                    ),
+                  ),
                 ],
               ),
             ),
+    );
+    if (!latest) return card;
+    final animate =
+        identical(m, _arrival) && !MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      key: const ValueKey('mqtt-latest'),
+      tween: Tween(begin: animate ? 1.0 : 0.0, end: 0.0),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOut,
+      child: RepaintBoundary(child: card),
+      builder: (context, t, child) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.primary.withValues(alpha: 0.12 + t * 0.20),
+          borderRadius: BorderRadius.circular(7),
+          border: Border(right: BorderSide(color: scheme.primary, width: 3)),
+        ),
+        child: child,
+      ),
     );
   }
 }

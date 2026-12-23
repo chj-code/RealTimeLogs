@@ -10,6 +10,7 @@ import 'net_probes.dart';
 import 'net_system.dart';
 import 'diagnostic_report.dart';
 import 'net_ui.dart';
+import 'protocol_layout.dart';
 import 'probe_attempt.dart';
 import 'probe_log.dart';
 
@@ -30,81 +31,53 @@ String _clock(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:'
     '${t.second.toString().padLeft(2, '0')}.${t.millisecond.toString().padLeft(3, '0')}';
 
-/// 收发日志列表，供 Socket 与 MQTT 共用。
-class _LogView extends StatelessWidget {
-  const _LogView({required this.entries, required this.hex});
+String _socketBody(_LogEntry e, bool hex) {
+  if (e.bytes == null) return e.note ?? '';
+  return hex
+      ? NetParsers.hex(e.bytes!)
+      : utf8.decode(e.bytes!, allowMalformed: true);
+}
 
-  final List<_LogEntry> entries;
-  final bool hex;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return NetPanel(
-      padding: 0,
-      child: entries.isEmpty
-          ? Center(
-              child: Text(
-                '暂无收发记录',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+Widget _socketRow(BuildContext context, _LogEntry e, bool hex) {
+  final scheme = Theme.of(context).colorScheme;
+  final color = switch (e.direction) {
+    '→' => scheme.primary,
+    '←' => netStateColor(context, NetState.ok),
+    _ => NetLog.noteColor(context, e.note ?? ''),
+  };
+  final body = _socketBody(e, hex);
+  return SelectionArea(
+    child: InkWell(
+      onTap: () => copyText(context, body),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text:
+                    '${_clock(e.time)} ${e.direction} ${e.peer}'
+                    '${e.bytes == null ? '' : ' (${e.bytes!.length}B)'}  ',
+                style: TextStyle(color: color, fontWeight: FontWeight.w600),
               ),
-            )
-          : ListView.builder(
-              reverse: true,
-              padding: const EdgeInsets.all(8),
-              itemCount: entries.length,
-              itemBuilder: (context, index) {
-                final e = entries[entries.length - 1 - index];
-                final color = switch (e.direction) {
-                  '→' => scheme.primary,
-                  '←' => netStateColor(context, NetState.ok),
-                  _ => NetLog.noteColor(context, e.note ?? ''),
-                };
-                final body = e.bytes == null
-                    ? e.note ?? ''
-                    : hex
-                    ? NetParsers.hex(e.bytes!)
-                    : utf8.decode(e.bytes!, allowMalformed: true);
-                return InkWell(
-                  onTap: () => copyText(context, body),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text:
-                                '${_clock(e.time)} ${e.direction} ${e.peer}'
-                                '${e.bytes == null ? '' : ' (${e.bytes!.length}B)'}  ',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          TextSpan(
-                            text: body,
-                            style: e.note == null
-                                ? null
-                                : TextStyle(
-                                    color: color,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                          ),
-                        ],
-                      ),
-                      style: const TextStyle(
-                        fontFamily: 'Menlo',
-                        fontFamilyFallback: ['Consolas', 'monospace'],
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
-  }
+              TextSpan(
+                text: body,
+                style: e.note == null
+                    ? null
+                    : TextStyle(color: color, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+          style: const TextStyle(
+            fontFamily: 'Menlo',
+            fontFamilyFallback: ['Consolas', 'monospace'],
+            fontSize: 12,
+            height: 1.4,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 enum _SocketMode { tcpClient, tcpServer, udp }
@@ -404,8 +377,9 @@ class _SocketToolState extends State<SocketTool> {
         _mode == _SocketMode.tcpClient || _mode == _SocketMode.udp;
     final needsLocal =
         _mode == _SocketMode.tcpServer || _mode == _SocketMode.udp;
-    return NetToolFrame(
-      title: 'TCP / UDP 调试',
+    return ProtocolFrame(
+      title: 'TCP/UDP',
+      stats: '发送 $_tx B · 接收 $_rx B',
       status: _status,
       description:
           'TCP 客户端 / 服务端与 UDP 收发调试，支持文本与 HEX、行尾和定时发送。'
@@ -456,56 +430,58 @@ class _SocketToolState extends State<SocketTool> {
             width: 140,
             enabled: !_busy && !_open,
           ),
-        Text(
-          '发送 $_tx B · 接收 $_rx B',
-          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-        ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(
-                '显示',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(width: 8),
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                segments: const [
-                  ButtonSegment(value: false, label: Text('文本')),
-                  ButtonSegment(value: true, label: Text('HEX')),
-                ],
-                selected: {_showHex},
-                onSelectionChanged: (v) => setState(() => _showHex = v.first),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: _log.isEmpty && _tx == 0 && _rx == 0
-                    ? null
-                    : () => setState(() {
-                        _log.clear();
-                        _tx = 0;
-                        _rx = 0;
-                      }),
-                icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-                label: const Text('清除记录'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: NetSplit(
-              initial: 0.68,
-              minFirst: 100,
-              minSecond: 120,
-              first: _LogView(entries: _log, hex: _showHex),
-              second: _sendArea(),
+      child: ProtocolMessages(
+        repeating: _repeat.active,
+        sender: _sendArea(),
+        messages: NetPanel(
+          padding: 0,
+          child: ProtocolLogList<_LogEntry>(
+            entries: _log,
+            row: (e) => _socketRow(context, e, _showHex),
+            format: (e) =>
+                '[${_clock(e.time)}] ${e.direction} ${e.peer}\n${_socketBody(e, _showHex)}',
+            toolbar: (selectButton) => Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '显示',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('文本')),
+                    ButtonSegment(value: true, label: Text('HEX')),
+                  ],
+                  selected: {_showHex},
+                  onSelectionChanged: (v) => setState(() => _showHex = v.first),
+                ),
+                const SizedBox(width: 12),
+                selectButton,
+                TextButton.icon(
+                  onPressed: _log.isEmpty && _tx == 0 && _rx == 0
+                      ? null
+                      : () => setState(() {
+                          _log.clear();
+                          _tx = 0;
+                          _rx = 0;
+                        }),
+                  icon: const Icon(Icons.delete_sweep_outlined, size: 16),
+                  label: const Text('清除记录'),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -744,7 +720,7 @@ class _SpeedToolState extends State<SpeedTool> {
                   result,
                   probeStamp(time),
                   method,
-                  logMs(ms),
+                  TimingValue(TimingKind.rtt, ms),
                   uri.toString(),
                 ]),
               ]),
@@ -982,7 +958,7 @@ class _SpeedToolState extends State<SpeedTool> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              NetStat('HTTP 延迟', fmtMs(_latency)),
+              NetStat.timed('HTTP 延迟', TimingValue(TimingKind.rtt, _latency)),
               NetStat('下载', _mbps(_downMbps), color: downColor),
               NetStat('上传', _mbps(_upMbps), color: scheme.primary),
             ],

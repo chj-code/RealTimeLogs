@@ -1118,7 +1118,7 @@ const lanActions = <LanAction>[
       LanParam(
         'text',
         '内容',
-        initial: r'Network test page from FlutterAppConsole\r\n\f',
+        initial: r'Network test page\r\n\f',
         width: null,
         lines: 2,
       ),

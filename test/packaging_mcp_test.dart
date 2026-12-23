@@ -3,6 +3,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_app_console/packaging/packaging_mcp_client.dart';
 
 void main() {
+  test('切分支或打包脚本变化时指纹改变', () async {
+    final dir = await Directory.systemTemp.createTemp('packaging print ');
+    try {
+      final head = File('${dir.path}/.git/HEAD');
+      await head.create(recursive: true);
+      await head.writeAsString('ref: refs/heads/release_v1.2.0\n');
+      final script = File('${dir.path}/tool/mcp/server.py');
+      await script.create(recursive: true);
+      await script.writeAsString('print(1)\n');
+      final cache = File('${dir.path}/tool/mcp/__pycache__/server.py');
+      await cache.create(recursive: true);
+      final first = await PackagingMcpClient.toolsFingerprint(dir.path);
+      expect(await PackagingMcpClient.toolsFingerprint(dir.path), first);
+      await cache.writeAsString('ignored');
+      expect(await PackagingMcpClient.toolsFingerprint(dir.path), first);
+      await head.writeAsString('ref: refs/heads/dev_v1.3.0\n');
+      final branched = await PackagingMcpClient.toolsFingerprint(dir.path);
+      expect(branched, isNot(first));
+      await script.writeAsString('print("new branch code")\n');
+      expect(
+        await PackagingMcpClient.toolsFingerprint(dir.path),
+        isNot(branched),
+      );
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
   test('stdio 握手、结构化结果、服务错误和带空格项目路径', () async {
     final dir = await Directory.systemTemp.createTemp('packaging bridge ');
     final client = PackagingMcpClient();

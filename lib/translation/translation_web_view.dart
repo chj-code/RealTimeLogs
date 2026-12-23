@@ -8,6 +8,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../ui/app_toast.dart';
 import '../webview/app_web_view_environment.dart';
+import '../webview/windows_web_input.dart';
 
 /// 与日志分析器使用同一 WebView 插件及结构化桥接；不向网页开放任意文件或命令。
 class TranslationWebView extends StatefulWidget {
@@ -137,23 +138,6 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     );
   }
 
-  Future<void> edit(String action) async {
-    if (web == null) return;
-    if (action == 'paste') {
-      final clip = await Clipboard.getData(Clipboard.kTextPlain);
-      await web!.evaluateJavascript(
-        source: 'window.__facEdit("paste",${jsonEncode(clip?.text ?? '')})',
-      );
-    } else {
-      final value = await web!.evaluateJavascript(
-        source: 'window.__facEdit(${jsonEncode(action)})',
-      );
-      if ((action == 'copy' || action == 'cut') && value is String) {
-        await Clipboard.setData(ClipboardData(text: value));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (error != null) {
@@ -237,24 +221,8 @@ class _TranslationWebViewState extends State<TranslationWebView> {
     );
     // 跟日志分析器一致：Windows 的滚轮与编辑快捷键提供宿主回退，macOS 使用原生处理。
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      view = Focus(
-        skipTraversal: true,
-        onKeyEvent: (_, event) {
-          if (event is! KeyDownEvent ||
-              !HardwareKeyboard.instance.isControlPressed ||
-              HardwareKeyboard.instance.isAltPressed) {
-            return KeyEventResult.ignored;
-          }
-          final action = {
-            LogicalKeyboardKey.keyC: 'copy',
-            LogicalKeyboardKey.keyX: 'cut',
-            LogicalKeyboardKey.keyV: 'paste',
-            LogicalKeyboardKey.keyA: 'selectAll',
-          }[event.logicalKey];
-          if (action == null) return KeyEventResult.ignored;
-          unawaited(edit(action).catchError((Object _) {}));
-          return KeyEventResult.handled;
-        },
+      view = WindowsWebInput(
+        controller: () => web,
         child: Listener(
           onPointerSignal: (event) {
             if (event is PointerScrollEvent && ready) {

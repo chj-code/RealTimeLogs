@@ -390,9 +390,9 @@ class _TimeSyncToolState extends State<TimeSyncTool> {
                       : netStateColor(context, NetState.ok),
                 ),
                 NetStat('参考源', reference?.name ?? '—'),
-                NetStat(
+                NetStat.timed(
                   '参考往返',
-                  refSample == null ? '—' : fmtMs(refSample.rttMs),
+                  TimingValue(TimingKind.rtt, refSample?.rttMs),
                 ),
                 NetStat('成功 / 失败', '$ok / $failed'),
               ],
@@ -410,8 +410,11 @@ class _TimeSyncToolState extends State<TimeSyncTool> {
                 flex: const [3, 3, 2, 2, 3, 4],
                 rows: rows,
                 cellColor: (i, column) {
-                  if (column != 5) return null;
                   final result = _results[sources[i]];
+                  if (column == 3) {
+                    return TimingKind.rtt.color(context, result?.sample?.rttMs);
+                  }
+                  if (column != 5) return null;
                   if (result == null || result.busy) return null;
                   return netStateColor(
                     context,

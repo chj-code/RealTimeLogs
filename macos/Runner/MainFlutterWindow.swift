@@ -11,6 +11,29 @@ class MainFlutterWindow: NSWindow {
     "a": #selector(NSText.selectAll(_:)),
   ]
 
+  private var windowChannel: FlutterMethodChannel?
+  private var clickedWebView = false
+
+  // Flutter 的编辑器是窗口内容视图下的 NSTextView。原生输入连接意外断开时，
+  // Dart 端可能仍保留光标。等本次焦点切换完成，再让仍在编辑的输入框恢复连接。
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let old = firstResponder as? NSTextView
+    let wasEditing = old != nil && old?.superview === contentView &&
+      contentViewController is FlutterViewController
+    let changed = super.makeFirstResponder(responder)
+    if changed && firstResponder is NSTextView && !wasEditing {
+      clickedWebView = false
+    }
+    if changed && wasEditing && firstResponder !== old && !(firstResponder is NSTextView) {
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, self.attachedSheet == nil,
+              !(self.firstResponder is NSTextView), !self.clickedWebView else { return }
+        self.windowChannel?.invokeMethod("restoreTextInput", arguments: nil)
+      }
+    }
+    return changed
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     if flags == .command,
@@ -31,18 +54,18 @@ class MainFlutterWindow: NSWindow {
     if event.type == .scrollWheel, shouldDropScrollEvent(event) {
       return
     }
-    super.sendEvent(event)
-    // 点击网页区域后，焦点交给 WKWebView；否则 Flutter 视图会抢走焦点，导致复制粘贴无效。
     guard event.type == .leftMouseDown, let content = contentView,
-          let superview = content.superview else { return }
+          let superview = content.superview else {
+      super.sendEvent(event)
+      return
+    }
     let point = superview.convert(event.locationInWindow, from: nil)
-    var hit = content.hitTest(point)
-    while let view = hit {
-      if view is WKWebView {
-        if firstResponder !== view { makeFirstResponder(view) }
-        return
-      }
-      hit = view.superview
+    let web = enclosingWebView(of: content.hitTest(point))
+    clickedWebView = web != nil
+    super.sendEvent(event)
+    // 网页仍由 WKWebView 处理编辑快捷键。
+    if let web = web, web.window === self, enclosingWebView(of: firstResponder) !== web {
+      _ = makeFirstResponder(web)
     }
   }
 
@@ -243,6 +266,7 @@ class MainFlutterWindow: NSWindow {
       name: "flutter_app_console/window",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
+    windowChannel = channel
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else {
         result(nil)

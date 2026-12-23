@@ -128,9 +128,11 @@ $('#btnClearAnalyticsDoc').onclick = async () => {
   catch (error) { toast('清除失败：' + error.message); }
   finally { analyticsDocumentBusy = false; updateAnalyticsDocumentUi(); }
 };
-window.addEventListener('flutterInAppWebViewPlatformReady', restoreAnalyticsDocument);
-// Run after the containing viewer script has initialized its state.
-setTimeout(() => { if (window.flutter_inappwebview?.callHandler) restoreAnalyticsDocument(); }, 0);
+// 独立接口调试窗口复用此脚本，但没有日志页的埋点文档接口。
+if (!WB) {
+  window.addEventListener('flutterInAppWebViewPlatformReady', restoreAnalyticsDocument);
+  setTimeout(() => { if (window.flutter_inappwebview?.callHandler) restoreAnalyticsDocument(); }, 0);
+}
 
 // Only explicit selection may query the workbook. Rendering and log ingestion
 // reuse this single selected-item result; no per-log documentation cache grows.

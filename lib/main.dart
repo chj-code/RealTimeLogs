@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app_identity.dart';
 import 'app.dart';
 import 'home/panel_window.dart';
 import 'translation/translation_python.dart';
@@ -39,7 +40,7 @@ Future<void> main(List<String> arguments) async {
     );
     await windowManager.waitUntilReadyToShow(windowOptions, () async {
       if (windows.current case final panel?) {
-        await windowManager.setTitle('${panel.label} · FlutterAppConsole');
+        await windowManager.setTitle('${panel.label} · $appDisplayName');
       }
       await windowManager.show();
       windows.listenForFocus();

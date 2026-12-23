@@ -115,6 +115,7 @@ class _HttpEditorState extends State<HttpEditor> {
   }) => TextField(
     controller: controller,
     enabled: !_reading,
+    autofocus: controller == _paste,
     minLines: lines,
     maxLines: lines == 1 ? 1 : 6,
     style: const TextStyle(fontSize: 13),

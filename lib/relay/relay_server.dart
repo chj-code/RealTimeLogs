@@ -372,7 +372,40 @@ class RelayServer {
   int _nextConnId = 0;
   int _nextReqId = 0;
   final Set<WebSocket> _viewers = {};
-  final ListQueue<({int seq, String raw, int bytes})> _frames = ListQueue();
+  final ListQueue<({int seq, String raw, int bytes, String session})> _frames =
+      ListQueue();
+
+  // 设备卡片按物理设备去重，日志链则要保留每次启动的型号，直到对应帧全部淘汰。
+  final _logDevices =
+      <String, ({String name, String model, String ip, int lastSeq})>{};
+
+  void _rememberLogDevice(_PhoneSession phone, int seq) {
+    final id = phone.session;
+    final previous = _logDevices[id];
+    _logDevices[id] = (
+      name: phone.name.isEmpty ? previous?.name ?? '' : phone.name,
+      model: phone.model.isEmpty ? previous?.model ?? '' : phone.model,
+      ip: phone.ip,
+      lastSeq: seq,
+    );
+  }
+
+  List<Map<String, Object>> get logSessions {
+    final online = {
+      for (final phone in _phoneSessions.values)
+        if (phone.session.isNotEmpty) phone.session: phone,
+    };
+    return [
+      for (final id in {..._logDevices.keys, ...online.keys})
+        {
+          'session': id,
+          'name': _logDevices[id]?.name ?? online[id]!.name,
+          'model': _logDevices[id]?.model ?? online[id]!.model,
+          'ip': _logDevices[id]?.ip ?? online[id]!.ip,
+          'online': online.containsKey(id),
+        },
+    ];
+  }
 
   /// 帧序号（递增）。网页重新连接时据此只补发它没收到的帧。
   int _seq = 0;
@@ -582,6 +615,7 @@ class RelayServer {
   /// 清空回放缓存和统计。网页点“清空”时会调用，避免旧日志在重连后被回放。
   void clearData() {
     _frames.clear();
+    _logDevices.clear();
     _bufferBytes = 0;
     _frameCount = 0;
     _entryCount = 0;
@@ -1294,7 +1328,7 @@ class RelayServer {
       _clearDisconnectedMatch(session);
       _notify();
     }
-    _onLogFrame(raw, size, decoded);
+    _onLogFrame(session, raw, size, decoded);
   }
 
   void _handleControlFrame(
@@ -1327,6 +1361,9 @@ class RelayServer {
         }
         final s = msg['session'];
         if (s is String) session.session = s;
+        // 部分客户端先发日志，随后才上报型号。
+        final cached = _logDevices[session.session];
+        if (cached != null) _rememberLogDevice(session, cached.lastSeq);
         _clearDisconnectedMatch(session);
         _notify();
       case 'debug_state':
@@ -1474,7 +1511,12 @@ class RelayServer {
     );
   }
 
-  void _onLogFrame(String raw, int size, Map<dynamic, dynamic> decoded) {
+  void _onLogFrame(
+    _PhoneSession phone,
+    String raw,
+    int size,
+    Map<dynamic, dynamic> decoded,
+  ) {
     final entries = decoded['entries'];
     if (decoded['session'] is! String || entries is! List) {
       _rejectedCount++;
@@ -1484,10 +1526,15 @@ class RelayServer {
     _frameCount++;
     _entryCount += entries.length;
     final seq = ++_seq;
-    _frames.addLast((seq: seq, raw: raw, bytes: size));
+    _rememberLogDevice(phone, seq);
+    _frames.addLast((seq: seq, raw: raw, bytes: size, session: phone.session));
     _bufferBytes += size;
     while (_frames.isNotEmpty && _bufferBytes > maxBufferBytes) {
-      _bufferBytes -= _frames.removeFirst().bytes;
+      final oldest = _frames.removeFirst();
+      _bufferBytes -= oldest.bytes;
+      if (_logDevices[oldest.session]?.lastSeq == oldest.seq) {
+        _logDevices.remove(oldest.session);
+      }
     }
     var delivered = false;
     for (final viewer in _viewers.toList()) {

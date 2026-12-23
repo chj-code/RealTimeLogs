@@ -1123,6 +1123,7 @@ function receiptTag(status){
 
 function currentArtifacts(){return (S.buildJob||S.job)?.artifacts||[]}
 function currentReceipts(){return S.receipts||S.job?.uploads||[]}
+const RESULT_TITLE={session:'本次打包结果',history:'历史结果',last:'上次结果'};
 function lastResultArtifacts(){
   const last=S.lastResult||{};
   return (last.buildJob||last.job||{}).artifacts||[];
@@ -1817,15 +1818,19 @@ function renderArtifacts(){
   renderArtifactSummary();
 }
 
+/** opts.kind：'session' 本次（构建/上传刚结束）、'history' 从历史任务打开、'last' 上次归档；不传按当前状态推断。 */
 function openResultDialog(opts={}){
-  const useLast=!!opts.last||(!S.historyBrowse&&!currentArtifacts().length&&hasLastResult());
+  const kind=opts.kind||(opts.last?'last'
+    :S.historyBrowse?'history'
+    :!currentArtifacts().length&&hasLastResult()?'last':'session');
+  const useLast=kind==='last';
   const last=S.lastResult||{};
   const job=useLast?(last.job||{}):(S.job||{});
   const build=useLast?(last.buildJob||{}):(S.buildJob||{});
   const artifacts=useLast?lastResultArtifacts():currentArtifacts();
   const receipts=useLast?(last.receipts||[]):currentReceipts();
   resultContext={
-    kind:useLast?'last':'session',
+    kind,
     job,build,artifacts,receipts,
     appInfo:useLast?(last.appInfo||null):null,
     notes:useLast?(last.notes||null):null,
@@ -1835,7 +1840,7 @@ function openResultDialog(opts={}){
     cancelled:'已取消',succeeded:'完成',failed:'失败',partial:'部分完成'
   };
   const state=names[job.state]||names[build.state]||'产物与上传结果';
-  $('resultTitle').textContent=(useLast?'上次结果':(S.historyBrowse?'历史结果':'本次结果'))+' · '+state;
+  $('resultTitle').textContent=RESULT_TITLE[kind]+' · '+state;
   const env=build.environment||job.environment;
   $('resultHint').textContent=useLast
     ?(env?`上次打包默认启动环境：${env}。以下为归档的产物、上传回执与更新说明。`:'以下为归档的产物、上传回执与更新说明。')
@@ -2073,16 +2078,21 @@ window.translationHost=function(state){
         readOnly:true,
       });
     }else{
+      const kind=resultContext?.kind==='history'?'history':'session';
       resultContext={
-        kind:'session',
+        kind,
         job,build:S.buildJob||{},
         artifacts:currentArtifacts(),
         receipts:currentReceipts(),
         appInfo:null,
         notes:null,
       };
-      $('resultTitle').textContent=(S.historyBrowse?'历史结果':'本次结果')+' · '+stateLabel;
+      $('resultTitle').textContent=RESULT_TITLE[kind]+' · '+stateLabel;
       fillMetaBox($('resultMeta'),job,S.buildJob||{});
+      paintArtifacts($('resultArtifacts'),$('resultReceipts'),{
+        artifacts:resultContext.artifacts,
+        receipts:resultContext.receipts,
+      });
     }
   }
 
@@ -2094,7 +2104,7 @@ window.translationHost=function(state){
     const key=`${job.job_id||''}|${job.state}|${currentArtifacts().length}|${currentReceipts().length}`;
     if(key!==lastAutoResult){
       lastAutoResult=key;
-      if(!maybeOfferAutoUpload(job)) openResultDialog();
+      if(!maybeOfferAutoUpload(job)) openResultDialog({kind:'session'});
     }
   }
 
@@ -2146,7 +2156,7 @@ window.translationHost=function(state){
   // 原生回调和状态推送可能先后到达，只展示所选任务返回的结果。
   if(requestedHistory && !S.busy && S.historyBrowse && job.job_id===requestedHistory && job.state!=='querying'){
     requestedHistory=null;
-    if(!S.error && !S.running)openResultDialog();
+    if(!S.error && !S.running)openResultDialog({kind:'history'});
   }
   if(S.confirmation){
     $('warnings').textContent=(S.confirmation.warnings||[]).join('\n\n');
@@ -2239,16 +2249,34 @@ $('leaveHistory').onclick=async()=>{
 for(const [id,preview] of [['build',false],['preview',true]]){
   $(id).onclick=async()=>{
     const wantUpload=!!$('upload').checked;
-    if(legacyTools()&&$('channel').value==='beta'){
-      notify('当前项目不支持公测环境选择，请更新打包脚本并重新连接。');
-      return;
+    const check=()=>{
+      if(legacyTools()&&$('channel').value==='beta'){
+        notify('当前项目不支持公测环境选择，请更新打包脚本并重新连接。');
+        return null;
+      }
+      const a=args(preview);
+      if(wantUpload&&notesMode()==='split'&&a.artifact==='all'){
+        notify('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
+        return null;
+      }
+      if(wantUpload&&!notesForArtifact(a.artifact)){notify('请先填写本次更新说明');return null}
+      return a;
+    };
+    let a=check();
+    if(!a)return;
+    // 真正构建前先刷新：项目可能切了分支、改了版本号或环境配置，避免按旧信息打包。
+    if(!preview&&projectConnected()){
+      if(localBusy||S.busy)return;
+      const before=S.revision;
+      const refreshed=await operation('refresh');
+      if(!refreshed||refreshed.error)return;
+      // 刷新过程中也会推送「忙碌」状态，要等刷新彻底结束的那次推送。
+      for(let i=0;i<200&&(S.revision===before||S.busy);i++)await new Promise(r=>setTimeout(r,25));
+      if(S.running){notify('已有任务在运行，请等待结束后再构建');return}
+      if(S.busy){notify('项目刷新未完成，请稍后再点「开始构建」');return}
+      a=check();
+      if(!a)return;
     }
-    const a=args(preview);
-    if(wantUpload&&notesMode()==='split'&&a.artifact==='all'){
-      notify('独立模式下暂不支持双端自动上传。请改回共用，或取消自动上传后分别上传。');
-      return;
-    }
-    if(wantUpload&&!notesForArtifact(a.artifact)){notify('请先填写本次更新说明');return}
     if(S.historyBrowse&&!preview){
       if($('resultDialog').open)$('resultDialog').close();
       await operation('clearSession');
@@ -2279,7 +2307,7 @@ const dismissUpload=()=>{
   uploadConfirmAuto=false;
   uploadBatch=null;
   $('uploadConfirm').close();
-  if(wasAuto) openResultDialog();
+  if(wasAuto) openResultDialog({kind:'session'});
 };
 $('declineUpload').onclick=dismissUpload;
 $('closeUpload').onclick=dismissUpload;
@@ -2290,7 +2318,7 @@ $('uploadConfirm').oncancel=e=>{
   stopUploadCountdown();
   uploadConfirmAuto=false;
   uploadBatch=null;
-  if(wasAuto) setTimeout(()=>openResultDialog(),0);
+  if(wasAuto) setTimeout(()=>openResultDialog({kind:'session'}),0);
 };
 $('approveUpload').onclick=async()=>{
   stopUploadCountdown();
@@ -2423,7 +2451,8 @@ bindDivider($('dividerRight'),'right');
 // Windows 宿主快捷键回退；输入后仍走正常 input 事件保存草稿。
 window.__facEdit = (action, text = '') => {
   const node = document.activeElement;
-  const input = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+  const input = node instanceof HTMLTextAreaElement ||
+    (node instanceof HTMLInputElement && /^(text|url|email|search|password|tel|number)$/.test(node.type));
   if (action === 'selectAll') {
     if (input) node.select();
     else { const range = document.createRange(); range.selectNodeContents(document.body); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); }
@@ -2434,13 +2463,14 @@ window.__facEdit = (action, text = '') => {
   const selected = start !== null ? node.value.slice(start, end) : getSelection().toString();
   if (action === 'copy') return selected;
   if (!input || node.readOnly || node.disabled) return '';
+  if ((action === 'cut' && !selected) || (action === 'paste' && !text)) return '';
   if (action === 'cut' || action === 'paste') {
     const replacement = action === 'cut' ? '' : String(text);
     if (start !== null) {
       node.setRangeText(replacement, start, end, 'end');
       node.dispatchEvent(new Event('input', {bubbles: true}));
     } else {
-      document.execCommand('insertText', false, replacement);
+      document.execCommand(action === 'cut' ? 'delete' : 'insertText', false, replacement);
     }
   }
   return action === 'cut' ? selected : '';

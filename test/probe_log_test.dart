@@ -19,6 +19,222 @@ String cell(ProbeLog table, ProbeRow row, String column) =>
     row.cells[table.columns.indexWhere((c) => c.$1 == column)];
 
 void main() {
+  testWidgets('日志列宽三档同步调整表头和内容，保留横向位置与原始值', (tester) async {
+    const url = 'https://example.test/very/long/path?query=complete';
+    final log =
+        ProbeLog(const [
+          ('轮次', 80),
+          ('结果', 90),
+          ('请求地址', 270),
+          ('DNS', 100),
+          ('详情', 760),
+        ])..prepend([
+          ProbeRow(NetState.ok, [
+            '#1',
+            '成功',
+            url,
+            TimingValue(TimingKind.dns, 8),
+            '回复',
+          ]),
+        ]);
+    addTearDown(log.dispose);
+    final original = log.tsv();
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 300);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProbeLogTable(log, title: 'HTTP 请求日志', onClear: () {}),
+        ),
+      ),
+    );
+
+    double x(String text) => tester.getTopLeft(find.text(text)).dx;
+    double columnWidth() {
+      expect(x('请求地址'), closeTo(x(url), 0.01));
+      expect(x('DNS'), closeTo(x('8.000 ms'), 0.01));
+      return x('DNS') - x('请求地址');
+    }
+
+    Future<void> select(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    final normal = columnWidth();
+    expect(normal, 270);
+    final scroll = tester
+        .widget<SingleChildScrollView>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SingleChildScrollView &&
+                w.scrollDirection == Axis.horizontal,
+          ),
+        )
+        .controller!;
+    scroll.jumpTo(180);
+    await tester.pump();
+    await select('紧凑');
+    expect(columnWidth(), lessThan(normal));
+    expect(scroll.offset, closeTo(180 * columnWidth() / normal, 0.01));
+    await select('宽松');
+    expect(columnWidth(), greaterThan(normal));
+    expect(scroll.offset, closeTo(180 * columnWidth() / normal, 0.01));
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    await select('适中');
+    expect(columnWidth(), normal);
+    expect(scroll.offset, scroll.position.maxScrollExtent);
+
+    tester.view.physicalSize = const Size(320, 300);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('表格列宽 · 适中'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, '紧凑').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(columnWidth(), lessThan(normal));
+    expect(find.byTooltip('表格列宽 · 紧凑'), findsOneWidget);
+    expect(find.byTooltip('复制表格'), findsOneWidget);
+    expect(log.tsv(), original);
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets('逐行详情对齐字段、保留重复响应头和 JSON 原文 dark=$dark', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = dark
+          ? const Size(420, 370)
+          : const Size(1000, 760);
+      addTearDown(tester.view.reset);
+      const raw = '{"id":90071992547409931234,"data":[{"ok":true}],"id":1.00}';
+      final chain = HttpChain(ProbeRequest('https://example.test/path'))
+        ..elapsedMs = 10;
+      final timing = HttpTiming()
+        ..headers.addAll([
+          'X-Test: https://example.test:8443/',
+          'X-Test: second',
+        ])
+        ..statusLine = 'HTTP/1.1 200 OK'
+        ..totalMs = 10
+        ..bodyPreview = raw;
+      chain.hops.add((uri: chain.request.uri, timing: timing));
+      final log = HttpRequestLog();
+      addTearDown(log.dispose);
+      final row = log
+          .capture(chain, 1, 1, const NetStatus.ok('HTTP 200'))
+          .single;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      String? copied;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: dark ? ThemeData.dark() : ThemeData.light(),
+          home: Scaffold(body: ProbeLogTable(log, title: 'HTTP 请求日志')),
+        ),
+      );
+      Future<void> tap(String label) async {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('1/1 · 1');
+      final dialog = find.byType(Dialog);
+      Finder value(String s) =>
+          find.descendant(of: dialog, matching: find.text(s));
+      expect(
+        tester.getTopLeft(value('HTTP 200')).dx,
+        tester.getTopLeft(value('https://example.test/path')).dx,
+      );
+      await tap('响应体');
+      final span = tester
+          .widget<SelectableText>(find.byType(SelectableText))
+          .textSpan!;
+      expect(span.toPlainText(), contains('\n  "id": 90071992547409931234,'));
+      expect(span.toPlainText(), contains('"id": 1.00'));
+      expect(span.children!.where((s) => s.style?.color != null), isNotEmpty);
+      await tap('查看原文');
+      expect(find.text(raw), findsOneWidget);
+      await tap('格式化 JSON');
+      await tester.tap(find.byTooltip('复制响应体原文'));
+      await tester.pumpAndSettle();
+      expect(copied, raw);
+      await tap('响应头');
+      expect(value('X-Test'), findsNWidgets(2));
+      expect(value('https://example.test:8443/'), findsOneWidget);
+      expect(value('second'), findsOneWidget);
+      await tap('链路详情');
+      expect(find.textContaining('以下时间从当前一跳开始累计'), findsOneWidget);
+      await tester.tap(find.byTooltip('复制详情'));
+      await tester.pumpAndSettle();
+      expect(copied, log.describe(row));
+      expect(copied, endsWith(raw));
+      expect(log.tsv(), isNot(contains(raw)));
+      await tap('关闭');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('普通采样详情按内容收紧，字段和附加记录可展示 JSON', (tester) async {
+    final log = ProbeLog(const [('序号', 80), ('结果', 92), ('回复', 220)])
+      ..prepend([
+        ProbeRow(NetState.ok, ['#1', '成功', '{"ok":true}']),
+        ProbeRow(NetState.ok, [
+          '#2',
+          '成功',
+          '完成',
+        ], detail: '检测结束\n[{"name":"A  B"}]\n地址    127.0.0.1'),
+      ]);
+    addTearDown(log.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ProbeLogTable(log, title: '网络监测日志')),
+      ),
+    );
+    await tester.tap(find.text('#1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.text('{\n  "ok": true\n}'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('关闭')).dy, greaterThan(100));
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('补充信息'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('"name": "A  B"'), findsOneWidget);
+    expect(find.text('127.0.0.1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('不完整的 JSON 预览原样展示', (tester) async {
+    const raw = '{"data":[{"id":1},';
+    final log = ProbeLog(const [('轮次', 90), ('结果', 100)])
+      ..prepend([
+        ProbeRow(NetState.ok, ['#1', '成功'], bodyPreview: raw),
+      ]);
+    addTearDown(log.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ProbeLogTable(log, title: 'HTTP 请求日志')),
+      ),
+    );
+    await tester.tap(find.text('#1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('响应体'));
+    await tester.pumpAndSettle();
+    expect(find.text(raw), findsOneWidget);
+    expect(find.text('查看原文'), findsNothing);
+  });
+
   test('分段耗时只计算各自阶段，TLS、等待和 TTFB 不重复相加', () {
     final chain = HttpChain(
       ProbeRequest('https://example.test:8443/list?page=1'),
@@ -282,10 +498,10 @@ void main() {
     expect(copied, log.tsv());
     await tester.tap(find.text('1/2 · 1'));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<NetTextBlock>(find.byType(NetTextBlock)).text,
-      contains('local-preview-1'),
-    );
+    await tester.tap(find.text('响应体'));
+    await tester.pumpAndSettle();
+    expect(find.text('local-preview-1'), findsOneWidget);
+    expect(find.text('查看原文'), findsNothing);
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('清除'));

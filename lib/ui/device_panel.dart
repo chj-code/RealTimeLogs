@@ -86,9 +86,11 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
     }
     final target = PeerTarget.tryParse('$host:$port');
     if (target == null) {
-      setState(() => _error = host.contains(':')
-          ? '地址格式无效，请检查 IP 和端口（1024–65535）'
-          : '请输入有效的 IPv4 地址或主机名');
+      setState(
+        () => _error = host.contains(':')
+            ? '地址格式无效，请检查 IP 和端口（1024–65535）'
+            : '请输入有效的 IPv4 地址或主机名',
+      );
       return;
     }
     PeerTargetStore.save(target.display);
@@ -138,9 +140,7 @@ class _PeerTargetDialogState extends State<_PeerTargetDialog> {
                   child: TextField(
                     controller: _portController,
                     keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     onSubmitted: (_) => _submit(),
                     onChanged: (_) {
                       if (_error != null) setState(() => _error = null);
@@ -299,11 +299,13 @@ class OnlineDevicesSection extends StatelessWidget {
         if (online.isNotEmpty) ...[
           const SizedBox(height: 8),
           for (final device in online)
-            _DeviceCard(
-              device: device,
-              server: server,
-              onNotify: onNotify,
-              onOpenLog: onOpenLog,
+            SelectionArea(
+              child: _DeviceCard(
+                device: device,
+                server: server,
+                onNotify: onNotify,
+                onOpenLog: onOpenLog,
+              ),
             ),
         ],
         if (offline.isNotEmpty) ...[
@@ -326,11 +328,13 @@ class OnlineDevicesSection extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           for (final device in offline)
-            _DeviceCard(
-              device: device,
-              server: server,
-              onNotify: onNotify,
-              onOpenLog: onOpenLog,
+            SelectionArea(
+              child: _DeviceCard(
+                device: device,
+                server: server,
+                onNotify: onNotify,
+                onOpenLog: onOpenLog,
+              ),
             ),
         ],
       ],
@@ -634,7 +638,11 @@ class _DeviceCardState extends State<_DeviceCard> {
           ),
           const SizedBox(height: 2),
           SelectableText(
-            '登录账号：${d.loginAccount == null ? '未提供' : d.loginAccount!.isEmpty ? '未登录' : d.loginAccount}',
+            '登录账号：${d.loginAccount == null
+                ? '未提供'
+                : d.loginAccount!.isEmpty
+                ? '未登录'
+                : d.loginAccount}',
             style: TextStyle(
               fontSize: 11.5,
               color: scheme.onSurface.withValues(alpha: 0.65),
@@ -660,7 +668,10 @@ class _DeviceCardState extends State<_DeviceCard> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _actionButton(label: 'App键值', onPressed: _openPreferences),
+                  child: _actionButton(
+                    label: 'App键值',
+                    onPressed: _openPreferences,
+                  ),
                 ),
               ],
             ),
@@ -677,14 +688,10 @@ class _DeviceCardState extends State<_DeviceCard> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Tooltip(
-                    message: d.debugControlSupported
-                        ? '打开 App 内快捷调试页'
-                        : '仅 Debug 构建的设备支持快捷页跳转',
+                    message: '在已连接的 App 中打开快捷页',
                     child: _actionButton(
                       label: 'App 快捷页',
-                      onPressed: d.debugControlSupported
-                          ? _openShortcutPanel
-                          : null,
+                      onPressed: _openShortcutPanel,
                     ),
                   ),
                 ),
@@ -916,7 +923,8 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         barrierColor: Colors.black26,
         barrierDismissible: false,
         builder: (_) => _SavePreviewDialog(
-          title: '下载本地日志（${_sanitizeFileName(file.name, fallback: 'device.log')}）',
+          title:
+              '下载本地日志（${_sanitizeFileName(file.name, fallback: 'device.log')}）',
           fileName: _sanitizeFileName(file.name, fallback: 'device.log'),
           initialDir: SaveDirStore.loadLogDir(),
           bytes: bytes,
@@ -970,11 +978,7 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
           ),
         ],
       ),
-      content: SizedBox(
-        width: 720,
-        height: 420,
-        child: _buildBody(),
-      ),
+      content: SizedBox(width: 720, height: 420, child: _buildBody()),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -1006,9 +1010,9 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
         final start = _logFileStartFromName(f.name);
         final end = f.modified;
         final timeLine = _formatLogFileTimeRange(start, end);
-        final muted = Theme.of(context).colorScheme.onSurface.withValues(
-          alpha: 0.55,
-        );
+        final muted = Theme.of(
+          context,
+        ).colorScheme.onSurface.withValues(alpha: 0.55);
         final btnStyle = FilledButton.styleFrom(
           minimumSize: const Size(0, 30),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1027,8 +1031,7 @@ class _DeviceLogsDialogState extends State<_DeviceLogsDialog> {
                         style: const TextStyle(fontSize: 13, height: 1.3),
                         children: [
                           TextSpan(
-                            text:
-                                '${f.name}${f.isCurrent ? '（本次运行）' : ''}',
+                            text: '${f.name}${f.isCurrent ? '（本次运行）' : ''}',
                           ),
                           TextSpan(
                             text: '  ${_formatBytes(f.bytes)}',
@@ -1749,7 +1752,7 @@ class _DeviceShortcutDialogState extends State<_DeviceShortcutDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '点击后在手机端打开对应调试页面。仅 Debug 构建可用。',
+              '点击后在已连接的 App 中打开对应页面。',
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
@@ -1849,6 +1852,7 @@ class _ZoomableScreenshotPreviewState
   static const double _maxScale = 6.0;
   static const double _minW = 360.0;
   static const double _minH = 220.0;
+
   /// 对话框弹窗标题栏 + 底部按钮区 + 表单 大约占据的高度预算，避免预览区撑破对话框。
   static const double _dialogReservedH = 340.0;
 

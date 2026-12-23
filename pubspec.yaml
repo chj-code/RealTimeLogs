@@ -41,6 +41,8 @@ dependencies:
   window_manager: ^0.5.2
   package_info_plus: ^10.2.2
   crypto: ^3.0.8
+  markdown: ^7.3.0
+  re_highlight: ^0.0.3
 
 dev_dependencies:
   flutter_test:

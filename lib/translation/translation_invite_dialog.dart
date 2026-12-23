@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_identity.dart';
 import '../relay/peer_client.dart';
 
 class TranslationInvitation {
@@ -93,7 +94,7 @@ class _TranslationInviteDialogState extends State<TranslationInviteDialog> {
               onChanged: (value) => setState(() => editable = value),
             ),
             const Text(
-              '共享翻译及按 Key 查询的源码片段。对方须打开 FlutterAppConsole 并开启连接服务；本机协作者测试窗口会自动开启。',
+              '共享翻译及按 Key 查询的源码片段。请对方打开「$appDisplayName」并开启连接服务。本机协作者测试窗口会自动开启。',
             ),
           ],
         ),

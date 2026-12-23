@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_app_console/net_tools/diagnostic_report.dart';
 import 'package:flutter_app_console/net_tools/net_ui.dart';
 import 'package:flutter_app_console/net_tools/protocol_tools_page.dart';
@@ -35,14 +36,52 @@ void main() {
       closeTo(940, 1),
     );
     expect(find.byType(MqttTool, skipOffstage: false), findsNothing);
+    Future<void> toggleBar(String label) async {
+      await tester.tap(find.byTooltip(label));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
     await tester.enterText(find.byType(TextField).first, 'example.test');
+    await tester.enterText(find.byType(TextField).last, 'tcp draft');
+    await toggleBar('收起操作栏');
+    expect(find.text('example.test'), findsNothing);
+    await tester.tap(find.text('收起发送面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('tcp draft'), findsNothing);
+    await tester.tap(find.text('展开发送面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('tcp draft'), findsOneWidget);
+    await toggleBar('展开操作栏');
     await tester.tap(find.text('WebSocket'));
     await tester.pumpAndSettle();
     expect(find.byType(WebSocketTool), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'ws://localhost:8123');
+    await tester.tap(find.text('握手'));
+    await tester.pumpAndSettle();
+    await toggleBar('收起设置栏');
+    expect(find.text('请求头'), findsNothing);
+    await toggleBar('收起操作栏');
+    expect(find.text('ws://localhost:8123'), findsNothing);
+    await toggleBar('展开操作栏');
+    await toggleBar('展开设置栏');
+    expect(DefaultTabController.of(tester.element(find.text('握手'))).index, 1);
+    await tester.tap(find.text('收起发送面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('展开发送面板'), findsOneWidget);
+    tester.view.physicalSize = const Size(520, 400);
+    await tester.pumpAndSettle();
+    await toggleBar('收起设置栏');
+    await toggleBar('收起操作栏');
+    await toggleBar('展开操作栏');
+    tester.view.physicalSize = const Size(960, 560);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('MQTT'));
     await tester.pumpAndSettle();
     expect(ReportScope.read(tester.element(find.byType(MqttTool))), same(book));
+    await toggleBar('收起操作栏');
+    expect(find.text('历史日志'), findsNothing);
+    await toggleBar('展开操作栏');
     await tester.tap(find.text('WebSocket'));
     await tester.pumpAndSettle();
     expect(find.text('ws://localhost:8123'), findsOneWidget);
@@ -101,6 +140,8 @@ void main() {
       ]).timeout(const Duration(seconds: 4));
     });
     await tester.pump();
+    await tester.tap(find.byTooltip('收起操作栏'));
+    await tester.pump();
     await tester.tap(find.text('WebSocket'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(host(1));
@@ -129,6 +170,36 @@ void main() {
       find.textContaining('background-packet', findRichText: true),
       findsOneWidget,
     );
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.byTooltip('多选消息'));
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    for (final modifier in [
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.metaLeft,
+    ]) {
+      copied = null;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pump();
+      expect(copied, contains('background-packet'));
+      expect(copied, contains('127.0.0.1'));
+    }
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('展开操作栏'));
+    await tester.pump();
     expect(find.text('关闭'), findsOneWidget);
     await tester.tap(find.text('关闭'));
     await tester.pump();

@@ -1,3 +1,4 @@
+import '../app_identity.dart';
 import '../app_features.dart';
 import '../translation/translation_python.dart';
 import '../ui/python_environment_button.dart';
@@ -43,7 +44,9 @@ import '../net_tools/protocol_tools_page.dart';
 import '../ui/device_panel.dart';
 import '../ui/shell_theme.dart';
 import '../webview/app_web_view_environment.dart';
+import '../webview/windows_web_input.dart';
 
+import '../notes/note_page.dart';
 import 'panel_window.dart';
 import 'panel_workspace.dart';
 
@@ -122,6 +125,8 @@ class _RelayHomePageState extends State<RelayHomePage>
   final _portController = TextEditingController(text: '$_defaultPort');
   late final AnimationController _panelCtrl;
   List<LanAddress> _lanAddresses = const [];
+  String _hostname = '';
+  Future<void>? _addressRead;
 
   /// 第一次开始监听时创建，暂停后保留，已收到的日志不会丢。
   RelayServer? _server;
@@ -130,6 +135,9 @@ class _RelayHomePageState extends State<RelayHomePage>
   /// 分析器页面当前使用的端口；为空表示还没开始过监听。
   int? _viewerPort;
   InAppWebViewController? _webController;
+  List<String> _logModels = const [];
+  Set<String> _selectedLogModels = const {};
+  String? _lastLogSessions;
   late final ReplayWindow _replayWindow = ReplayWindow(
     onOpenSettings: () => _openReplaySettings(fromReplayWindow: true),
     latestToken: _latestTokenFromViewer,
@@ -178,15 +186,21 @@ class _RelayHomePageState extends State<RelayHomePage>
   late ConsolePanel _tab = _solo ?? ConsolePanel.logs;
   late ConsolePanel _first = _tab;
   ConsolePanel? _second;
-  int _splitGeneration = 0;
+  // 每个功能最多启动一次。仅在原面板仍在分屏中时，才在窗口就绪后移出。
+  final _detachOnReady = <ConsolePanel, bool>{};
   Axis _axis = Axis.horizontal;
 
   bool _visible(ConsolePanel panel) => panel == _first || panel == _second;
 
-  void _select(ConsolePanel panel) {
+  void _select(ConsolePanel panel, {ConsolePanel? replace}) {
     if (_solo != null && panel != _solo) return;
+    if (replace != null && (!_visible(replace) || _visible(panel))) return;
     if (!_visible(panel)) {
-      if (_tab == _second) {
+      final previous = replace ?? _tab;
+      if (_detachOnReady.containsKey(previous)) {
+        _detachOnReady[previous] = false;
+      }
+      if (previous == _second) {
         _second = panel;
       } else {
         _first = panel;
@@ -195,41 +209,47 @@ class _RelayHomePageState extends State<RelayHomePage>
     _tab = panel;
   }
 
-  void _split(Axis axis) => setState(() {
-    _axis = axis;
-    if (_second != null) return;
-    _splitGeneration++;
-    _second = _first == ConsolePanel.logs
-        ? ConsolePanel.device
-        : ConsolePanel.logs;
-    _tab = _second!;
-  });
+  void _split(Axis axis, {ConsolePanel? withPanel}) {
+    if (withPanel != null && (_second != null || _visible(withPanel))) return;
+    setState(() {
+      _axis = axis;
+      if (_second != null) return;
+      _second =
+          withPanel ??
+          (_first == ConsolePanel.logs
+              ? ConsolePanel.device
+              : ConsolePanel.logs);
+      _tab = _second!;
+    });
+  }
 
   void _closePane(ConsolePanel panel) => setState(() {
     if (panel == _first) _first = _second!;
     _second = null;
     _keepSidebarOpen = false;
     _tab = _first;
+    // 后续新建的分屏不属于这次窗口请求。
+    _detachOnReady.updateAll((_, _) => false);
   });
 
   Future<void> _openWindow(ConsolePanel panel) async {
-    final generation = _splitGeneration;
+    if (_detachOnReady.containsKey(panel)) return;
+    _detachOnReady[panel] = _second != null && _visible(panel);
     try {
+      if (panel == ConsolePanel.notes && !await _saveNotes()) return;
       final open = widget.openPanelWindow ?? PanelWindows.shared.open;
       final ready = await open(panel);
-      // 等待启动期间可能已退出分屏、替换面板或重新分屏。
-      if (mounted &&
-          ready &&
-          _second != null &&
-          generation == _splitGeneration &&
-          _visible(panel)) {
+      if (mounted && ready && _detachOnReady[panel] == true) {
         _closePane(panel);
       }
     } catch (e) {
       if (mounted) _notify('无法打开${panel.label}窗口 · $e');
+    } finally {
+      _detachOnReady.remove(panel);
     }
   }
 
+  final _notesKey = GlobalKey<NotePageState>();
   final _deviceLogKey = GlobalKey<DeviceLogPageState>();
   final _reports = AppFeatures.netTools ? NetworkReports() : null;
   final _netToolsKey = GlobalKey<NetToolsPageState>();
@@ -327,7 +347,8 @@ class _RelayHomePageState extends State<RelayHomePage>
       _select(ConsolePanel.translation);
     }
     _loadAppVersion();
-    if (_solo == ConsolePanel.device ||
+    if (_solo == ConsolePanel.notes ||
+        _solo == ConsolePanel.device ||
         _solo == ConsolePanel.protocols ||
         _solo == ConsolePanel.packaging) {
       return;
@@ -405,8 +426,25 @@ class _RelayHomePageState extends State<RelayHomePage>
     unawaited(PythonEnvironment.shared.refresh());
   }
 
+  Future<bool> _saveNotes() async {
+    final page = _notesKey.currentState;
+    if (page == null || await page.flush()) return true;
+    if (mounted) {
+      _openTab(ConsolePanel.notes);
+      _notify('笔记尚未保存，请重试或复制正文后再关闭窗口');
+    }
+    return false;
+  }
+
+  bool _closingWindow = false;
   @override
-  void onWindowClose() {
+  void onWindowClose() async {
+    if (_closingWindow) return;
+    _closingWindow = true;
+    if (!await _saveNotes()) {
+      _closingWindow = false;
+      return;
+    }
     // 退出前同步强杀所有登记的子进程（串口采集 / 烧录 / pip 安装 / MCP），
     // 否则 Process.start 拉起的独立进程会在引擎退出后残留并占用串口。
     AppProcessRegistry.instance.killAllSync();
@@ -646,11 +684,23 @@ class _RelayHomePageState extends State<RelayHomePage>
     widget.onThemeChanged(light);
   }
 
-  Future<void> _refreshAddresses() async {
+  Future<void> _refreshAddresses() =>
+      _addressRead ??= _readAddresses().whenComplete(() => _addressRead = null);
+
+  Future<void> _readAddresses() async {
+    var hostname = '';
+    try {
+      hostname = Platform.localHostname;
+    } on OSError catch (error) {
+      ConsoleLog.w('relay', '读取主机名失败', data: error);
+    }
     try {
       final addresses = await RelayServer.lanAddresses();
       if (!mounted) return;
-      setState(() => _lanAddresses = addresses);
+      setState(() {
+        _lanAddresses = addresses;
+        _hostname = hostname;
+      });
     } catch (error) {
       ConsoleLog.w('relay', '读取电脑 IP 失败', data: error);
       if (mounted) _notify('读取电脑 IP 失败，请重试');
@@ -717,24 +767,33 @@ class _RelayHomePageState extends State<RelayHomePage>
         source: "window.liveSet && window.liveSet($_listening)",
       );
     } catch (_) {}
+    _lastLogSessions = null;
     await _pushLiveDevices();
   }
 
-  /// 把当前在线设备推给分析页，供「设备」筛选展示。
+  /// 日志回放也需要历史会话的型号。仅在会话信息变化时通知分析页。
   Future<void> _pushLiveDevices() async {
     final web = _webController;
     if (web == null) return;
-    final devices = _server?.devices ?? const <ConnectedDevice>[];
-    final payload = jsonEncode([
-      for (final d in devices)
-        if (d.session.isNotEmpty)
-          {'session': d.session, 'name': d.displayName, 'ip': d.ip},
-    ]);
+    final payload = jsonEncode(_server?.logSessions ?? const []);
+    if (payload == _lastLogSessions) return;
     try {
       await web.evaluateJavascript(
         source: 'window.liveDevices && window.liveDevices($payload)',
       );
+      _lastLogSessions = payload;
     } catch (_) {}
+  }
+
+  Future<void> _toggleLogModel(String? model) async {
+    try {
+      await _webController?.evaluateJavascript(
+        source:
+            'window.toggleLogModel && window.toggleLogModel(${jsonEncode(model)})',
+      );
+    } catch (_) {
+      if (mounted) _notify('暂时无法筛选设备型号，请稍后重试');
+    }
   }
 
   /// 暂停监听：断开手机，已收到的日志仍留在页面里。
@@ -1391,6 +1450,11 @@ class _RelayHomePageState extends State<RelayHomePage>
           accent: widget.accent,
           active: _visible(ConsolePanel.device),
         ),
+      if (!AppFeatures.logsOnly)
+        ConsolePanel.notes: NotePage(
+          key: _notesKey,
+          active: _visible(ConsolePanel.notes),
+        ),
       if (_reports case final reports?) ...{
         ConsolePanel.network: NetToolsPage(
           key: _netToolsKey,
@@ -1421,16 +1485,57 @@ class _RelayHomePageState extends State<RelayHomePage>
       second: _second,
       axis: _axis,
       onSelect: _openTab,
+      onReplace: (current, next) =>
+          setState(() => _select(next, replace: current)),
       onOpen: _openWindow,
       onClose: _closePane,
     );
   }
 
-  Widget _pageTab(ConsolePanel tab, {VoidCallback? onPressed}) => _titleNavTab(
-    label: tab.label,
-    selected: _tab == tab,
-    onPressed: onPressed ?? () => _openTab(tab),
-  );
+  Widget _pageTab(ConsolePanel tab, {VoidCallback? onPressed}) {
+    final button = _titleNavTab(
+      label: tab.label,
+      selected: _tab == tab,
+      onPressed: onPressed ?? () => _openTab(tab),
+    );
+    if (_solo != null ||
+        TranslationCollaboratorWindow.enabled ||
+        AppFeatures.logsOnly) {
+      return button;
+    }
+    final canSplit = _second == null && tab != _tab;
+    return MenuAnchor(
+      menuChildren: [
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.vertical_split_outlined, size: 17),
+          onPressed: canSplit
+              ? () => _split(Axis.horizontal, withPanel: tab)
+              : null,
+          child: const Text('左右分屏'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.horizontal_split_outlined, size: 17),
+          onPressed: canSplit
+              ? () => _split(Axis.vertical, withPanel: tab)
+              : null,
+          child: const Text('上下分屏'),
+        ),
+        const Divider(height: 1),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.open_in_new, size: 17),
+          onPressed: () => _openWindow(tab),
+          child: const Text('独立窗口打开'),
+        ),
+      ],
+      builder: (context, controller, child) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapUp: (details) =>
+            controller.open(position: details.localPosition),
+        child: child,
+      ),
+      child: button,
+    );
+  }
 
   Widget _titleNavTab({
     required String label,
@@ -1491,6 +1596,8 @@ class _RelayHomePageState extends State<RelayHomePage>
       ],
       if (AppFeatures.collaboration && _translationNavVisible)
         _pageTab(ConsolePanel.translation, onPressed: _openTranslation),
+      if (!TranslationCollaboratorWindow.enabled && !AppFeatures.logsOnly)
+        _pageTab(ConsolePanel.notes),
       if (AppFeatures.collaboration &&
           _translationNavVisible &&
           _tab == ConsolePanel.translation &&
@@ -1553,6 +1660,11 @@ class _RelayHomePageState extends State<RelayHomePage>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (!TranslationCollaboratorWindow.enabled &&
+                      (_solo == null || _solo == ConsolePanel.logs)) ...[
+                    _statusMenu(),
+                    const SizedBox(width: 12),
+                  ],
                   if (_solo case final panel?)
                     Text(
                       panel.label,
@@ -1561,12 +1673,8 @@ class _RelayHomePageState extends State<RelayHomePage>
                         fontWeight: FontWeight.w600,
                       ),
                     )
-                  else ...[
-                    if (!TranslationCollaboratorWindow.enabled)
-                      _statusRow(_listening, _started, _server),
-                    const SizedBox(width: 12),
-                    if (!compact) ...tabs,
-                  ],
+                  else if (!compact)
+                    ...tabs,
                 ],
               ),
             ),
@@ -1769,23 +1877,11 @@ class _RelayHomePageState extends State<RelayHomePage>
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'FlutterAppConsole',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                      ),
-                    ),
-                    Text(
-                      'Flutter 应用开发控制台',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  ConsolePanel.logs.label,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               _iconBtn(
@@ -1803,6 +1899,31 @@ class _RelayHomePageState extends State<RelayHomePage>
             children: [
               _card(
                 children: [
+                  ListenableBuilder(
+                    listenable: _portController,
+                    builder: (context, _) => Row(
+                      children: [
+                        Expanded(
+                          child: LanAddressButton(
+                            addresses: _lanAddresses,
+                            port: _addressPort,
+                            onCopy: _copy,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '刷新电脑 IP',
+                          onPressed: _refreshAddresses,
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 28,
+                            height: 28,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -1926,6 +2047,20 @@ class _RelayHomePageState extends State<RelayHomePage>
                   ],
                 ],
               ),
+              if (_logModels.isNotEmpty)
+                _card(
+                  title: '设备型号',
+                  children: [
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        _modelChip(null),
+                        for (final model in _logModels) _modelChip(model),
+                      ],
+                    ),
+                  ],
+                ),
               _card(
                 title: '连接服务',
                 children: server?.lastPort != null
@@ -2190,7 +2325,7 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   static String _formatApiHelpText(Map<String, dynamic> catalog) {
     final buf = StringBuffer()
-      ..writeln('FlutterAppConsole 本机 AI HTTP API（仅 127.0.0.1）')
+      ..writeln('$appDisplayName 本机 AI HTTP API（仅 127.0.0.1）')
       ..writeln(catalog['note'] ?? '')
       ..writeln()
       ..writeln('Base: ${catalog['base']}')
@@ -2244,7 +2379,6 @@ class _RelayHomePageState extends State<RelayHomePage>
 
   Widget _buildCollapsed({VoidCallback? onExpand}) {
     final listening = _listening;
-    final started = _started;
     final canImport = _viewerPort != null;
     return SizedBox(
       width: _railWidth,
@@ -2256,9 +2390,9 @@ class _RelayHomePageState extends State<RelayHomePage>
             icon: Icons.keyboard_double_arrow_right_rounded,
             onPressed: onExpand ?? _togglePanel,
           ),
-          const SizedBox(height: 16),
-          _statusDot(listening, started),
-          const SizedBox(height: 8),
+          const SizedBox(height: 9),
+          _statusMenu(compact: true),
+          const SizedBox(height: 1),
           _iconBtn(
             tooltip: listening ? '关闭连接服务' : '开启连接服务',
             icon: listening ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -2327,36 +2461,25 @@ class _RelayHomePageState extends State<RelayHomePage>
     );
   }
 
-  Widget _statusRow(bool listening, bool started, RelayServer? server) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final port =
-        (listening ? server?.lastPort : null) ?? _port ?? server?.lastPort;
+  int? get _addressPort => _listening ? _server!.port : _port;
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _statusPill(listening, started),
-        const SizedBox(width: 8),
-        LanAddressButton(addresses: _lanAddresses, port: port, onCopy: _copy),
-        const SizedBox(width: 2),
-        SizedBox(
-          width: 24,
-          height: 24,
-          child: IconButton(
-            padding: EdgeInsets.zero,
-            tooltip: '刷新电脑 IP',
-            onPressed: _refreshAddresses,
-            icon: Icon(
-              Icons.refresh_rounded,
-              size: 15,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _statusMenu({bool compact = false}) => ListenableBuilder(
+    listenable: _portController,
+    builder: (context, child) => LanAddressMenu(
+      addresses: _lanAddresses,
+      hostname: _hostname,
+      port: _addressPort,
+      onCopy: _copy,
+      onRefresh: _refreshAddresses,
+      child: child!,
+    ),
+    child: compact
+        ? Padding(
+            padding: const EdgeInsets.all(7),
+            child: _statusDot(_listening, _started),
+          )
+        : _statusPill(_listening, _started),
+  );
 
   Widget _statusPill(bool listening, bool started) {
     final theme = Theme.of(context);
@@ -2386,6 +2509,12 @@ class _RelayHomePageState extends State<RelayHomePage>
               color: listening ? color : scheme.onSurface,
               fontWeight: FontWeight.w600,
             ),
+          ),
+          const SizedBox(width: 3),
+          Icon(
+            Icons.expand_more_rounded,
+            size: 15,
+            color: listening ? color : scheme.onSurfaceVariant,
           ),
         ],
       ),
@@ -2422,9 +2551,9 @@ class _RelayHomePageState extends State<RelayHomePage>
   String _statusText(bool listening, bool started) {
     if (listening) {
       final devices = _server?.phoneCount ?? 0;
-      return devices == 0 ? '服务已开启 · 等待连接' : '服务已开启 · $devices 台设备';
+      return devices == 0 ? '日志服务已开启 · 等待连接' : '日志服务已开启 · $devices 台设备';
     }
-    return '服务已关闭';
+    return '日志服务已关闭';
   }
 
   Widget _card({
@@ -2620,6 +2749,21 @@ class _RelayHomePageState extends State<RelayHomePage>
         ),
       ],
     ];
+  }
+
+  Widget _modelChip(String? model) {
+    final selected = model == null
+        ? _selectedLogModels.isEmpty
+        : _selectedLogModels.contains(model);
+    return FilterChip(
+      label: Text(model ?? '全部', overflow: TextOverflow.ellipsis, maxLines: 1),
+      labelStyle: const TextStyle(fontSize: 12),
+      tooltip: model ?? '查看所有型号的实时日志',
+      selected: selected,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => _toggleLogModel(model),
+    );
   }
 
   /// 连接状态与在线设备列表。
@@ -2828,6 +2972,23 @@ class _RelayHomePageState extends State<RelayHomePage>
                 handlerName: 'facShare',
                 callback: _shareFromViewer,
               );
+              controller.addJavaScriptHandler(
+                handlerName: 'facLogModels',
+                callback: (args) {
+                  if (!mounted ||
+                      args.length != 2 ||
+                      args[0] is! List ||
+                      args[1] is! List) {
+                    return;
+                  }
+                  setState(() {
+                    _logModels = (args[0] as List).whereType<String>().toList();
+                    _selectedLogModels = (args[1] as List)
+                        .whereType<String>()
+                        .toSet();
+                  });
+                },
+              );
               // 页面点“清空”：连同中转的回放缓存一起清，否则下次监听会把旧日志放回来。
               controller.addJavaScriptHandler(
                 handlerName: 'facClear',
@@ -2932,9 +3093,8 @@ class _RelayHomePageState extends State<RelayHomePage>
   //    不影响外部端口输入框等 Flutter 控件。macOS 由 MainFlutterWindow.swift 原生处理。
   Widget _wrapWindowsWheel(Widget web) {
     if (defaultTargetPlatform != TargetPlatform.windows) return web;
-    return Focus(
-      skipTraversal: true,
-      onKeyEvent: _onWindowsWebKey,
+    return WindowsWebInput(
+      controller: () => _webController,
       child: Listener(
         onPointerSignal: (signal) {
           if (signal is PointerScrollEvent) {
@@ -2944,69 +3104,6 @@ class _RelayHomePageState extends State<RelayHomePage>
         child: web,
       ),
     );
-  }
-
-  KeyEventResult _onWindowsWebKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final kb = HardwareKeyboard.instance;
-    if (!kb.isControlPressed || kb.isAltPressed || kb.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.keyC) {
-      unawaited(_webEditCopy(cut: false));
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.keyX) {
-      unawaited(_webEditCopy(cut: true));
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.keyV) {
-      unawaited(_webEditPaste());
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.keyA) {
-      final web = _webController;
-      if (web != null) {
-        unawaited(
-          web
-              .evaluateJavascript(
-                source: "window.__facEdit&&window.__facEdit('selectAll')",
-              )
-              .catchError((_) {}),
-        );
-      }
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  Future<void> _webEditCopy({required bool cut}) async {
-    final web = _webController;
-    if (web == null) return;
-    final cmd = cut ? 'cut' : 'copy';
-    try {
-      final res = await web.evaluateJavascript(
-        source: "window.__facEdit&&window.__facEdit('$cmd')",
-      );
-      if (res is String && res.isNotEmpty) {
-        await Clipboard.setData(ClipboardData(text: res));
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _webEditPaste() async {
-    final web = _webController;
-    if (web == null) return;
-    try {
-      final data = await Clipboard.getData(Clipboard.kTextPlain);
-      final text = data?.text;
-      if (text == null || text.isEmpty) return;
-      await web.evaluateJavascript(
-        source:
-            "window.__facEdit&&window.__facEdit('paste',${jsonEncode(text)})",
-      );
-    } catch (_) {}
   }
 
   // 滚轮按 16ms 合并后再发给页面，避免每个滚轮事件都做一次 JS 调用。

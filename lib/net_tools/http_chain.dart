@@ -184,8 +184,8 @@ class HttpRequestLog extends ProbeLog {
         ? '—'
         : 'HTTP $code';
     final reason = last ? result.text : t.statusLine ?? '—';
-    String delta(double? end, double? start) =>
-        logMs(end == null || start == null ? null : end - start);
+    TimingValue delta(TimingKind kind, double? end, double? start) =>
+        TimingValue(kind, end == null || start == null ? null : end - start);
     String header(String key) {
       final values = t.headers
           .where((s) => s.toLowerCase().startsWith('$key:'))
@@ -209,19 +209,23 @@ class HttpRequestLog extends ProbeLog {
         label,
         uri.toString(),
         t.resolvedAddress ?? '—',
-        logMs(t.dnsMs),
-        delta(t.connectMs, t.dnsMs),
-        secure ? delta(t.tlsMs, t.connectMs) : '不适用',
-        logMs(t.responseWaitMs),
-        logMs(t.totalMs ?? partial),
+        TimingValue(TimingKind.dns, t.dnsMs),
+        delta(TimingKind.rtt, t.connectMs, t.dnsMs),
+        secure
+            ? delta(TimingKind.tls, t.tlsMs, t.connectMs)
+            : const TimingValue(TimingKind.tls, null, empty: '不适用'),
+        TimingValue(TimingKind.wait, t.responseWaitMs),
+        TimingValue(TimingKind.total, t.totalMs ?? partial),
         probeStamp(t.startedAt),
         chain.request.method,
         '${t.remotePort ?? uri.port}',
-        delta(t.requestSentMs, ready),
-        logMs(t.firstByteMs),
-        delta(t.headersMs, t.firstByteMs),
-        t.noBody ? '无正文' : delta(t.totalMs, t.headersMs),
-        logMs(chain.elapsedMs),
+        delta(TimingKind.write, t.requestSentMs, ready),
+        TimingValue(TimingKind.ttfb, t.firstByteMs),
+        delta(TimingKind.headers, t.headersMs, t.firstByteMs),
+        t.noBody
+            ? const TimingValue(TimingKind.body, null, empty: '无正文')
+            : delta(TimingKind.body, t.totalMs, t.headersMs),
+        TimingValue(TimingKind.total, chain.elapsedMs),
         t.stage,
         partial == null
             ? '—'
@@ -246,11 +250,13 @@ class HttpRequestLog extends ProbeLog {
         header('server-timing'),
         reason,
       ],
-      detail: [
-        httpTrace(t, secure: secure),
-        if (t.headers.isNotEmpty) '完整响应头\n${t.headers.join("\n")}',
-        if (t.bodyPreview != null) '响应体预览（最多 2 KiB）\n${t.bodyPreview}',
-      ].join('\n\n'),
+      series: '${chain.request.method} ${chain.request.uri}',
+      hop: i + 1,
+      lastHop: last,
+      interrupted: partial != null,
+      detail: httpTrace(t, secure: secure),
+      responseHeaders: List.unmodifiable(t.headers),
+      bodyPreview: t.bodyPreview,
     );
   }
 }

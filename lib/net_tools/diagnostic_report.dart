@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../app_identity.dart';
 import '../ui/app_toast.dart';
 import 'net_system.dart';
 import 'network_history.dart';
@@ -60,7 +61,7 @@ class ReportBook extends ChangeNotifier {
     ];
     return rows.isEmpty
         ? ''
-        : 'FlutterAppConsole · 网络诊断报告\n${Platform.operatingSystem}  ·  本机时间\n\n${rows.join("\n\n")}';
+        : '$appDisplayName · 网络诊断报告\n${Platform.operatingSystem}  ·  本机时间\n\n${rows.join("\n\n")}';
   }
 }
 

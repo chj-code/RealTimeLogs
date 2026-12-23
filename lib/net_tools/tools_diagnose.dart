@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import 'net_system.dart';
 import 'diagnostic_report.dart';
+import 'ip_geo.dart';
+import 'ip_geo_dialog.dart';
 import 'network_history.dart';
 import 'net_ui.dart';
 import 'probe_attempt.dart';
@@ -258,11 +260,11 @@ class _PingToolState extends State<PingTool> {
                 '${s.lossPercent.toStringAsFixed(1)}%',
                 color: s.lost > 0 ? scheme.error : null,
               ),
-              NetStat('最新', fmtMs(s.last)),
-              NetStat('最小', fmtMs(s.min)),
-              NetStat('平均', fmtMs(s.avg)),
-              NetStat('最大', fmtMs(s.max)),
-              NetStat('抖动', fmtMs(s.jitter)),
+              NetStat.timed('最新', TimingValue(TimingKind.rtt, s.last)),
+              NetStat.timed('最小', TimingValue(TimingKind.rtt, s.min)),
+              NetStat.timed('平均', TimingValue(TimingKind.rtt, s.avg)),
+              NetStat.timed('最大', TimingValue(TimingKind.rtt, s.max)),
+              NetStat.timed('抖动', TimingValue(TimingKind.jitter, s.jitter)),
             ],
           ),
           const SizedBox(height: 12),
@@ -297,6 +299,8 @@ class _Hop {
   /// 路由追踪没有到达目标时追加的目标行。
   final bool unanswered;
   String? hostName;
+  IpGeo? offline;
+  IpGeo? online;
   final stats = LatencyStats();
 }
 
@@ -333,6 +337,14 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
   ], limit: 2000);
 
   bool _monitor = true;
+  bool _onlineGeo = false;
+  bool _geoBusy = false;
+  String? _geoError;
+  Ip2RegionStatus _dbStatus = Ip2RegionStore.status;
+  bool _dbChecking = false;
+  bool _dbDownloading = false;
+  bool _dbCancel = false;
+  double? _dbProgress;
   bool _tracing = false;
   bool _sampling = false;
   String? _target;
@@ -404,6 +416,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
         if (hop.times.isEmpty) entry.stats.add(null);
         setState(() => _hops.add(entry));
         _resolveName(entry);
+        _locate(entry);
         if (hop.address == target) break;
       }
       if (!mounted || generation != _generation) return;
@@ -418,6 +431,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
         );
         _hops.add(entry);
         _resolveName(entry);
+        _locate(entry);
       }
     } catch (e) {
       if (mounted && generation == _generation) {
@@ -437,6 +451,8 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
       _selected = _hops.length - 1;
       _sampling = _monitor;
     });
+    if (_onlineGeo) await _lookupOnline();
+    if (!mounted || generation != _generation) return;
     ReportScope.read(
       context,
     )?.record('链路监测', _report(), run: _run, finished: !_sampling);
@@ -467,16 +483,20 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
         if (_round == rounds) _sampling = false;
         _samplesLog.prepend([
           for (final (i, r) in results.indexed)
-            ProbeRow(r.ok ? NetState.ok : NetLog.failure(r.line), [
-              '$_round',
-              r.ok ? '成功' : '丢包',
-              probeStamp(start),
-              '${targets[i].hop}',
-              targets[i].address!,
-              logMs(r.ms),
-              r.ttl?.toString() ?? '—',
-              r.line,
-            ]),
+            ProbeRow(
+              r.ok ? NetState.ok : NetLog.failure(r.line),
+              [
+                '$_round',
+                r.ok ? '成功' : '丢包',
+                probeStamp(start),
+                '${targets[i].hop}',
+                targets[i].address!,
+                TimingValue(TimingKind.rtt, r.ms),
+                r.ttl?.toString() ?? '—',
+                r.line,
+              ],
+              series: '第 ${targets[i].hop} 跳 · ${targets[i].address}',
+            ),
         ]);
         for (var i = 0; i < targets.length; i++) {
           targets[i].stats.add(results[i].ms);
@@ -507,6 +527,116 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
     } catch (_) {}
   }
 
+  Future<void> _locate(_Hop hop) async {
+    final address = hop.address;
+    if (address == null) return;
+    final geo = await IpGeoLookup.offline(address);
+    if (!mounted) return;
+    setState(() {
+      hop.offline = geo;
+      _dbStatus = Ip2RegionStore.status;
+    });
+  }
+
+  Future<void> _lookupOnline() async {
+    final hops = _hops.where((h) => h.address != null).toList();
+    if (hops.isEmpty || _geoBusy) return;
+    setState(() {
+      _geoBusy = true;
+      _geoError = null;
+    });
+    try {
+      final found = await IpGeoLookup.online(hops.map((h) => h.address!));
+      if (!mounted) return;
+      setState(() {
+        for (final h in hops) {
+          h.online = found[h.address];
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _geoError = '在线位置查询失败：${errorText(e)}');
+    } finally {
+      if (mounted) setState(() => _geoBusy = false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (Ip2RegionStore.installed) _checkDb();
+  }
+
+  /// 使用前先校验离线库完整性，结果同时决定按钮和提示。
+  Future<void> _checkDb() async {
+    setState(() => _dbChecking = true);
+    await Ip2RegionStore.load();
+    if (!mounted) return;
+    setState(() {
+      _dbChecking = false;
+      _dbStatus = Ip2RegionStore.status;
+    });
+  }
+
+  Future<void> _installDb() async {
+    setState(() {
+      _dbDownloading = true;
+      _dbCancel = false;
+      _dbProgress = null;
+      _geoError = null;
+    });
+    try {
+      await Ip2RegionStore.install(
+        cancelled: () => _dbCancel || !mounted,
+        onProgress: (received, total) {
+          if (mounted && total != null) {
+            setState(() => _dbProgress = received / total);
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() => _dbStatus = Ip2RegionStore.status);
+      _relocate();
+    } catch (e) {
+      if (mounted && !isInstallCancelled(e)) {
+        setState(() => _geoError = '离线 IP 库下载失败：${errorText(e)}');
+      }
+    } finally {
+      if (mounted) setState(() => _dbDownloading = false);
+    }
+  }
+
+  Future<void> _manageDb() async {
+    final action = await showIpDbDialog(context);
+    if (!mounted) return;
+    switch (action) {
+      case IpDbAction.download:
+        await _installDb();
+      case IpDbAction.remove:
+        await Ip2RegionStore.remove();
+        if (!mounted) return;
+        setState(() => _dbStatus = Ip2RegionStore.status);
+        _relocate();
+      case null:
+        setState(() => _dbStatus = Ip2RegionStore.status);
+    }
+  }
+
+  void _relocate() {
+    for (final hop in _hops) {
+      _locate(hop);
+    }
+  }
+
+  IpGeo? _geo(_Hop hop) {
+    final offline = hop.offline;
+    if (offline == null) return null;
+    return IpGeoLookup.merge(offline, _onlineGeo ? hop.online : null);
+  }
+
+  RouteAnalysis _analysis() => RouteAnalysis.of([
+    for (final h in _hops) RouteNode(h.hop, h.address, h.stats.min, _geo(h)),
+  ]);
+
   void _stop() {
     _generation++;
     _pause.cancel();
@@ -524,6 +654,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
     _target = null;
     _selected = null;
     _error = null;
+    _geoError = null;
     _startedAt = null;
   });
 
@@ -554,13 +685,22 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
   String _report({bool samples = true}) {
     final buffer = StringBuffer()
       ..writeln('链路监测：${_host.text.trim()}（$_target）')
-      ..writeln('开始时间：${_startedAt ?? '-'}')
-      ..writeln('跳数,地址,主机名,发送,丢包%,最新ms,平均ms,最小ms,最大ms,抖动ms');
-    for (final hop in _hops) {
+      ..writeln('开始时间：${_startedAt ?? '-'}');
+    final analysis = _analysis();
+    if (_hops.isNotEmpty) buffer.writeln('路线：${analysis.summary}');
+    buffer.writeln(
+      '跳数,地址,主机名,网段,位置,运营商,AS,位置存疑,发送,丢包%,最新ms,平均ms,最小ms,最大ms,抖动ms',
+    );
+    String csv(String v) =>
+        v.contains(',') ? '"${v.replaceAll('"', '""')}"' : v;
+    for (final (i, hop) in _hops.indexed) {
       final s = hop.stats;
+      final geo = _geo(hop);
       String n(double? v) => v == null ? '' : v.toStringAsFixed(1);
       buffer.writeln(
-        '${hop.hop},${hop.address ?? '*'},${hop.hostName ?? ''},${s.sent},'
+        '${hop.hop},${hop.address ?? '*'},${hop.hostName ?? ''},'
+        '${analysis.tags[i]},${csv(geo?.place ?? '')},${csv(geo?.isp ?? '')},'
+        '${csv(geo?.asn ?? '')},${analysis.suspicious[i] ? '是' : ''},${s.sent},'
         '${s.lossPercent.toStringAsFixed(1)},${n(s.last)},${n(s.avg)},${n(s.min)},${n(s.max)},${n(s.jitter)}',
       );
     }
@@ -581,12 +721,17 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
     final peak = _hops
         .map((h) => h.stats.avg ?? 0)
         .fold<double>(1, (a, b) => max(a, b));
+    final analysis = _analysis();
+    final selectedGeo = selected == null ? null : _geo(selected);
     return NetToolFrame(
       title: '链路监测',
       status: _status,
       description:
           '先追踪到目标的每一跳路由，再逐轮测量各跳延迟。轮数填 0 持续监测，追踪本身不计入轮数。'
-          '中间路由器常限制 ICMP 回复速率，某一跳丢包而之后各跳正常时，通常不是真实故障。',
+          '中间路由器常限制 ICMP 回复速率，某一跳丢包而之后各跳正常时，通常不是真实故障。'
+          '节点位置查本机离线库（ip2region，首次点击「下载 IP 库」安装），勾选「在线补充」会把各跳 IP 通过 HTTP 发给 '
+          '${IpGeoLookup.onlineService} 补充 AS 号和海外位置。骨干网地址常按注册地定位，'
+          '与往返耗时明显矛盾时标为「存疑」。',
       controls: [
         NetField(
           controller: _host,
@@ -607,6 +752,47 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
             ),
             const Text('追踪后采样', style: TextStyle(fontSize: 13)),
           ],
+        ),
+        Tooltip(
+          message:
+              '通过 HTTP 把各跳公网 IP 发给 ${IpGeoLookup.onlineService}，'
+              '补充 AS 号和海外节点位置',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Checkbox(
+                value: _onlineGeo,
+                onChanged: (v) {
+                  setState(() => _onlineGeo = v ?? false);
+                  if (_onlineGeo && !_tracing) _lookupOnline();
+                },
+              ),
+              const Text('在线补充位置', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+        NetButton(
+          label: _dbDownloading
+              ? '下载中 ${_dbProgress == null ? '' : '${(_dbProgress! * 100).toStringAsFixed(0)}% '}· 取消'
+              : _dbChecking
+              ? 'IP 库校验中'
+              : switch (_dbStatus.health) {
+                  Ip2RegionHealth.missing => '下载 IP 库',
+                  Ip2RegionHealth.verified => 'IP 库',
+                  Ip2RegionHealth.corrupted => 'IP 库异常',
+                },
+          icon: switch (_dbStatus.health) {
+            Ip2RegionHealth.missing => Icons.download_outlined,
+            Ip2RegionHealth.verified => Icons.verified_outlined,
+            Ip2RegionHealth.corrupted => Icons.gpp_bad_outlined,
+          },
+          primary: false,
+          busy: _dbDownloading || _dbChecking,
+          onPressed: _dbDownloading
+              ? () => setState(() => _dbCancel = true)
+              : _dbChecking
+              ? null
+              : _manageDb,
         ),
         if (_monitor) ...[
           _samples.field(enabled: !_busy),
@@ -657,6 +843,53 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_geoError != null) ...[
+            NetBanner(
+              _geoError!,
+              state: NetState.warn,
+              onClose: () => setState(() => _geoError = null),
+            ),
+            const SizedBox(height: 8),
+          ] else if (_dbStatus.health == Ip2RegionHealth.corrupted &&
+              !_dbDownloading) ...[
+            NetBanner(
+              '离线 IP 库完整性校验失败，已停用：${_dbStatus.problem}。'
+              '点击「IP 库异常」重新下载。',
+              state: NetState.error,
+            ),
+            const SizedBox(height: 8),
+          ] else if (_dbStatus.health == Ip2RegionHealth.missing &&
+              !_dbDownloading &&
+              !_onlineGeo &&
+              _hops.isNotEmpty) ...[
+            NetBanner(
+              '未安装离线 IP 库，节点位置为空。点击「下载 IP 库」'
+              '（${Ip2RegionStore.approxSize}，只需一次），或勾选「在线补充位置」。',
+              state: NetState.idle,
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (_hops.isNotEmpty) ...[
+            NetPanel(
+              padding: 10,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.route_outlined, size: 16, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SelectableText(
+                      _geoBusy
+                          ? '${analysis.summary}  ·  正在在线补充位置…'
+                          : analysis.summary,
+                      style: const TextStyle(fontSize: 12, height: 1.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Expanded(
             child: NetSplit(
               initial: 0.66,
@@ -664,37 +897,13 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
               minSecond: 110,
               first: NetPanel(
                 padding: 0,
-                child: Column(
-                  children: [
-                    _hopRow(context, null, peak, header: true),
-                    Divider(height: 1, color: scheme.outline),
-                    Expanded(
-                      child: _hops.isEmpty
-                          ? Center(
-                              child: Text(
-                                _tracing ? '等待第一跳…' : '输入目标后点击开始',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: _hops.length,
-                              itemExtent: 34,
-                              itemBuilder: (context, index) => Material(
-                                color: index == _selected
-                                    ? scheme.primary.withValues(alpha: 0.12)
-                                    : Colors.transparent,
-                                child: InkWell(
-                                  onTap: () =>
-                                      setState(() => _selected = index),
-                                  child: _hopRow(context, _hops[index], peak),
-                                ),
-                              ),
-                            ),
-                    ),
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, box) => _hopTable(
+                    context,
+                    analysis,
+                    peak,
+                    wide: box.maxWidth >= 1100,
+                  ),
                 ),
               ),
               second: Column(
@@ -703,7 +912,19 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
                   Text(
                     selected == null
                         ? '选择一跳查看延迟时间线'
-                        : '第 ${selected.hop} 跳 ${selected.address ?? '*'} · 时间线（红色为丢包）',
+                        : [
+                            '第 ${selected.hop} 跳 ${selected.address ?? '*'}',
+                            ?selected.hostName,
+                            if (selectedGeo != null &&
+                                selectedGeo.scope == IpScope.public) ...[
+                              selectedGeo.place,
+                              if (selectedGeo.network.isNotEmpty)
+                                selectedGeo.network,
+                              if (selectedGeo.source.isNotEmpty)
+                                '来源：${selectedGeo.source}',
+                            ],
+                            '时间线（红叉为丢包）',
+                          ].join(' · '),
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -727,14 +948,103 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
     );
   }
 
+  Widget _hopTable(
+    BuildContext context,
+    RouteAnalysis analysis,
+    double peak, {
+    required bool wide,
+  }) {
+    return NetColumnResize(
+      flex: wide
+          ? const [1, 4, 3, 5, 4, 4, 2, 2, 2, 2, 2, 2, 3]
+          : const [1, 4, 3, 5, 4, 2, 2, 2, 3],
+      builder: (context, flex, header) => _hopColumn(
+        context,
+        analysis,
+        peak,
+        wide: wide,
+        flex: flex,
+        header: header,
+      ),
+    );
+  }
+
+  Widget _hopColumn(
+    BuildContext context,
+    RouteAnalysis analysis,
+    double peak, {
+    required bool wide,
+    required List<int> flex,
+    required Widget Function(Widget) header,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        header(_hopRow(context, null, peak, flex, header: true, wide: wide)),
+        Divider(height: 1, color: scheme.outline),
+        Expanded(
+          child: _hops.isEmpty
+              ? Center(
+                  child: Text(
+                    _tracing ? '等待第一跳…' : '输入目标后点击开始',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: _hops.length,
+                  itemExtent: 34,
+                  itemBuilder: (context, index) => Material(
+                    color: index == _selected
+                        ? scheme.primary.withValues(alpha: 0.12)
+                        : Colors.transparent,
+                    child: InkWell(
+                      onTap: () => setState(() => _selected = index),
+                      child: _hopRow(
+                        context,
+                        _hops[index],
+                        peak,
+                        flex,
+                        wide: wide,
+                        tag: analysis.tags[index],
+                        suspicious: analysis.suspicious[index],
+                        jump: analysis.jumpIndex == index
+                            ? analysis.jumpMs
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
   Widget _hopRow(
     BuildContext context,
     _Hop? hop,
-    double peak, {
+    double peak,
+    List<int> flex, {
     bool header = false,
+    bool wide = true,
+    String tag = '',
+    bool suspicious = false,
+    double? jump,
   }) {
     final scheme = Theme.of(context).colorScheme;
+    final warn = netStateColor(context, NetState.warn);
     final s = hop?.stats;
+    final geo = hop == null ? null : _geo(hop);
+    final tagColor = switch (tag) {
+      '出境' || '境外' => scheme.tertiary,
+      '目标网络' => netStateColor(context, NetState.ok),
+      '国内' || '本地区' || '公网' => null,
+      _ => scheme.onSurfaceVariant,
+    };
+    var column = 0;
+    int next() => flex[column++];
     final silent = hop != null && hop.address == null;
     final loss = s?.lossPercent ?? 0;
     TextStyle style([Color? color]) => TextStyle(
@@ -760,7 +1070,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
       height: header ? 32 : 34,
       child: Row(
         children: [
-          cell(header ? '跳' : '${hop!.hop}', 1),
+          cell(header ? '跳' : '${hop!.hop}', next()),
           cell(
             header
                 ? '地址'
@@ -769,32 +1079,87 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
                 : hop!.unanswered
                 ? '${hop.address}（目标）'
                 : hop.address!,
-            4,
+            next(),
           ),
-          cell(header ? '主机名' : hop!.hostName ?? '', 5),
+          cell(
+            header
+                ? '网段'
+                : [
+                    tag,
+                    if (jump != null) '↑${jump.toStringAsFixed(0)}ms',
+                  ].where((t) => t.isNotEmpty).join(' '),
+            next(),
+            jump != null ? scheme.error : tagColor,
+          ),
+          Expanded(
+            flex: next(),
+            child: suspicious
+                ? Tooltip(
+                    message:
+                        '定位与往返耗时矛盾：最小耗时 ${fmtMs(s?.min)} 到不了这么远，'
+                        '多半是 IP 注册地而非机房位置',
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        '${geo?.place ?? ''}（存疑）',
+                        overflow: TextOverflow.ellipsis,
+                        style: style(warn),
+                      ),
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      header ? '位置' : geo?.place ?? '',
+                      overflow: TextOverflow.ellipsis,
+                      style: style(),
+                    ),
+                  ),
+          ),
+          cell(header ? '运营商 / AS' : geo?.network ?? '', next()),
+          if (wide) cell(header ? '主机名' : hop!.hostName ?? '', next()),
           cell(
             header
                 ? '丢包'
                 : silent
                 ? '—'
                 : '${loss.toStringAsFixed(1)}%',
-            2,
+            next(),
             lossColor,
           ),
+          if (wide)
+            cell(
+              header
+                  ? '发送'
+                  : silent
+                  ? '—'
+                  : '${s!.sent}',
+              next(),
+            ),
           cell(
-            header
-                ? '发送'
-                : silent
-                ? '—'
-                : '${s!.sent}',
-            2,
+            header ? '最新' : fmtMs(s!.last),
+            next(),
+            TimingKind.rtt.color(context, s?.last),
           ),
-          cell(header ? '最新' : fmtMs(s!.last), 2),
-          cell(header ? '平均' : fmtMs(s!.avg), 2),
-          cell(header ? '最小' : fmtMs(s!.min), 2),
-          cell(header ? '最大' : fmtMs(s!.max), 2),
+          cell(
+            header ? '平均' : fmtMs(s!.avg),
+            next(),
+            TimingKind.rtt.color(context, s?.avg),
+          ),
+          if (wide) ...[
+            cell(
+              header ? '最小' : fmtMs(s!.min),
+              next(),
+              TimingKind.rtt.color(context, s?.min),
+            ),
+            cell(
+              header ? '最大' : fmtMs(s!.max),
+              next(),
+              TimingKind.rtt.color(context, s?.max),
+            ),
+          ],
           Expanded(
-            flex: 5,
+            flex: next(),
             child: header
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),

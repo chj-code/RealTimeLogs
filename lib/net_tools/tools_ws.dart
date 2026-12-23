@@ -9,6 +9,7 @@ import '../app_support_paths.dart';
 import '../ui/app_toast.dart';
 import 'net_parsers.dart';
 import 'net_ui.dart';
+import 'protocol_layout.dart';
 import 'ws_lite.dart';
 
 enum _WsMode { client, server }
@@ -124,6 +125,8 @@ class _WebSocketToolState extends State<WebSocketTool> {
 
   final _log = <_WsLog>[];
   _LogFilter _filter = _LogFilter.all;
+  bool? _settingsCollapsed;
+  final _settingsTab = <_WsMode, int>{};
   _View _view = _View.text;
   _SendType _sendType = _SendType.text;
   int _inCount = 0, _outCount = 0, _inBytes = 0, _outBytes = 0;
@@ -573,8 +576,14 @@ class _WebSocketToolState extends State<WebSocketTool> {
     final avg = _rtts.isEmpty
         ? null
         : _rtts.reduce((a, b) => a + b) / _rtts.length;
-    return NetToolFrame(
+    return ProtocolFrame(
       title: 'WebSocket',
+      stats: [
+        '收 $_inCount · ${_bytes(_inBytes)}',
+        '发 $_outCount · ${_bytes(_outBytes)}',
+        if (_rtts.isNotEmpty) 'RTT ${fmtMs(_rtts.last)} · 平均 ${fmtMs(avg)}',
+        if (_server != null) '客户端 ${_peers.length}',
+      ].join('    '),
       status: _status,
       description:
           'WebSocket 客户端与本地服务端：自定义请求头和子协议，查看握手请求与响应头；'
@@ -632,38 +641,39 @@ class _WebSocketToolState extends State<WebSocketTool> {
             onSelected: (v) => setState(() => _url.text = v),
           ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              NetStat('收到消息', '$_inCount · ${_bytes(_inBytes)}'),
-              NetStat('发出消息', '$_outCount · ${_bytes(_outBytes)}'),
-              NetStat('最近 RTT', _rtts.isEmpty ? '—' : fmtMs(_rtts.last)),
-              NetStat('平均 RTT', fmtMs(avg)),
-              if (_server != null) NetStat('客户端', '${_peers.length}'),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: NetSplit(
-              axis: Axis.horizontal,
-              initial: 0.32,
-              minFirst: 260,
-              minSecond: 420,
-              first: _sidePanel(scheme),
-              second: NetSplit(
-                initial: 0.54,
-                minFirst: 140,
-                minSecond: 150,
-                first: _logPanel(scheme),
-                second: _sendPanel(scheme),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final collapsed = _settingsCollapsed ?? bounds.maxWidth < 680;
+          return SingleChildScrollView(
+            primary: false,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: bounds.maxWidth.clamp(
+                collapsed ? 370.0 : 620.0,
+                double.infinity,
+              ),
+              child: NetSplit(
+                axis: Axis.horizontal,
+                initialExtent: 296,
+                minFirst: 264,
+                minSecond: 340,
+                first: _sidePanel(scheme),
+                collapsedFirst: collapsed
+                    ? ProtocolRail(
+                        label: '设置',
+                        onExpand: () =>
+                            setState(() => _settingsCollapsed = false),
+                      )
+                    : null,
+                second: ProtocolMessages(
+                  repeating: _repeat.active,
+                  messages: _logPanel(scheme),
+                  sender: _sendPanel(scheme),
+                ),
               ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -682,18 +692,35 @@ class _WebSocketToolState extends State<WebSocketTool> {
       child: DefaultTabController(
         key: ValueKey(_mode),
         length: tabs.length,
+        initialIndex: _settingsTab[_mode] ?? 0,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TabBar(
-              isScrollable: false,
-              labelStyle: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              dividerColor: scheme.outline.withValues(alpha: 0.5),
-              tabs: [
-                for (final (label, _) in tabs) Tab(text: label, height: 38),
+            Row(
+              children: [
+                Expanded(
+                  child: TabBar(
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                    isScrollable: false,
+                    labelStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    dividerColor: scheme.outline.withValues(alpha: 0.5),
+                    tabs: [
+                      for (final (label, _) in tabs)
+                        Tab(text: label, height: 38),
+                    ],
+                  ),
+                ),
+                Builder(
+                  builder: (context) => ProtocolCollapseButton('设置', () {
+                    _settingsTab[_mode] = DefaultTabController.of(
+                      context,
+                    ).index;
+                    setState(() => _settingsCollapsed = true);
+                  }),
+                ),
               ],
             ),
             Expanded(
@@ -1063,15 +1090,23 @@ class _WebSocketToolState extends State<WebSocketTool> {
     final entries = _visibleLog;
     return NetPanel(
       padding: 0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-            child: Wrap(
+      child: ProtocolLogList<_WsLog>(
+        entries: entries,
+        empty: _log.isEmpty ? '暂无收发记录' : '没有匹配的记录',
+        row: (e) => _entry(scheme, e),
+        format: (e) {
+          final direction = e.kind == -1
+              ? '事件'
+              : '${e.incoming == true ? "接收" : "发送"} ${WsOpcode.label(e.kind)}';
+          return '[${_clock(e.time)}] $direction ${e.peer}\n${_body(e)}';
+        },
+        toolbar: (selectButton) => Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            primary: false,
+            child: Row(
               spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SegmentedButton<_LogFilter>(
                   showSelectedIcon: false,
@@ -1116,6 +1151,7 @@ class _WebSocketToolState extends State<WebSocketTool> {
                   },
                   onChanged: (v) => setState(() => _view = v),
                 ),
+                selectButton,
                 TextButton.icon(
                   onPressed: _log.isEmpty ? null : _clear,
                   icon: const Icon(Icons.delete_sweep_outlined, size: 16),
@@ -1124,27 +1160,7 @@ class _WebSocketToolState extends State<WebSocketTool> {
               ],
             ),
           ),
-          Divider(height: 1, color: scheme.outline.withValues(alpha: 0.5)),
-          Expanded(
-            child: entries.isEmpty
-                ? Center(
-                    child: Text(
-                      _log.isEmpty ? '暂无收发记录' : '没有匹配的记录',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.all(8),
-                    itemCount: entries.length,
-                    itemBuilder: (context, i) =>
-                        _entry(scheme, entries[entries.length - 1 - i]),
-                  ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1195,8 +1211,10 @@ class _WebSocketToolState extends State<WebSocketTool> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -1213,14 +1231,12 @@ class _WebSocketToolState extends State<WebSocketTool> {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
               Text(
                 '${incoming ? '← 收到' : '→ 发出'} · ${_clock(e.time)} · $size B'
                 '${e.peer.isEmpty || _server == null ? '' : ' · ${e.peer}'}',
                 style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
               ),
               if (e.rttMs != null) ...[
-                const SizedBox(width: 6),
                 Text(
                   'RTT ${fmtMs(e.rttMs)}',
                   style: TextStyle(
@@ -1249,9 +1265,11 @@ class _WebSocketToolState extends State<WebSocketTool> {
     );
     return Align(
       alignment: incoming ? Alignment.centerLeft : Alignment.centerRight,
-      child: GestureDetector(
-        onDoubleTap: body.isEmpty ? null : () => copyText(context, body),
-        child: card,
+      child: SelectionArea(
+        child: GestureDetector(
+          onDoubleTap: body.isEmpty ? null : () => copyText(context, body),
+          child: card,
+        ),
       ),
     );
   }

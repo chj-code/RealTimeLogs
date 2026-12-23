@@ -1,6 +1,6 @@
-#include "..\..\build\windows\prerequisites\versions.iss"
-#define MyAppName "FlutterAppConsole"
-#define MyAppExeName "FlutterAppConsole.exe"
+﻿#include "..\..\build\windows\prerequisites\versions.iss"
+#define MyAppName "调试工具"
+#define MyAppExeName MyAppName + ".exe"
 ; Flutter writes pubspec.yaml version into the EXE. Always package that version.
 #define MyAppExePath AddBackslash(SourcePath) + "..\..\build\windows\x64\runner\Release\" + MyAppExeName
 #if !FileExists(MyAppExePath)
@@ -18,7 +18,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=admin
 OutputDir=..\..\build\windows\installer
-OutputBaseFilename=FlutterAppConsole-windows-x64-setup
+OutputBaseFilename={#MyAppName}-windows-x64-setup
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
@@ -34,8 +34,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\FlutterAppConsole.lnk"; Check: IsLegacyUpgrade
+Type: files; Name: "{autodesktop}\FlutterAppConsole.lnk"; Check: IsLegacyUpgrade
+Type: files; Name: "{app}\FlutterAppConsole.exe"; Check: IsLegacyUpgrade
+
 [Files]
-Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "prerequisites\*,INSTALL_RUNTIME.cmd"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "prerequisites\*,INSTALL_RUNTIME.cmd,FlutterAppConsole.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 #ifdef Offline
 Source: "..\..\build\windows\prerequisites\vc_redist.x64.exe"; Flags: dontcopy
@@ -55,6 +60,17 @@ const
 
 var
   RuntimeRestartRequired: Boolean;
+
+function IsLegacyUpgrade: Boolean;
+var
+  PreviousDir: String;
+begin
+  Result := RegQueryStringValue(HKLM64,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\com.biqu.flutterAppConsole_is1',
+    'InstallLocation', PreviousDir) and
+    (CompareText(AddBackslash(PreviousDir), AddBackslash(ExpandConstant('{app}'))) = 0) and
+    FileExists(ExpandConstant('{app}\FlutterAppConsole.exe'));
+end;
 
 function HasWebView2Version(RootKey: Integer): Boolean;
 var
