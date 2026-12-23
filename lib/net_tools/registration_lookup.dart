@@ -14,6 +14,12 @@ String registrationHost(String input) {
   final value = input.trim();
   final ip = InternetAddress.tryParse(value);
   if (ip != null) return ip.address;
+  // 带协议或端口的 IP 网址、方括号 IPv6。
+  final uri = Uri.tryParse(value.contains('://') ? value : 'https://$value');
+  if (uri != null && uri.userInfo.isEmpty) {
+    final literal = InternetAddress.tryParse(uri.host);
+    if (literal != null) return literal.address;
+  }
   final host = domainHost(value);
   if (!host.contains('.')) throw const FormatException('请输入完整域名或 IP 地址');
   return host;
@@ -145,7 +151,11 @@ class RegistrationLookup {
 
   static String _summary(String target, Map<String, dynamic> data) {
     if (data['objectClassName'] != 'domain' ||
-        data['ldhName']?.toString().toLowerCase() != target) {
+        data['ldhName']?.toString().toLowerCase().replaceFirst(
+              RegExp(r'\.$'),
+              '',
+            ) !=
+            target) {
       throw const FormatException('注册局返回的记录与查询域名不匹配');
     }
     final fields = <String, String>{};

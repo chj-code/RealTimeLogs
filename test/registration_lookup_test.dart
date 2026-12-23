@@ -152,6 +152,9 @@ void main() {
       throwsFormatException,
     );
     expect(() => registrationHost('a.com\r\nsecond'), throwsFormatException);
+    expect(registrationHost('https://8.8.8.8/path'), '8.8.8.8');
+    expect(registrationHost('http://1.1.1.1:8080'), '1.1.1.1');
+    expect(registrationHost('[2001:db8::1]'), '2001:db8::1');
   });
 
   testWidgets('子域名显示原始主机名与注册域名，历史只保存主机和结果', (tester) async {

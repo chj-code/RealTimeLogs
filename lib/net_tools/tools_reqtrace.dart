@@ -237,8 +237,8 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
       _rounds.add(round);
       if (_rounds.length > _maxRounds) _rounds.removeAt(0);
       for (final old in _rounds.reversed.skip(_keepTraces)) {
-        if (old.trace == null) break;
-        if (!identical(old, _viewing)) old.trace = null;
+        // 第 1 轮保留完整记录：节点路径只在这一轮追踪。
+        if (!identical(old, _viewing) && old.index != 0) old.trace = null;
       }
       _phase = '请求中';
       if (_viewing == null) {
@@ -522,6 +522,8 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
               ? null
               : () => setState(() {
                   _trace = null;
+                  _layer = null;
+                  _labelFilter = null;
                   _rounds.clear();
                   _viewing = null;
                   _target = null;
@@ -739,61 +741,67 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
 
   Widget _tabs(RequestTrace trace, ChainHop? hop) {
     final scheme = Theme.of(context).colorScheme;
-    return DefaultTabController(
-      length: 9,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: [
-              const Tab(text: '概览'),
-              const Tab(text: 'IP 对比'),
-              Tab(text: _rounds.length > 1 ? '多次追踪 ${_rounds.length}' : '多次追踪'),
-              const Tab(text: '瀑布图'),
-              const Tab(text: '事件'),
-              const Tab(text: '请求与响应'),
-              const Tab(text: 'DNS 与连接'),
-              const Tab(text: 'TLS 与证书'),
-              const Tab(text: '节点路径'),
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TabBar(
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [
+            const Tab(text: '概览'),
+            const Tab(text: 'IP 对比'),
+            Tab(text: _rounds.length > 1 ? '多次追踪 ${_rounds.length}' : '多次追踪'),
+            const Tab(text: '瀑布图'),
+            const Tab(text: '事件'),
+            const Tab(text: '请求与响应'),
+            const Tab(text: 'DNS 与连接'),
+            const Tab(text: 'TLS 与证书'),
+            const Tab(text: '节点路径'),
+          ],
+        ),
+        if (hop != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+            child: Text(
+              '正在查看 ${_roundLabel(trace)}${hop.label} · ${hop.request.method} ${hop.uri}'
+              '${hop.pinned == null ? '' : '（直连该地址的对比请求）'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: TabBarView(
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              hop == null ? const SizedBox() : _overview(trace, hop),
+              hop == null ? const SizedBox() : _ipCompare(trace, hop),
+              _roundsView(trace),
+              _waterfall(trace),
+              _events(trace),
+              NetTextBlock(hop == null ? '' : _exchangeText(hop)),
+              NetTextBlock(hop == null ? '' : _dnsText(trace, hop)),
+              NetTextBlock(
+                hop == null ? '' : _tlsText(hop),
+                placeholder: '该请求未使用 HTTPS',
+              ),
+              _routesView(trace),
             ],
           ),
-          if (hop != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-              child: Text(
-                '正在查看 ${_roundLabel(trace)}${hop.label} · ${hop.request.method} ${hop.uri}'
-                '${hop.pinned == null ? '' : '（直连该地址的对比请求）'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: TabBarView(
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                hop == null ? const SizedBox() : _overview(trace, hop),
-                hop == null ? const SizedBox() : _ipCompare(trace, hop),
-                _roundsView(trace),
-                _waterfall(trace),
-                _events(trace),
-                NetTextBlock(hop == null ? '' : _exchangeText(hop)),
-                NetTextBlock(hop == null ? '' : _dnsText(trace, hop)),
-                NetTextBlock(
-                  hop == null ? '' : _tlsText(hop),
-                  placeholder: '该请求未使用 HTTPS',
-                ),
-                _routesView(trace),
-              ],
-            ),
-          ),
-        ],
+        ),
+      ],
+    );
+    // 页签控制器放在布局分支之外，矮窗口改成滚动时不会把已选页签重置回概览。
+    return DefaultTabController(
+      length: 9,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (!box.maxHeight.isFinite || box.maxHeight >= 280) return body;
+          return SingleChildScrollView(
+            child: SizedBox(height: 280, child: body),
+          );
+        },
       ),
     );
   }
@@ -1305,112 +1313,151 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
           ];
         }(),
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final available = box.maxHeight.isFinite ? box.maxHeight : 320.0;
+        final tableHeight = available < 120
+            ? max(34.0, available * 0.5)
+            : min(available - 48, max(120.0, available * 0.42));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final MapEntry(key: label, value: color)
-                in _phaseColors.entries)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 10, height: 10, color: color),
-                  const SizedBox(width: 4),
-                  Text(label, style: const TextStyle(fontSize: 11.5)),
-                ],
-              ),
-            Text(
-              '时间轴 0 – ${fmtMs(span)}',
-              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        NetPanel(
-          padding: 8,
-          child: Column(
-            children: [
-              for (final h in trace.hops)
-                InkWell(
-                  onTap: () => setState(() => _hop = h.index),
-                  child: SizedBox(
-                    height: 26,
-                    child: Row(
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
                       children: [
-                        SizedBox(
-                          width: 190,
-                          child: Text(
-                            '#${h.index + 1} ${h.status ?? ''} ${h.uri.host}${h.uri.path.length > 1 ? h.uri.path : ''}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: h.index == _hop
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
-                            ),
+                        for (final MapEntry(key: label, value: color)
+                            in _phaseColors.entries)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(width: 10, height: 10, color: color),
+                              const SizedBox(width: 4),
+                              Text(
+                                label,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ],
                           ),
-                        ),
-                        Expanded(
-                          child: Tooltip(
-                            message: [
-                              for (final (l, s, e) in _phases(h))
-                                '$l ${fmtMs(e - s)}',
-                            ].join('\n'),
-                            child: CustomPaint(
-                              size: const Size.fromHeight(26),
-                              painter: _WaterfallPainter([
-                                for (final (l, s, e) in _phases(h))
-                                  (
-                                    _phaseColors[l]!,
-                                    (h.startMs + s) / span,
-                                    (h.startMs + e) / span,
-                                  ),
-                              ], grid: scheme.outline.withValues(alpha: 0.35)),
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: 72,
-                          child: Text(
-                            fmtMs(h.totalMs),
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
+                        Text(
+                          '时间轴 0 – ${fmtMs(span)}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    NetPanel(
+                      padding: 8,
+                      child: Column(
+                        children: [
+                          for (final h in trace.hops)
+                            InkWell(
+                              onTap: () => setState(() {
+                                _hop = h.index;
+                                _focus = null;
+                              }),
+                              child: SizedBox(
+                                height: 26,
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 190,
+                                      child: Text(
+                                        '#${h.index + 1} ${h.status ?? ''} ${h.uri.host}${h.uri.path.length > 1 ? h.uri.path : ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: h.index == _hop
+                                              ? FontWeight.w700
+                                              : FontWeight.w400,
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Tooltip(
+                                        message: [
+                                          for (final (l, s, e) in _phases(h))
+                                            '$l ${fmtMs(e - s)}',
+                                        ].join('\n'),
+                                        child: CustomPaint(
+                                          size: const Size.fromHeight(26),
+                                          painter: _WaterfallPainter(
+                                            [
+                                              for (final (l, s, e) in _phases(
+                                                h,
+                                              ))
+                                                (
+                                                  _phaseColors[l]!,
+                                                  (h.startMs + s) / span,
+                                                  (h.startMs + e) / span,
+                                                ),
+                                            ],
+                                            grid: scheme.outline.withValues(
+                                              alpha: 0.35,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: 72,
+                                      child: Text(
+                                        fmtMs(h.totalMs),
+                                        textAlign: TextAlign.right,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: NetTable(
-            columns: const [
-              '请求',
-              'DNS',
-              '连接',
-              'TLS',
-              '发送',
-              '等待首字节',
-              '接收',
-              '合计',
-            ],
-            rows: stageRows,
-            flex: const [2, 1, 1, 1, 1, 1, 1, 1],
-            selected: _hop,
-            onRowTap: (i) => setState(() => _hop = i),
-          ),
-        ),
-      ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: tableHeight,
+              child: NetTable(
+                columns: const [
+                  '请求',
+                  'DNS',
+                  '连接',
+                  'TLS',
+                  '发送',
+                  '等待首字节',
+                  '接收',
+                  '合计',
+                ],
+                rows: stageRows,
+                flex: const [2, 1, 1, 1, 1, 1, 1, 1],
+                selected: _hop,
+                onRowTap: (i) => setState(() {
+                  _hop = i;
+                  _focus = null;
+                }),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1461,11 +1508,15 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
               onChanged: (v) => setState(() => _labelFilter = v),
             ),
             const SizedBox(width: 10),
-            Text(
-              '${events.length} / ${trace.events.length} 条 · '
-              '发送 ${_size(trace.events.where((e) => e.direction == '→').fold(0, (s, e) => s + e.bytes))} · '
-              '接收 ${_size(trace.events.where((e) => e.direction == '←' && e.layer == TraceLayer.http).fold(0, (s, e) => s + e.bytes))}',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            Flexible(
+              child: Text(
+                '${events.length} / ${trace.events.length} 条 · '
+                '发送 ${_size(trace.events.where((e) => e.direction == '→').fold(0, (s, e) => s + e.bytes))} · '
+                '接收 ${_size(trace.events.where((e) => e.direction == '←' && e.layer == TraceLayer.http).fold(0, (s, e) => s + e.bytes))}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
             ),
           ],
         ),
@@ -1544,7 +1595,11 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     if (h.requestHead.isEmpty) {
       b.writeln('（尚未发送）');
     } else {
-      b.write(latin1.decode(h.requestHead).replaceAll('\r\n', '\n'));
+      b.write(
+        utf8
+            .decode(h.requestHead, allowMalformed: true)
+            .replaceAll('\r\n', '\n'),
+      );
       if (h.requestBody.isNotEmpty) b.writeln(_preview(h.requestBody, true));
     }
     b
@@ -1694,6 +1749,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     if (trace.routes.isEmpty) {
       final later =
           _rounds.length > 1 &&
+          _rounds.first.trace != null &&
           !identical(_rounds.first.trace, trace) &&
           _rounds.first.index == 0;
       return NetPanel(
@@ -1733,19 +1789,28 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
           for (final route in trace.routes.values) ...[
             Row(
               children: [
-                Text(
-                  '→ ${route.address}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    '→ ${route.address}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  '${route.tcp ? 'TCP ${route.port}' : 'ICMP / UDP'} · ${_hostsOf(trace, route.address)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
+                Flexible(
+                  flex: 3,
+                  child: Text(
+                    '${route.tcp ? 'TCP ${route.port}' : 'ICMP / UDP'} · ${_hostsOf(trace, route.address)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

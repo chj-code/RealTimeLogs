@@ -950,85 +950,93 @@ class _SpeedToolState extends State<SpeedTool> {
               : _clear,
         ),
       ],
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          if (_error != null) NetBanner('测试失败：$_error'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              NetStat.timed('HTTP 延迟', TimingValue(TimingKind.rtt, _latency)),
-              NetStat('下载', _mbps(_downMbps), color: downColor),
-              NetStat('上传', _mbps(_upMbps), color: scheme.primary),
-            ],
-          ),
-          const SizedBox(height: 12),
-          NetPanel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      // 内含可滚动的日志表，外层不用懒加载列表，避免含选区的表滚出视口后触发选区断言。
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_error != null) NetBanner('测试失败：$_error'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                NetStat.timed('HTTP 延迟', TimingValue(TimingKind.rtt, _latency)),
+                NetStat('下载', _mbps(_downMbps), color: downColor),
+                NetStat('上传', _mbps(_upMbps), color: scheme.primary),
+              ],
+            ),
+            const SizedBox(height: 12),
+            NetPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '实时吞吐（Mbps）· 绿色下载 / 主题色上传',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ThroughputChart(
+                    series: {downColor: _down, scheme.primary: _up},
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '实时吞吐（Mbps）· 绿色下载 / 主题色上传',
+                  _iperf == null
+                      ? 'iperf3：未在 PATH 中找到（可用 brew install iperf3 安装）'
+                      : 'iperf3：$_iperf',
                   style: TextStyle(
                     fontSize: 12,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 6),
-                ThroughputChart(
-                  series: {downColor: _down, scheme.primary: _up},
+                NetField(
+                  controller: _iperfHost,
+                  label: 'iperf3 服务器',
+                  hint: '示例：192.168.1.10',
+                  width: 180,
+                  enabled: _iperf != null && !_busy,
+                ),
+                _iperfSeconds.field(
+                  enabled: _iperf != null && !_busy,
+                  width: 165,
+                ),
+                NetButton(
+                  label: 'iperf3 测试',
+                  icon: Icons.compare_arrows,
+                  primary: false,
+                  onPressed: _iperf == null || _busy ? null : _runIperf,
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                _iperf == null
-                    ? 'iperf3：未在 PATH 中找到（可用 brew install iperf3 安装）'
-                    : 'iperf3：$_iperf',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 8),
+            if (_latencyLog.rows.isNotEmpty)
+              SizedBox(
+                height: 220,
+                child: ProbeLogTable(_latencyLog, title: 'HTTP 延迟采样'),
               ),
-              NetField(
-                controller: _iperfHost,
-                label: 'iperf3 服务器',
-                hint: '示例：192.168.1.10',
-                width: 180,
-                enabled: _iperf != null && !_busy,
+            if (_iperfOutput.isNotEmpty)
+              SizedBox(
+                height: 180,
+                child: NetTextBlock(
+                  _iperfOutput,
+                  lineState: NetLog.line,
+                  onClear: _busy
+                      ? null
+                      : () => setState(() => _iperfOutput = ''),
+                ),
               ),
-              _iperfSeconds.field(
-                enabled: _iperf != null && !_busy,
-                width: 165,
-              ),
-              NetButton(
-                label: 'iperf3 测试',
-                icon: Icons.compare_arrows,
-                primary: false,
-                onPressed: _iperf == null || _busy ? null : _runIperf,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_latencyLog.rows.isNotEmpty)
-            SizedBox(
-              height: 220,
-              child: ProbeLogTable(_latencyLog, title: 'HTTP 延迟采样'),
-            ),
-          if (_iperfOutput.isNotEmpty)
-            SizedBox(
-              height: 180,
-              child: NetTextBlock(
-                _iperfOutput,
-                lineState: NetLog.line,
-                onClear: _busy ? null : () => setState(() => _iperfOutput = ''),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

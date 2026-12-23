@@ -245,70 +245,73 @@ class _StabilityToolState extends State<StabilityTool> {
         ),
       ],
       child: LayoutBuilder(
-        builder: (_, box) => ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (_data.isDomain)
-                  NetStat(
-                    '目标 IP',
-                    _data.ipLabel,
-                    help:
-                        '最近一次 Ping 使用的地址。域名对应多个 IP 时，每次只探测一个，地址变化会记入事件日志。超时仍可显示已解析的地址。',
-                  ),
-                NetStat(
-                  '监测时长',
-                  _start == null
-                      ? '—'
-                      : durationLabel(_last!.difference(_start!)),
-                ),
-                NetStat(
-                  '丢包率',
-                  l.sent == 0 ? '—' : '${l.lossPercent.toStringAsFixed(2)}%',
-                ),
-                NetStat.timed('最近', TimingValue(TimingKind.rtt, l.last)),
-                NetStat.timed('平均', TimingValue(TimingKind.rtt, l.avg)),
-                NetStat.timed('抖动', TimingValue(TimingKind.jitter, l.jitter)),
-                NetStat('中断次数', '${_data.interruptions}'),
-                NetStat(
-                  '累计无响应',
-                  _last == null
-                      ? '—'
-                      : durationLabel(_data.unavailable(_last!)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            NetPanel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        // 内含可滚动的日志表，外层不用懒加载列表，避免含选区的表滚出视口后触发选区断言。
+        builder: (_, box) => SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  const Text(
-                    '最近 120 次延迟 · 红叉为丢包',
-                    style: TextStyle(fontSize: 12),
+                  if (_data.isDomain)
+                    NetStat(
+                      '目标 IP',
+                      _data.ipLabel,
+                      help:
+                          '最近一次 Ping 使用的地址。域名对应多个 IP 时，每次只探测一个，地址变化会记入事件日志。超时仍可显示已解析的地址。',
+                    ),
+                  NetStat(
+                    '监测时长',
+                    _start == null
+                        ? '—'
+                        : durationLabel(_last!.difference(_start!)),
                   ),
-                  LatencyChart(samples: List.of(l.samples), height: 124),
+                  NetStat(
+                    '丢包率',
+                    l.sent == 0 ? '—' : '${l.lossPercent.toStringAsFixed(2)}%',
+                  ),
+                  NetStat.timed('最近', TimingValue(TimingKind.rtt, l.last)),
+                  NetStat.timed('平均', TimingValue(TimingKind.rtt, l.avg)),
+                  NetStat.timed('抖动', TimingValue(TimingKind.jitter, l.jitter)),
+                  NetStat('中断次数', '${_data.interruptions}'),
+                  NetStat(
+                    '累计无响应',
+                    _last == null
+                        ? '—'
+                        : durationLabel(_data.unavailable(_last!)),
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: (box.maxHeight - 320).clamp(166.0, 600.0),
-              child: ProbeLogTable(_data.samples, title: '网络监测日志'),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 170,
-              child: NetTextBlock(
-                _data.events.join('\n'),
-                lineState: NetLog.line,
-                placeholder: '显示最近 200 条中断、恢复和监测事件',
+              const SizedBox(height: 12),
+              NetPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      '最近 120 次延迟 · 红叉为丢包',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    LatencyChart(samples: List.of(l.samples), height: 124),
+                  ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              SizedBox(
+                height: (box.maxHeight - 320).clamp(166.0, 600.0),
+                child: ProbeLogTable(_data.samples, title: '网络监测日志'),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 170,
+                child: NetTextBlock(
+                  _data.events.join('\n'),
+                  lineState: NetLog.line,
+                  placeholder: '显示最近 200 条中断、恢复和监测事件',
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

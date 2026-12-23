@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_app_console/net_tools/http_request.dart';
+import 'package:flutter_app_console/net_tools/net_ui.dart';
 import 'package:flutter_app_console/net_tools/req_trace.dart';
 import 'package:flutter_app_console/net_tools/req_trace_cdn.dart';
 import 'package:flutter_app_console/net_tools/req_trace_tls.dart';
 import 'package:flutter_app_console/net_tools/tools_reqtrace.dart';
+import 'package:flutter_app_console/ui/shell_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _serverHello({
@@ -507,6 +510,98 @@ void main() {
 
       expect(roundsSummary([TraceRound(0, DateTime.now(), null)]), ['暂无完成的轮次']);
     });
+  });
+
+  group('取消与耗时', () {
+    test('连接建立后立刻停止，不再发送请求', () async {
+      var requests = 0;
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final sub = server.listen((c) {
+        c.listen((_) => requests++);
+      });
+      final tracer = RequestTracer(
+        ProbeRequest('http://127.0.0.1:${server.port}/'),
+        timeout: const Duration(seconds: 5),
+      );
+      final run = tracer.run();
+      tracer.cancel();
+      final trace = await run.timeout(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(requests, 0);
+      expect(
+        trace.hops.every((h) => h.error == null || h.error == '已停止'),
+        isTrue,
+      );
+      await sub.cancel();
+      await server.close();
+    });
+
+    test('非 ASCII 请求头在「请求与响应」中不乱码', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((r) async {
+        await r.drain<void>();
+        await r.response.close();
+      });
+      final trace = await RequestTracer(
+        ProbeRequest('http://127.0.0.1:${server.port}/', headers: 'X-Name: 值'),
+      ).run();
+      final har = jsonDecode(traceToHar(trace)) as Map;
+      final names = [
+        for (final h in har['log']['entries'][0]['request']['headers'] as List)
+          '${h['name']}: ${h['value']}',
+      ];
+      expect(names, contains('X-Name: 值'));
+      await server.close(force: true);
+    });
+  });
+
+  testWidgets('矮窗口打开瀑布图不会纵向溢出', (tester) async {
+    tester.view.physicalSize = const Size(980, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late HttpServer server;
+    await tester.runAsync(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.write('ok');
+        await request.response.close();
+      });
+    });
+    addTearDown(() => server.close(force: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ShellTheme.light(),
+        home: const Scaffold(body: RequestTraceTool()),
+      ),
+    );
+    await tester.enterText(
+      find.byType(TextField).first,
+      'http://127.0.0.1:${server.port}/',
+    );
+    await tester.tap(find.text('节点追踪'));
+    await tester.pump();
+    await tester.tap(find.text('多 IP 对比'));
+    await tester.pump();
+    final start = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '开始追踪'),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.sync(
+        start.onPressed!,
+      ).timeout(const Duration(seconds: 12));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('瀑布图'), findsOneWidget);
+    await tester.ensureVisible(find.text('瀑布图'));
+    await tester.tap(find.text('瀑布图'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('时间轴', skipOffstage: false), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
   });
 
   test('十六进制转储', () {

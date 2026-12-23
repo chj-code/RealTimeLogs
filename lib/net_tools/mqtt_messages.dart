@@ -54,8 +54,20 @@ class _MqttFeed extends StatefulWidget {
   final Map<String, String> aliases;
   final bool showTopics;
 
+  String? aliasOf(String topic) {
+    final exact = aliases[topic];
+    if (exact != null && exact.isNotEmpty) return exact;
+    for (final entry in aliases.entries) {
+      if (entry.value.isNotEmpty &&
+          MqttLiteClient.topicMatches(entry.key, topic)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
   String displayTopic(String topic) {
-    final alias = aliases[topic];
+    final alias = aliasOf(topic);
     if (showTopics || alias == null) return topic;
     final sn = showDeviceSn ? mqttDeviceCode(topic) : null;
     return sn == null ? alias : '$alias · $sn';
@@ -142,7 +154,7 @@ class _MqttFeedState extends State<_MqttFeed> {
       if (channels != null && !channels.matches(m.topic)) return false;
       return term.isEmpty ||
           m.topic.toLowerCase().contains(term) ||
-          (widget.aliases[m.topic]?.toLowerCase().contains(term) ?? false) ||
+          (widget.aliasOf(m.topic)?.toLowerCase().contains(term) ?? false) ||
           _body(m).toLowerCase().contains(term);
     }).toList();
   }
@@ -296,8 +308,16 @@ class _MqttFeedState extends State<_MqttFeed> {
 
   Widget _messageList(List<MqttLogEntry> rows, MqttLogEntry? latest) {
     // 取消跟随后，以原来的末条为滚动原点。新消息向下延伸，变高的 JSON 也不会挤走正在阅读的行。
-    final anchor = _anchor == null ? -1 : rows.lastIndexOf(_anchor!);
-    if (!_follow && anchor < 0) _anchor = rows.last;
+    var anchor = _anchor == null ? -1 : rows.lastIndexOf(_anchor!);
+    // 5000 条上限会挤掉取消跟随时的末条。改钉仍留在列表里最接近旧位置的一条，避免视口跳回最新。
+    if (!_follow &&
+        anchor < 0 &&
+        rows.isNotEmpty &&
+        (_anchor == null ||
+            !widget.messages.any((m) => identical(m, _anchor)))) {
+      _anchor = rows.first;
+      anchor = rows.lastIndexOf(_anchor!);
+    }
     final split = anchor < 0 ? rows.length : anchor + 1;
     Widget item(BuildContext context, MqttLogEntry m) => KeyedSubtree(
       key: ObjectKey(m),
@@ -702,23 +722,35 @@ class _HistoryDialogState extends State<_HistoryDialog> {
   final _rows = <MqttLogEntry>[];
   int? _before;
   bool _loading = false;
+  int _epoch = 0;
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(reset: true);
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool reset = false}) async {
+    if (!reset && _loading) return;
+    final epoch = reset ? ++_epoch : _epoch;
+    if (reset) {
+      _rows.clear();
+      _before = null;
+    }
     _loading = true;
     try {
-      final page = await widget.runs[_index].read(before: _before);
-      if (!mounted) return;
+      final index = _index;
+      final before = _before;
+      final page = await widget.runs[index].read(before: before);
+      if (!mounted || epoch != _epoch || index != _index) return;
       _rows.insertAll(0, page.rows);
       _before = page.before;
     } catch (e) {
       if (mounted) AppToast.show(context, '无法读取日志 · $e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (epoch == _epoch) {
+        _loading = false;
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -758,12 +790,8 @@ class _HistoryDialogState extends State<_HistoryDialog> {
                     onChanged: _loading
                         ? null
                         : (v) {
-                            setState(() {
-                              _index = v!;
-                              _rows.clear();
-                              _before = null;
-                            });
-                            _load();
+                            setState(() => _index = v!);
+                            _load(reset: true);
                           },
                   ),
                 ),
@@ -789,10 +817,12 @@ class _HistoryDialogState extends State<_HistoryDialog> {
                   )
                 else if ((_before ?? 0) > 0)
                   TextButton(
-                    onPressed: () {
-                      setState(() {});
-                      _load();
-                    },
+                    onPressed: _loading
+                        ? null
+                        : () {
+                            setState(() {});
+                            _load();
+                          },
                     child: const Text('加载更早记录'),
                   ),
               ],

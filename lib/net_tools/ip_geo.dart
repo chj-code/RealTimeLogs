@@ -804,15 +804,16 @@ class RouteAnalysis {
       final nextKey = public
           ? '${g.zone}|${g.isp}|${suspicious[i]}'
           : g.scope.label;
-      if (nextKey == key && tags[i] != '出境') {
+      var common = 0;
+      while (common < place.length &&
+          common < parts.length &&
+          place[common] == parts[common]) {
+        common++;
+      }
+      // 只合并同一地区的连续节点；跨省时另起一组，避免误报成首个省市。
+      if (nextKey == key && tags[i] != '出境' && common > 0) {
         count++;
-        var common = 0;
-        while (common < place.length &&
-            common < parts.length &&
-            place[common] == parts[common]) {
-          common++;
-        }
-        if (common > 0) place = place.sublist(0, common);
+        place = place.sublist(0, common);
       } else {
         flush();
         key = nextKey;

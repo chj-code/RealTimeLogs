@@ -68,4 +68,47 @@ void main() {
     expect(_left(tester, '成功') - _left(tester, '1'), closeTo(40, 2));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('相邻两列已窄于最小宽度时拖动不抛异常', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        const NetTable(
+          columns: ['甲', '乙', '丙'],
+          flex: [1, 1, 30],
+          rows: [
+            ['a', 'b', 'c'],
+          ],
+        ),
+      ),
+    );
+    final handle = find.byType(NetColumnHandle).first;
+    await tester.drag(handle, const Offset(40, 0));
+    await tester.drag(handle, const Offset(-40, 0));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('NetDropdown 可空类型可以选回 null（全部）', (tester) async {
+    String? picked = 'x';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => NetDropdown<String?>(
+              label: '筛选',
+              value: picked,
+              width: 200,
+              items: const {null: '全部', 'x': '项 X'},
+              onChanged: (v) => setState(() => picked = v),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(DropdownButtonFormField<String?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部').last);
+    await tester.pumpAndSettle();
+    expect(picked, isNull);
+  });
 }

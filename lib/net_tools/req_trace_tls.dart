@@ -214,9 +214,14 @@ abstract final class TlsHelloProbe {
         if (start + extLength > extEnd) break;
         if (extType == 0x002B && extLength == 2) {
           version = view.getUint16(start);
-        } else if (extType == 0x0010 && extLength > 3) {
+        } else if (extType == 0x0010 &&
+            extLength > 3 &&
+            3 + data[start + 2] <= extLength) {
           final n = data[start + 2];
-          alpn = ascii.decode(data.sublist(start + 3, start + 3 + n));
+          alpn = ascii.decode(
+            data.sublist(start + 3, start + 3 + n),
+            allowInvalid: true,
+          );
         }
         p = start + extLength;
       }

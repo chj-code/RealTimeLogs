@@ -392,8 +392,10 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
       _error = null;
       _selected = null;
       _target = null;
+      _geoError = null;
       _startedAt = DateTime.now();
     });
+    final locating = <Future<void>>[];
     try {
       final addresses = await InternetAddress.lookup(host);
       final target = addresses
@@ -416,7 +418,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
         if (hop.times.isEmpty) entry.stats.add(null);
         setState(() => _hops.add(entry));
         _resolveName(entry);
-        _locate(entry);
+        locating.add(_locate(entry));
         if (hop.address == target) break;
       }
       if (!mounted || generation != _generation) return;
@@ -431,7 +433,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
         );
         _hops.add(entry);
         _resolveName(entry);
-        _locate(entry);
+        locating.add(_locate(entry));
       }
     } catch (e) {
       if (mounted && generation == _generation) {
@@ -445,14 +447,15 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
       }
       return;
     }
+    // 报告和历史要带上归属地，先等离线定位完成；在线查询期间仍算追踪中，「停止」可用。
+    await Future.wait(locating.map((f) => f.catchError((Object _) {})));
+    if (_onlineGeo) await _lookupOnline();
     if (!mounted || generation != _generation) return;
     setState(() {
       _tracing = false;
       _selected = _hops.length - 1;
       _sampling = _monitor;
     });
-    if (_onlineGeo) await _lookupOnline();
-    if (!mounted || generation != _generation) return;
     ReportScope.read(
       context,
     )?.record('链路监测', _report(), run: _run, finished: !_sampling);
@@ -629,7 +632,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
 
   IpGeo? _geo(_Hop hop) {
     final offline = hop.offline;
-    if (offline == null) return null;
+    if (offline == null) return _onlineGeo ? hop.online : null;
     return IpGeoLookup.merge(offline, _onlineGeo ? hop.online : null);
   }
 
@@ -649,6 +652,7 @@ class _TraceMonitorToolState extends State<TraceMonitorTool> {
   }
 
   void _clear() => setState(() {
+    _generation++;
     _hops.clear();
     _samplesLog.rows.clear();
     _target = null;

@@ -252,8 +252,13 @@ class RequestTracer {
   }
 
   Future<RequestTrace> run() async {
-    _clock.start();
+    // 读取系统代理要启动子进程，不计入追踪耗时。
     trace.proxy = await systemProxy();
+    if (_cancelled) {
+      onUpdate?.call();
+      return trace;
+    }
+    _clock.start();
     var current = trace.request;
     try {
       while (true) {
@@ -370,7 +375,9 @@ class RequestTracer {
     final t0 = _now;
     double lap() => _now - t0;
     String ms(double v) => '${v.toStringAsFixed(1)} ms';
+    Future<void>? detail;
     try {
+      _check();
       _event(
         hop,
         TraceLayer.info,
@@ -396,7 +403,8 @@ class RequestTracer {
         _event(hop, TraceLayer.dns, '·', '目标是 IP 地址，跳过 DNS');
       } else {
         _event(hop, TraceLayer.dns, '→', '系统解析 ${uri.host}');
-        final detail = _dnsDetail(hop);
+        // 直接向 DNS 服务器查询与连接并行，不阻塞也不计入 TCP 连接耗时。
+        detail = _dnsDetail(hop);
         addresses = await InternetAddress.lookup(uri.host).timeout(timeout);
         _check();
         if (addresses.isEmpty) throw const SocketException('DNS 未返回可用地址');
@@ -410,8 +418,6 @@ class RequestTracer {
           '←',
           '系统解析结果 ${hop.dns.systemAddresses.join('、')}（${ms(hop.dnsMs!)}）',
         );
-        await detail;
-        _check();
       }
 
       hop.stage = 'TCP 连接';
@@ -434,7 +440,11 @@ class RequestTracer {
             error: null,
           ));
           hop.remoteAddress = address.address;
+          _socket = socket;
+          _check();
           break;
+        } on _Stopped {
+          rethrow;
         } catch (e) {
           _check();
           hop.connects.add((
@@ -588,12 +598,19 @@ class RequestTracer {
       _socket = null;
       hop.totalMs ??= lap();
     }
+    if (detail != null && !_cancelled) await detail;
     hop.cdn = CdnDetector.detect(hop.headers, cnames: hop.dns.cnames);
     if (hop.cdn!.vendor != null) {
       _event(hop, TraceLayer.info, '·', '识别到 ${hop.cdn!.summary}');
     }
     if (tlsProbe && hop.secure && hop.remoteAddress != null && !_cancelled) {
-      await _probeTls(hop);
+      // 额外的 TLS 探测不计入追踪耗时。
+      _clock.stop();
+      try {
+        await _probeTls(hop);
+      } finally {
+        _clock.start();
+      }
     }
   }
 
@@ -1100,7 +1117,9 @@ String traceToHar(RequestTrace trace) {
   final entries = <Map<String, dynamic>>[];
   for (final hop in trace.allHops) {
     final req = hop.request;
-    final head = latin1.decode(hop.requestHead).split('\r\n');
+    final head = utf8
+        .decode(hop.requestHead, allowMalformed: true)
+        .split('\r\n');
     final reqHeaders = [
       for (final line in head.skip(1))
         if (line.contains(':'))

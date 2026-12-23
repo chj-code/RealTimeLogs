@@ -56,7 +56,11 @@ class _Picker extends FilePickerPlatform {
     required String mimeType,
     String? dialogTitle,
     String? initialDirectory,
+    // 新版平台接口（4.5.0+）新增了 allowedExtensions 和 darwinOptions，
+    // 覆盖方法必须同时声明；旧版接口没有这两个参数，多声明不影响编译。
+    List<String>? allowedExtensions,
     Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
@@ -83,6 +87,20 @@ class _Memory extends NoteStore {
   Future<Note> save(Note draft) async {
     await wait?.future;
     if (fail) throw const FileSystemException('full');
+    final current = records[draft.id];
+    if (current != null && current.revision != draft.revision) {
+      final copy = Note(
+        id: 'conflict-${draft.id}',
+        title: '${draft.label}（冲突副本）',
+        text: draft.text,
+        format: draft.format,
+        language: draft.language,
+        pinned: draft.pinned,
+        revision: 1,
+      );
+      records[copy.id] = copy;
+      return copy;
+    }
     return records[draft.id] = Note(
       id: draft.id,
       title: draft.title,
@@ -846,6 +864,58 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('搜索标题或正文'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('页面销毁前保存未落盘正文，冲突后点开原稿读取磁盘版本', (t) async {
+    final store = _Memory();
+    await open(t, store);
+    await t.enterText(editor(), '本窗口');
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+    expect(store.records.values.single.text, '本窗口');
+
+    await open(t, store);
+    final title = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == '未命名笔记',
+    );
+    await t.enterText(title, '原稿');
+    expect(await t.state<NotePageState>(find.byType(NotePage)).flush(), isTrue);
+    final id = store.records.values.single.id;
+    store.records[id] = Note(
+      id: id,
+      title: '原稿',
+      text: '另一窗口',
+      revision: store.records[id]!.revision + 1,
+    );
+    await t.enterText(editor(), '本窗口再改');
+    expect(await t.state<NotePageState>(find.byType(NotePage)).flush(), isTrue);
+    await t.pumpAndSettle();
+    expect(find.textContaining('冲突副本'), findsWidgets);
+    await t.tap(find.text('原稿'));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(editor()).controller!.text, '另一窗口');
+
+    final locked = t.state<NotePageState>(find.byType(NotePage));
+    expect(await locked.flushAndLock(), isTrue);
+    await t.pump();
+    expect(t.widget<TextField>(editor()).readOnly, isTrue);
+    locked.unlock();
+    await t.pump();
+    expect(t.widget<TextField>(editor()).readOnly, isFalse);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('保存尚未结束时销毁页面，仍写入保存期间的新正文', (t) async {
+    final store = _Memory()..wait = Completer<void>();
+    await open(t, store);
+    await t.enterText(editor(), 'first');
+    await t.pump(const Duration(milliseconds: 350));
+    await t.enterText(editor(), 'second');
+    await t.pumpWidget(const SizedBox());
+    store.wait!.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 20));
+    expect(store.records.values.single.text, 'second');
   });
 
   testWidgets('图片以内容存储，PNG 分段编码后可解码，保留长图底部图片', (t) async {

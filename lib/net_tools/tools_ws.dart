@@ -315,13 +315,25 @@ class _WebSocketToolState extends State<WebSocketTool> {
       _repeat.cancel();
       if (error != null) _failure = error;
     });
-    if (_autoReconnect && !_userClosed) {
+    if (_autoReconnect && !_userClosed && _mode == _WsMode.client) {
       _note('5 秒后自动重连');
       _reconnect?.cancel();
       _reconnect = Timer(const Duration(seconds: 5), () {
-        if (mounted && !_open && !_userClosed) _start();
+        if (mounted &&
+            !_open &&
+            !_userClosed &&
+            _autoReconnect &&
+            _mode == _WsMode.client) {
+          _start();
+        }
       });
     }
+  }
+
+  void _cancelReconnect({bool user = true}) {
+    _reconnect?.cancel();
+    _reconnect = null;
+    if (user) _userClosed = true;
   }
 
   Map<String, String> get _headerMap => {
@@ -594,6 +606,12 @@ class _WebSocketToolState extends State<WebSocketTool> {
               icon: Icons.link_off,
               onPressed: _stop,
             )
+          : (_reconnect?.isActive ?? false)
+          ? NetButton(
+              label: '取消重连',
+              icon: Icons.link_off,
+              onPressed: () => setState(_cancelReconnect),
+            )
           : NetButton(
               label: _mode == _WsMode.client ? '连接' : '开始监听',
               icon: Icons.link,
@@ -606,7 +624,12 @@ class _WebSocketToolState extends State<WebSocketTool> {
           value: _mode,
           width: 136,
           items: const {_WsMode.client: '客户端', _WsMode.server: '本地服务端'},
-          onChanged: _open || _busy ? null : (v) => setState(() => _mode = v),
+          onChanged: _open || _busy
+              ? null
+              : (v) => setState(() {
+                  _cancelReconnect(user: false);
+                  _mode = v;
+                }),
         ),
         if (_mode == _WsMode.client)
           NetField(
@@ -1011,7 +1034,10 @@ class _WebSocketToolState extends State<WebSocketTool> {
             '断线自动重连',
             '异常断开后 5 秒重连，手动断开不重连',
             _autoReconnect,
-            (v) => setState(() => _autoReconnect = v),
+            (v) => setState(() {
+              _autoReconnect = v;
+              if (!v) _cancelReconnect(user: false);
+            }),
           ),
           check(
             '跳过证书校验',

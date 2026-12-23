@@ -193,7 +193,8 @@ class NetDropdown<T> extends StatelessWidget {
       onChanged: onChanged == null
           ? null
           : (value) {
-              if (value != null) onChanged!(value);
+              // T 可空时（如 TraceLayer?）null 是合法选项，例如「全部」。
+              if (value is T) onChanged!(value);
             },
     ),
   );
@@ -1067,8 +1068,9 @@ class _NetColumnResizeState extends State<NetColumnResize> {
     final total = _weights.fold<double>(0, (s, w) => s + w);
     final min = widget.minWidth * total / width;
     final left = _weights[boundary], right = _weights[boundary + 1];
+    if (width <= 0 || left + right <= 2 * min) return;
     final delta = (dx * total / width).clamp(min - left, right - min);
-    if (delta == 0 || left + right < 2 * min) return;
+    if (delta == 0) return;
     setState(() {
       _weights[boundary] = left + delta;
       _weights[boundary + 1] = right - delta;

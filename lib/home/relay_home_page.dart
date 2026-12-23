@@ -436,12 +436,22 @@ class _RelayHomePageState extends State<RelayHomePage>
     return false;
   }
 
+  Future<bool> _lockNotes() async {
+    final page = _notesKey.currentState;
+    if (page == null || await page.flushAndLock()) return true;
+    if (mounted) {
+      _openTab(ConsolePanel.notes);
+      _notify('笔记尚未保存，请重试或复制正文后再关闭窗口');
+    }
+    return false;
+  }
+
   bool _closingWindow = false;
   @override
   void onWindowClose() async {
     if (_closingWindow) return;
     _closingWindow = true;
-    if (!await _saveNotes()) {
+    if (!await _lockNotes()) {
       _closingWindow = false;
       return;
     }
@@ -451,13 +461,27 @@ class _RelayHomePageState extends State<RelayHomePage>
     // 解除拦截后真正关闭；destroy 比 close 更彻底，确保进程随之退出。
     unawaited(() async {
       try {
-        await _deviceLogKey.currentState?.flushOnClose();
+        try {
+          await _deviceLogKey.currentState?.flushOnClose();
+        } catch (error) {
+          ConsoleLog.w('device-log', '退出时保存串口设置失败', data: error);
+        }
+        final notes = _notesKey.currentState;
+        if (notes != null && !await notes.flush()) {
+          throw StateError('笔记尚未保存');
+        }
+        if (AppFeatures.netTools) await MqttArchive.shared.flush();
+        await windowManager.setPreventClose(false);
+        await windowManager.destroy();
       } catch (error) {
-        ConsoleLog.w('device-log', '退出时保存串口设置失败', data: error);
+        ConsoleLog.w('window', '关闭窗口失败', data: error);
+        _notesKey.currentState?.unlock();
+        _closingWindow = false;
+        if (mounted) _notify('关闭窗口失败，请重试');
+        try {
+          await windowManager.setPreventClose(true);
+        } catch (_) {}
       }
-      if (AppFeatures.netTools) await MqttArchive.shared.flush();
-      await windowManager.setPreventClose(false);
-      await windowManager.destroy();
     }());
   }
 

@@ -193,10 +193,14 @@ abstract final class NetSystem {
     } else if (_isV6(host)) {
       exe = 'traceroute6';
       args = ['-n', '-q', '1', '-w', '1', '-m', '$maxHops', host];
-    } else if (tcpPort != null && supportsTcpTrace) {
+    } else if (tcpPort != null &&
+        supportsTcpTrace &&
+        InternetAddress.tryParse(host)?.isLoopback != true) {
       exe = 'traceroute';
       args = [
         '-n',
+        // -e 固定目的端口；否则 BSD traceroute 每跳递增端口，只放行目标端口的防火墙会丢弃探测。
+        '-e',
         '-P',
         'tcp',
         '-p',
@@ -217,9 +221,17 @@ abstract final class NetSystem {
     processes?._track(process);
     AppProcessRegistry.instance.register(process, 'traceroute');
     final stderr = StringBuffer();
-    final errSub = process.stderr
-        .transform(systemEncoding.decoder)
-        .listen(stderr.write);
+    var unsupported = false;
+    final errSub = process.stderr.transform(systemEncoding.decoder).listen((
+      text,
+    ) {
+      stderr.write(text);
+      // 回环和部分 VPN 隧道接口（DLT_NULL）无法解析 TCP 探测包，会白等满所有跳数。
+      if (text.contains('cannot process TCP packet')) {
+        unsupported = true;
+        process.kill();
+      }
+    });
     var silent = 0;
     var seenReply = false;
     try {
@@ -242,6 +254,14 @@ abstract final class NetSystem {
         const Duration(milliseconds: 300),
         onTimeout: () => 0,
       );
+      if (unsupported && !seenReply) {
+        throw ProcessException(
+          exe,
+          args,
+          '该网络接口（如 VPN 隧道）不支持 TCP 探测，请关闭节点追踪或改用 ICMP',
+          code,
+        );
+      }
       if (code != 0 && !seenReply) {
         final message = stderr.toString().trim();
         if (message.isNotEmpty && !message.startsWith('traceroute to')) {

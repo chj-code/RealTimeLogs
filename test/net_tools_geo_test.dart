@@ -319,6 +319,12 @@ void main() {
     expect(a.summary, contains('[出境] 香港 CTHKI ×2 → United States'));
     expect(a.summary, contains('共 8 跳（1 跳无响应）'));
     expect(a.summary, contains('第 7 跳 +142 ms'));
+    final crossProvince = RouteAnalysis.of([
+      RouteNode(1, '14.153.255.1', 3, cn('广东省', '深圳市')),
+      RouteNode(2, '101.95.1.1', 28, cn('上海市', '上海市')),
+    ]);
+    expect(crossProvince.summary, isNot(contains('广东 深圳 电信 ×2')));
+    expect(crossProvince.summary, contains('上海'));
     final merged = RouteAnalysis.of([
       RouteNode(1, '14.153.255.1', 3, cn('广东省', '深圳市')),
       RouteNode(2, '14.147.203.25', 3, cn('广东省', '广州市')),

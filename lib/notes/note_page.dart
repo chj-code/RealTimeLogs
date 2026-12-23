@@ -66,9 +66,11 @@ class NotePageState extends State<NotePage> {
   });
   bool _loaded = false,
       _busy = false,
+      _locked = false,
       _dirty = false,
       _trash = false,
       _sidebar = true;
+  bool get _frozen => _busy || _locked;
   String? _problem;
   int _match = -1;
   List<Match> _hits = [];
@@ -113,6 +115,8 @@ class NotePageState extends State<NotePage> {
     _life.dispose();
     _saveTimer?.cancel();
     _previewTimer?.cancel();
+    // 关窗保存之后到销毁之前仍可能有输入；销毁时再落盘一次。
+    unawaited(flush());
     _cursors.dispose();
     _body.dispose();
     _title.dispose();
@@ -129,6 +133,7 @@ class NotePageState extends State<NotePage> {
   }
 
   void _changed({bool body = false}) {
+    if (_locked) return;
     _edit++;
     if (body) {
       _beforeFormat = null;
@@ -154,17 +159,37 @@ class NotePageState extends State<NotePage> {
     return _writing = _write().whenComplete(() => _writing = null);
   }
 
+  /// 关窗流程保存成功后锁住编辑，避免销毁前的新输入来不及落盘。
+  Future<bool> flushAndLock() async {
+    _locked = true;
+    if (mounted) setState(() {});
+    final ok = await flush();
+    if (!ok) unlock();
+    return ok;
+  }
+
+  void unlock() {
+    if (!_locked) return;
+    _locked = false;
+    if (mounted) setState(() {});
+  }
+
   Future<bool> _write() async {
     try {
       while (_dirty) {
         final version = _edit, pending = _note;
         final saved = await _store.save(pending);
-        if (!mounted) return true;
         final conflict = saved.id != pending.id;
         final newer = _edit != version;
-        if (conflict) _tell('另一窗口已修改原笔记，当前内容已另存为冲突副本');
-        _items.removeWhere((n) => n.id == saved.id);
-        _items.insert(0, saved);
+        if (conflict && mounted) {
+          _tell('另一窗口已修改原笔记，当前内容已另存为冲突副本');
+          await _reloadOriginal(pending.id);
+        }
+        if (mounted) {
+          _items.removeWhere((n) => n.id == saved.id);
+          _items.insert(0, saved);
+        }
+        // 页面销毁后仍要把保存期间的新输入写完，且不能再碰已释放的输入框。
         _note = newer
             ? saved.change(
                 title: conflict && _note.title == pending.title
@@ -176,11 +201,13 @@ class NotePageState extends State<NotePage> {
                 pinned: _note.pinned,
               )
             : saved;
-        if (_title.text != _note.title) _title.text = _note.title;
+        if (mounted && _title.text != _note.title) _title.text = _note.title;
         _dirty = newer;
-        setState(() {
-          _problem = null;
-        });
+        if (mounted) {
+          setState(() {
+            _problem = null;
+          });
+        }
       }
       return true;
     } catch (e) {
@@ -285,6 +312,8 @@ class NotePageState extends State<NotePage> {
       if (saved.id != target.id) {
         _tell('原笔记有变更，已保留副本，请刷新后重试');
         _items.insert(0, saved);
+        await _reloadOriginal(target.id);
+        if (mounted) setState(() {});
         return;
       }
       _items.removeWhere((e) => e.id == saved.id);
@@ -302,6 +331,21 @@ class NotePageState extends State<NotePage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _reloadOriginal(String id) async {
+    try {
+      final data = await _store.load();
+      if (!mounted) return;
+      final disk = data.notes.where((n) => n.id == id).firstOrNull;
+      if (disk == null) return;
+      final index = _items.indexWhere((n) => n.id == id);
+      if (index >= 0) {
+        _items[index] = disk;
+      } else {
+        _items.add(disk);
+      }
+    } catch (_) {}
   }
 
   void _find() {
@@ -746,7 +790,7 @@ class NotePageState extends State<NotePage> {
           expands: true,
           maxLines: null,
           minLines: null,
-          readOnly: _busy,
+          readOnly: _frozen,
           keyboardType: TextInputType.multiline,
           autocorrect: false,
           enableSuggestions: false,
@@ -799,7 +843,7 @@ class NotePageState extends State<NotePage> {
     position: PopupMenuPosition.under,
     popUpAnimationStyle: AnimationStyle.noAnimation,
     onSelected: (format) {
-      if (_note.format == format) return;
+      if (_locked || _note.format == format) return;
       _note = _note.change(format: format);
       _body.configure(_note);
       if (format == NoteFormat.code) _mode = _Mode.edit;
@@ -864,7 +908,7 @@ class NotePageState extends State<NotePage> {
               child: TextField(
                 key: ValueKey('title-${_note.id}'),
                 controller: _title,
-                readOnly: _busy,
+                readOnly: _frozen,
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
@@ -885,10 +929,12 @@ class NotePageState extends State<NotePage> {
             _icon(
               _note.pinned ? '取消置顶' : '置顶笔记',
               _note.pinned ? Icons.push_pin : Icons.push_pin_outlined,
-              () {
-                _note = _note.change(pinned: !_note.pinned);
-                _changed();
-              },
+              _locked
+                  ? null
+                  : () {
+                      _note = _note.change(pinned: !_note.pinned);
+                      _changed();
+                    },
               selected: _note.pinned,
             ),
             _icon(
@@ -921,6 +967,7 @@ class NotePageState extends State<NotePage> {
                   position: PopupMenuPosition.under,
                   popUpAnimationStyle: AnimationStyle.noAnimation,
                   onSelected: (language) {
+                    if (_locked) return;
                     _note = _note.change(language: language);
                     _body.configure(_note);
                     _focusArticle();

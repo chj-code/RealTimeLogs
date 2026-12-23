@@ -790,6 +790,165 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     expect(tester.takeException(), isNull);
   });
+  testWidgets('通配别名用于消息和搜索，历史翻页不重复，锚点淘汰不跳回最新', (tester) async {
+    late ServerSocket server;
+    late Socket peer;
+    final subscribed = <String>[];
+    await tester.runAsync(() async {
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((socket) {
+        peer = socket;
+        final buf = <int>[];
+        socket.listen((data) {
+          buf.addAll(data);
+          while (buf.length >= 2 && buf.length >= buf[1] + 2) {
+            final packet = buf.sublist(0, buf[1] + 2);
+            buf.removeRange(0, packet.length);
+            if (packet.first == 16) socket.add([32, 2, 0, 0]);
+            if (packet.first == 130) {
+              socket.add([144, 3, packet[2], packet[3], 0]);
+              subscribed.add(utf8.decode(packet.sublist(6, packet.length - 1)));
+            }
+          }
+        });
+      });
+    });
+    addTearDown(() async {
+      peer.destroy();
+      await server.close();
+    });
+    final fixture = await _mount(
+      tester,
+      port: server.port,
+      topics: const ['device/+/up/ack'],
+    );
+    final config = jsonDecode(fixture.file.readAsStringSync());
+    config['connections'].single['subs'] = [
+      {'topic': 'device/+/up/ack', 'alias': '确认别名'},
+    ];
+    fixture.file.writeAsStringSync(jsonEncode(config));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(fixture.root);
+    await tester.pumpAndSettle();
+    final connect = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '连接'),
+    );
+    await tester.runAsync(() async {
+      connect.onPressed!();
+      for (var i = 0; i < 40 && subscribed.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final topic = utf8.encode('device/SN1/up/ack');
+      final body = utf8.encode('ack-body');
+      peer.add([
+        48,
+        2 + topic.length + body.length,
+        0,
+        topic.length,
+        ...topic,
+        ...body,
+      ]);
+      await peer.flush();
+    });
+    for (var i = 0; i < 40 && find.text('ack-body').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('确认别名'), findsWidgets);
+    expect(find.text('device/SN1/up/ack'), findsNothing);
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '搜索频道或内容',
+      ),
+      '确认别名',
+    );
+    await tester.pump();
+    expect(find.text('ack-body'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('mqtt-follow')));
+    await tester.pump();
+    expect(
+      tester.widget<Checkbox>(find.byKey(const ValueKey('mqtt-follow'))).value,
+      isFalse,
+    );
+    for (var start = 0; start < 5000; start += 100) {
+      await tester.runAsync(() async {
+        final topic = utf8.encode('device/SN1/up/ack');
+        for (var i = start; i < start + 100; i++) {
+          final body = utf8.encode('flood-$i');
+          peer.add([
+            48,
+            2 + topic.length + body.length,
+            0,
+            topic.length,
+            ...topic,
+            ...body,
+          ]);
+        }
+        await peer.flush();
+      });
+      await tester.pump();
+    }
+    for (
+      var i = 0;
+      i < 80 && find.text('ack-body').evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('ack-body'), findsNothing);
+    expect(
+      tester.widget<Checkbox>(find.byKey(const ValueKey('mqtt-follow'))).value,
+      isFalse,
+    );
+    expect(find.text('最新'), findsNothing);
+    expect(find.text('flood-4999'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('历史日志连续翻页不会重复插入同一页', (tester) async {
+    final fixture = await _mount(tester);
+    final run = fixture.archive.start('翻页');
+    for (var i = 0; i < 260; i++) {
+      fixture.archive.add(run, MqttLogEntry.note('hist-$i'));
+    }
+    await _flushHistory(tester, fixture.archive);
+    await tester.tap(find.widgetWithText(TextButton, '历史日志'));
+    for (
+      var i = 0;
+      i < 40 && find.textContaining('已加载 250 条').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.textContaining('已加载 250 条'), findsOneWidget);
+    final more = find.text('加载更早记录');
+    await tester.tap(more);
+    await tester.tap(more);
+    for (
+      var i = 0;
+      i < 40 && find.textContaining('已加载 260 条').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.textContaining('已加载 260 条'), findsOneWidget);
+    expect(find.textContaining('已加载 270 条'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('跨批次订阅、自动重连恢复、暂停频道、取消重连与同轮历史', (tester) async {
     late ServerSocket server;
     final peers = <Socket>[];

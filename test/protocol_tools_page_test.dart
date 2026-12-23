@@ -8,6 +8,7 @@ import 'package:flutter_app_console/net_tools/net_ui.dart';
 import 'package:flutter_app_console/net_tools/protocol_tools_page.dart';
 import 'package:flutter_app_console/net_tools/tools_debug.dart';
 import 'package:flutter_app_console/net_tools/tools_mqtt.dart';
+import 'package:flutter_app_console/app_support_paths.dart';
 import 'package:flutter_app_console/net_tools/tools_ws.dart';
 import 'package:flutter_app_console/ui/shell_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -203,6 +204,156 @@ void main() {
     expect(find.text('关闭'), findsOneWidget);
     await tester.tap(find.text('关闭'));
     await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('等待自动重连时可取消，关闭开关或改模式后不会重连', (tester) async {
+    tester.view.physicalSize = const Size(1100, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late HttpServer server;
+    var connections = 0;
+    final sockets = <WebSocket>[];
+    await tester.runAsync(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        connections++;
+        sockets.add(socket);
+      });
+    });
+    addTearDown(() async {
+      for (final socket in sockets) {
+        await socket.close();
+      }
+      await server.close(force: true);
+    });
+    final config = AppSupportPaths.file('net_tools_ws.json');
+    if (config.existsSync()) config.deleteSync();
+    addTearDown(() {
+      if (config.existsSync()) config.deleteSync();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ShellTheme.light(),
+        home: const Scaffold(body: WebSocketTool()),
+      ),
+    );
+    await tester.enterText(
+      find.byType(TextField).first,
+      'ws://127.0.0.1:${server.port}',
+    );
+    await tester.tap(find.text('选项'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('断线自动重连'));
+    await tester.pump();
+    final connect = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '连接'),
+    );
+    await tester.runAsync(() async {
+      connect.onPressed!();
+      for (var i = 0; i < 40 && connections == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    for (
+      var i = 0;
+      i < 40 && find.textContaining('已连接').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.textContaining('已连接'), findsWidgets);
+    await tester.runAsync(() async {
+      await sockets.single.close();
+    });
+    for (var i = 0; i < 40 && find.text('等待自动重连').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('等待自动重连'), findsOneWidget);
+    expect(find.text('取消重连'), findsOneWidget);
+    await tester.tap(find.text('取消重连'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(connections, 1);
+    expect(find.text('连接'), findsOneWidget);
+
+    final again = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '连接'),
+    );
+    await tester.runAsync(() async {
+      again.onPressed!();
+      for (var i = 0; i < 40 && connections < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    for (
+      var i = 0;
+      i < 40 && find.textContaining('已连接').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.runAsync(() async {
+      await sockets.last.close();
+    });
+    for (var i = 0; i < 40 && find.text('等待自动重连').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.tap(find.text('断线自动重连'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(connections, 2);
+
+    await tester.tap(find.text('断线自动重连'));
+    await tester.pump();
+    final third = tester.widget<NetButton>(
+      find.widgetWithText(NetButton, '连接'),
+    );
+    await tester.runAsync(() async {
+      third.onPressed!();
+      for (var i = 0; i < 40 && connections < 3; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    for (
+      var i = 0;
+      i < 40 && find.textContaining('已连接').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.runAsync(() async {
+      await sockets.last.close();
+    });
+    for (var i = 0; i < 40 && find.text('等待自动重连').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.tap(find.text('客户端'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本地服务端').last);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    expect(connections, 3);
+    expect(find.textContaining('监听中'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

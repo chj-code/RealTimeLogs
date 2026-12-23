@@ -345,7 +345,10 @@ class _CompareToolState extends State<CompareTool> {
     );
   }
 
-  Widget _table(bool ready) {
+  Widget _table(bool ready) =>
+      LayoutBuilder(builder: (context, box) => _tableBody(ready, box.maxWidth));
+
+  Widget _tableBody(bool ready, double maxWidth) {
     final colors = Theme.of(context).colorScheme;
     final tables = _results.map((e) => e.rows()).toList();
     final metrics = tables.first.keys.toList();
@@ -354,7 +357,10 @@ class _CompareToolState extends State<CompareTool> {
         item.warning ? <String, TimingValue>{} : item.times,
     ];
     const differences = {'结果', '解析地址', '证书校验', '证书到期', '证书主题', '颁发者'};
-    final labelWidth = _labelWidth;
+    // 窗口缩窄后，对比项列不能盖住全部环境列。
+    final labelWidth = _labelWidth
+        .clamp(72.0, max(72.0, maxWidth - 160))
+        .toDouble();
 
     Widget row(String metric, {bool header = false}) {
       final highlight =
