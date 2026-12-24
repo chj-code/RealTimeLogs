@@ -325,14 +325,22 @@ void main() {
       final chain = HttpChain(
         ProbeRequest('http://127.0.0.1:${server.port}/slow'),
       );
-      server.listen((request) {
+      // 服务端收到请求时，客户端的 flush 可能还没返回（Windows 上常见），
+      // 要等客户端进入「等待响应首字节」再停止。
+      final waiting = Completer<void>();
+      server.listen((request) async {
+        await waiting.future;
         if (stop) attempt.cancel();
       });
       final limit = Duration(milliseconds: stop ? 3000 : 600);
       await expectLater(
         attempt.run(
           limit,
-          () => chain.run(attempt, const Duration(seconds: 4), (_) {}),
+          () => chain.run(attempt, const Duration(seconds: 4), (t) {
+            if (t.stage == '等待响应首字节' && !waiting.isCompleted) {
+              waiting.complete();
+            }
+          }),
         ),
         throwsA(stop ? isA<StateError>() : isA<TimeoutException>()),
       );

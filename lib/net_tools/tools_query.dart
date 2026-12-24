@@ -49,10 +49,11 @@ class _DnsToolState extends State<DnsTool> {
   ]);
   bool get _busy => _batch.busy;
   String _output = '';
+  final _commands = NetProcesses();
   @override
   void initState() {
     super.initState();
-    NetSystem.dnsServers().then((servers) {
+    NetSystem.dnsServers(processes: _commands).then((servers) {
       if (!mounted) return;
       setState(() {
         _servers = servers;
@@ -65,6 +66,7 @@ class _DnsToolState extends State<DnsTool> {
 
   @override
   void dispose() {
+    _commands.stop();
     _batch.dispose();
     _name.dispose();
     _server.dispose();

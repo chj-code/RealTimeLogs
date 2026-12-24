@@ -31,11 +31,18 @@ class _LocalInfoToolState extends State<LocalInfoTool> {
   bool _publicBusy = false;
   bool _wifiBusy = false;
   String? _error;
+  final _commands = NetProcesses();
 
   @override
   void initState() {
     super.initState();
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    _commands.stop();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -46,8 +53,8 @@ class _LocalInfoToolState extends State<LocalInfoTool> {
     try {
       final results = await Future.wait([
         NetworkInterface.list(includeLinkLocal: true),
-        NetSystem.defaultGateway(),
-        NetSystem.dnsServers(),
+        NetSystem.defaultGateway(processes: _commands),
+        NetSystem.dnsServers(processes: _commands),
       ]);
       if (!mounted) return;
       setState(() {

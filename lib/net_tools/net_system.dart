@@ -8,6 +8,7 @@ import 'net_parsers.dart';
 /// 仅管理本轮启动的系统命令。停止期间刚启动成功的进程也一并结束。
 class NetProcesses {
   final _children = <Process>{};
+  final _onStop = <void Function()>{};
   bool _stopped = false;
   void _track(Process child) {
     if (_stopped) {
@@ -24,6 +25,10 @@ class NetProcesses {
       child.kill();
     }
     _children.clear();
+    for (final callback in _onStop.toList()) {
+      callback();
+    }
+    _onStop.clear();
   }
 }
 
@@ -54,13 +59,29 @@ abstract final class NetSystem {
     processes?._track(process);
     final out = process.stdout.transform(systemEncoding.decoder).join();
     final err = process.stderr.transform(systemEncoding.decoder).join();
-    final code = await process.exitCode.timeout(
-      timeout,
-      onTimeout: () {
-        process.kill();
-        return -1;
-      },
-    );
+    final exit = Completer<int>();
+    late final Timer timer;
+    late final void Function() abort;
+    // stop() 要同步取消超时计时器：页面销毁时进程退出事件可能还没送达。
+    void finish(int code) {
+      if (exit.isCompleted) return;
+      timer.cancel();
+      processes?._onStop.remove(abort);
+      exit.complete(code);
+    }
+
+    abort = () {
+      process.kill();
+      finish(-1);
+    };
+    timer = Timer(timeout, abort);
+    if (processes?._stopped ?? false) {
+      abort();
+    } else {
+      processes?._onStop.add(abort);
+    }
+    process.exitCode.then(finish);
+    final code = await exit.future;
     return ProcessResult(process.pid, code, await out, await err);
   }
 
@@ -296,25 +317,29 @@ abstract final class NetSystem {
     return NetParsers.arp(result.stdout as String);
   }
 
-  static Future<String?> defaultGateway() async {
+  static Future<String?> defaultGateway({NetProcesses? processes}) async {
     try {
       final result = Platform.isWindows
-          ? await _run('route', ['print', '-4', '0.0.0.0'])
-          : await _run('route', ['-n', 'get', 'default']);
+          ? await _run('route', [
+              'print',
+              '-4',
+              '0.0.0.0',
+            ], processes: processes)
+          : await _run('route', ['-n', 'get', 'default'], processes: processes);
       return NetParsers.defaultGateway(result.stdout as String);
     } catch (_) {
       return null;
     }
   }
 
-  static Future<List<String>> dnsServers() async {
+  static Future<List<String>> dnsServers({NetProcesses? processes}) async {
     try {
       if (Platform.isWindows) {
         final result = await _run('powershell', [
           '-NoProfile',
           '-Command',
           '(Get-DnsClientServerAddress -AddressFamily IPv4).ServerAddresses',
-        ]);
+        ], processes: processes);
         return NetParsers.nameservers(result.stdout as String);
       }
       return NetParsers.nameservers(
