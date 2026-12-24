@@ -31,24 +31,34 @@ jobs:
           channel: 'stable'
           cache: true
 
+      # pubspec.lock 记录的是国内镜像地址，pub 遇到与当前源不同的地址会忽略锁文件并升级依赖。
+      # 换成 pub.dev 地址后按锁定版本和 sha256 安装，版本或内容不一致时直接失败。
+      - name: Install locked dependencies
+        shell: pwsh
+        run: |
+          (Get-Content pubspec.lock -Raw).Replace('https://pub.flutter-io.cn', 'https://pub.dev') |
+            Set-Content pubspec.lock -NoNewline -Encoding utf8NoBOM
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Check serial console and collaboration in Windows release mode
         shell: pwsh
         run: >-
-          flutter test --dart-define=WORKSPACE_TOOLS_DISABLED=true
+          ./tool/windows/test.ps1
           test/windows_logs_only_test.dart test/translation_paths_test.dart
           test/protocol_tools_page_test.dart test/console_log_store_test.dart
 
       - name: Check desktop input, clipboard and focus switching
         shell: pwsh
         run: >-
-          flutter test --no-pub --dart-define=WORKSPACE_TOOLS_DISABLED=true
+          ./tool/windows/test.ps1
           test/net_input_test.dart test/desktop_editing_test.dart test/notes_test.dart
           test/net_history_test.dart test/probe_log_test.dart
 
       - name: Check MQTT subscriptions, reconnect, history and clipboard
         shell: pwsh
         run: >-
-          flutter test --no-pub --dart-define=WORKSPACE_TOOLS_DISABLED=true
+          ./tool/windows/test.ps1
           test/mqtt_regression_test.dart test/mqtt_panel_test.dart test/net_tools_lan_mqtt_test.dart
 
       - name: Build Windows package
