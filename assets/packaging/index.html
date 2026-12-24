@@ -431,6 +431,45 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
 :root[data-theme=dark] dialog::backdrop{background:color-mix(in srgb,#000 72%, transparent)}
 :root[data-theme=light] dialog::backdrop{background:color-mix(in srgb,#152033 48%, transparent)}
 #diffDialog,#previewDialog{width:min(720px,94vw)}
+#iotDialog{width:min(980px,95vw);height:min(86vh,900px);max-height:min(86vh,900px)}
+.iot-top{position:sticky;top:0;z-index:3;background:color-mix(in srgb,var(--panel) 88%, var(--panel2));border-bottom:1px solid var(--line-soft)}
+.iot-top .dialogHead{position:static;border-bottom:none;padding-bottom:6px}
+.iot-bar{display:grid;gap:8px;padding:0 16px 12px}
+.iot-path{margin:0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.iot-chips{display:flex;flex-wrap:wrap;gap:6px}
+.iot-chips button{display:inline-flex;align-items:baseline;gap:6px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--panel2);border-color:var(--line-soft)}
+.iot-chips button small{font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.iot-chips button[aria-selected="true"]{color:var(--accent);background:var(--accent-bg);border-color:var(--accent)}
+.iot-chips button[aria-selected="true"] small{color:inherit}
+.iot-tools{display:flex;gap:8px}
+.iot-tools input{flex:1;min-width:0}
+.iot-tools select{flex:none;width:auto}
+.iot-picks{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.iot-picks .muted{font-size:12px;margin-right:2px}
+.iot-picks button{padding:4px 9px;font-size:12px}
+#iotList{display:grid;gap:6px}
+.iot-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;align-items:center;gap:10px;
+  padding:8px 10px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel);cursor:pointer}
+.iot-row:hover{border-color:color-mix(in srgb,var(--accent) 35%, var(--line))}
+.iot-row.picked{border-color:var(--accent);background:var(--accent-bg)}
+.iot-row input{margin:0}
+.iot-kind{min-width:52px;justify-content:center;text-transform:uppercase}
+.iot-kind.k-ipa{color:#2f7cf6;border-color:color-mix(in srgb,#2f7cf6 35%, var(--line))}
+.iot-kind.k-apk,.iot-kind.k-aab{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%, var(--line))}
+.iot-main{min-width:0}
+.iot-name{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;min-width:0}
+.iot-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iot-meta{margin-top:2px;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iot-time{font-size:12px;color:var(--muted);white-space:nowrap;text-align:right}
+.iot-size{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:64px;text-align:right}
+.iot-ops{display:flex;gap:6px}
+.iot-ops button{padding:4px 9px;font-size:12px}
+.iot-empty{padding:28px 10px;text-align:center;color:var(--muted)}
+.iot-actions .muted{flex:1;min-width:0}
+#iotDelete.armed{color:#fff;background:var(--bad);border-color:var(--bad)}
+.iot-ops button.armed{color:#fff;background:var(--bad);border-color:var(--bad)}
+#iotNotice.ok{color:var(--good)}
+#iotNotice.warn{color:var(--warn)}
 .dialogHead{
   display:flex;align-items:center;gap:10px;
   position:sticky;top:0;z-index:2;margin:0;padding:12px 14px 12px 16px;
@@ -689,6 +728,7 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
       <div class="card-head">
         <span class="head-kicker">历史</span>
         <h3>历史打包</h3>
+        <button type="button" id="openIot" title="查看、定位与清理项目 build_iot 目录下的安装包、日志、报告和符号">管理 build_iot</button>
       </div>
       <p class="hint">查看过往结果与产物；不会重新构建，也不会改掉当前配置。</p>
       <div id="historyList"></div>
@@ -825,6 +865,46 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
   <div class="dialog-body">
     <p class="hint">仅预览当前配置将执行的命令，保存在内存中，不会写入下方任务进度日志，也不会落盘。</p>
     <pre id="previewBody" aria-label="命令预览内容"></pre>
+  </div>
+</dialog>
+<dialog id="iotDialog" aria-labelledby="iotTitle">
+  <div class="iot-top">
+    <div class="dialogHead">
+      <h3 id="iotTitle">build_iot 内容管理</h3>
+      <button type="button" id="iotRefresh">刷新</button>
+      <button type="button" id="iotOpenRoot">打开目录</button>
+      <button type="button" class="dialog-close" id="closeIot" aria-label="关闭" title="关闭">×</button>
+    </div>
+    <div class="iot-bar">
+      <p class="iot-path" id="iotPath"></p>
+      <div class="iot-chips" id="iotChips" role="tablist" aria-label="按类别筛选"></div>
+      <div class="iot-tools">
+        <input id="iotSearch" type="search" autofocus placeholder="搜索文件名、版本、环境、分支、说明" aria-label="搜索">
+        <select id="iotSort" aria-label="排序">
+          <option value="new">最新在前</option>
+          <option value="old">最旧在前</option>
+          <option value="size">最大在前</option>
+          <option value="name">按名称</option>
+        </select>
+      </div>
+      <div class="iot-picks">
+        <span class="muted">快速选择（当前列表）</span>
+        <button type="button" data-iot-pick="old7">7 天前</button>
+        <button type="button" data-iot-pick="old30">30 天前</button>
+        <button type="button" data-iot-pick="keep3">安装包每类保留最新 3 个</button>
+        <button type="button" data-iot-pick="junk">孤立记录与残留</button>
+        <button type="button" data-iot-pick="none">清空选择</button>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-body">
+    <div id="iotNotice" class="notice hidden" role="status"></div>
+    <div id="iotList" aria-live="polite"></div>
+  </div>
+  <div class="dialog-actions iot-actions">
+    <label class="check"><input type="checkbox" id="iotAll">全选当前列表</label>
+    <span class="muted" id="iotSelInfo"></span>
+    <button type="button" id="iotDelete" class="danger">删除所选</button>
   </div>
 </dialog>
 
@@ -1094,6 +1174,8 @@ function busy(){
   $('retry').disabled=locked||(offline&&!!S.running);
   $('retry').textContent=!S.root?'选择项目':offline?'重新连接':'重试';
   $('cancel').disabled=locked||!S.running;
+  $('openIot').disabled=!S.root;
+  if($('iotDialog').open)syncIotFooter();
   $('approve').disabled=locked||offline;
   $('decline').disabled=locked;
   $('closeConfirm').disabled=locked;
@@ -2241,6 +2323,251 @@ $('openHistory').onclick=()=>{
 };
 $('openResult').onclick=()=>openResultDialog();
 $('closeResult').onclick=()=>{resultContext=null;$('resultDialog').close()};
+
+/* ---------- build_iot 内容管理 ---------- */
+const IOT_CATS=[
+  ['all','全部',()=>true],
+  ['ipa','IPA',i=>i.category==='package'&&i.kind==='ipa'],
+  ['apk','APK',i=>i.category==='package'&&i.kind==='apk'],
+  ['aab','AAB',i=>i.category==='package'&&i.kind==='aab'],
+  ['logs','日志',i=>i.category==='logs'],
+  ['reports','报告',i=>i.category==='reports'],
+  ['symbols','符号',i=>i.category==='symbols'],
+  ['junk','孤立记录与残留',i=>i.category==='orphan'||i.category==='partial'],
+  ['other','其它',i=>i.category==='other'],
+];
+const IOT_CHANNEL={internal:'内测',beta:'Beta',release:'正式',debug:'Debug'};
+const iot={data:null,cat:'all',picked:new Set(),armed:null,armTimer:null,loading:false};
+function fmtBytes(n){
+  n=Number(n)||0;
+  if(n<1024)return n+' B';
+  const units=['KB','MB','GB','TB'];let i=-1;
+  do{n/=1024;i++}while(n>=1024&&i<units.length-1);
+  return (n>=100?n.toFixed(0):n>=10?n.toFixed(1):n.toFixed(2))+' '+units[i];
+}
+function iotWhen(ms){
+  if(!ms)return '';
+  const d=new Date(ms),now=new Date();
+  const pad=v=>String(v).padStart(2,'0');
+  const hm=`${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const day=Math.floor((new Date(now.getFullYear(),now.getMonth(),now.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);
+  if(day===0)return '今天 '+hm;
+  if(day===1)return '昨天 '+hm;
+  return (d.getFullYear()===now.getFullYear()?'':d.getFullYear()+'-')+`${pad(d.getMonth()+1)}-${pad(d.getDate())} ${hm}`;
+}
+async function iotCall(action,extra={}){
+  try{return await window.flutter_inappwebview.callHandler('translation',{action,...extra})||{}}
+  catch(e){return {error:String(e)}}
+}
+function iotItems(){return iot.data?.items||[]}
+function iotNotice(text,tone=''){
+  const box=$('iotNotice');
+  box.textContent=text||'';
+  box.className='notice'+(tone?' '+tone:'')+(text?'':' hidden');
+}
+function iotMetaText(item){
+  const m=item.meta||{};
+  if(item.kind==='dir')return `${item.files||0} 个文件`;
+  const parts=[];
+  if(item.category==='orphan')parts.push('构建记录（安装包已不存在）');
+  if(item.category==='partial')parts.push('未完成的临时文件');
+  if(item.version)parts.push(item.version);
+  if(m.environment)parts.push(m.environment);
+  if(m.channel)parts.push(IOT_CHANNEL[m.channel]||m.channel);
+  if(m.branch||m.commit)parts.push([m.branch,m.commit].filter(Boolean).join('@'));
+  if(m.buildId)parts.push('#'+m.buildId);
+  if(m.notes)parts.push(m.notes.replace(/\s+/g,' '));
+  return parts.join(' · ');
+}
+function iotSearchText(item){
+  return [item.name,iotMetaText(item),item.meta?.status].join(' ').toLowerCase();
+}
+function iotVisible(){
+  const cat=IOT_CATS.find(c=>c[0]===iot.cat)||IOT_CATS[0];
+  const words=$('iotSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows=iotItems().filter(i=>cat[2](i)&&words.every(w=>iotSearchText(i).includes(w)));
+  const sort=$('iotSort').value;
+  rows.sort(sort==='size'?(a,b)=>b.size-a.size
+    :sort==='old'?(a,b)=>a.modified-b.modified
+    :sort==='name'?(a,b)=>a.name.localeCompare(b.name)
+    :(a,b)=>b.modified-a.modified);
+  return rows;
+}
+function iotDisarm(){
+  clearTimeout(iot.armTimer);iot.armed=null;
+  $('iotDelete').classList.remove('armed');
+  for(const b of document.querySelectorAll('#iotList .armed')){b.classList.remove('armed');b.textContent='删除'}
+}
+function iotArm(key,button,label){
+  iotDisarm();
+  iot.armed=key;button.classList.add('armed');button.textContent=label;
+  iot.armTimer=setTimeout(()=>{iotDisarm();syncIotFooter()},5000);
+}
+function syncIotFooter(){
+  const rows=iotItems().filter(i=>iot.picked.has(i.path));
+  const size=rows.reduce((s,i)=>s+i.size,0);
+  const inUse=rows.filter(i=>i.inUse).length;
+  const visible=iotVisible();
+  const all=$('iotAll');
+  const pickedVisible=visible.filter(i=>iot.picked.has(i.path)).length;
+  all.checked=visible.length>0&&pickedVisible===visible.length;
+  all.indeterminate=pickedVisible>0&&pickedVisible<visible.length;
+  all.disabled=!visible.length;
+  $('iotSelInfo').textContent=rows.length
+    ?`已选 ${rows.length} 项，共 ${fmtBytes(size)}`+(inUse?`；其中 ${inUse} 个是当前结果正在引用的包，删除后结果里将无法定位或上传`:'')
+    :'勾选条目后可批量删除；安装包会连同同名 .json 构建记录一起删除。';
+  const del=$('iotDelete');
+  del.disabled=!rows.length||!!S.running||iot.loading;
+  del.title=S.running?'打包进行中，结束后再删除':'';
+  if(iot.armed!=='bulk')del.textContent=rows.length?`删除所选（${fmtBytes(size)}）`:'删除所选';
+  for(const b of document.querySelectorAll('#iotList [data-iot-del]'))b.disabled=!!S.running||iot.loading;
+}
+function renderIotChips(){
+  const box=$('iotChips');box.replaceChildren();
+  for(const [key,label,match] of IOT_CATS){
+    const rows=iotItems().filter(match);
+    if(key!=='all'&&!rows.length)continue;
+    const b=el('button');b.type='button';b.setAttribute('role','tab');b.dataset.iotCat=key;
+    b.setAttribute('aria-selected',String(iot.cat===key));
+    b.append(label,el('small',`${rows.length} · ${fmtBytes(rows.reduce((s,i)=>s+i.size,0))}`));
+    b.onclick=()=>{iot.cat=key;iotDisarm();renderIot()};
+    box.append(b);
+  }
+}
+function iotRow(item){
+  const row=el('div');row.className='iot-row'+(iot.picked.has(item.path)?' picked':'');
+  row.dataset.path=item.path;
+  const box=el('input');box.type='checkbox';box.checked=iot.picked.has(item.path);
+  box.setAttribute('aria-label','选择 '+item.name);
+  const kindLabel=item.category==='orphan'?'记录':item.category==='partial'?'残留':item.kind==='dir'?({logs:'日志',reports:'报告',symbols:'符号'}[item.category]||'目录'):item.kind==='file'?'文件':item.kind;
+  const kind=el('span',kindLabel);kind.className=`tag iot-kind k-${item.category==='package'?item.kind:'x'}`;
+  const main=el('div');main.className='iot-main';
+  const name=el('div');name.className='iot-name';
+  const nameText=el('span',item.name);nameText.title=item.path;
+  name.append(nameText);
+  if(item.inUse){const t=el('span','当前结果');t.className='tag ok';name.append(t)}
+  if(item.meta?.status&&item.meta.status!=='success'&&item.meta.status!=='succeeded'){
+    const t=el('span',item.meta.status);t.className='tag warn';name.append(t);
+  }
+  const meta=el('div',iotMetaText(item));meta.className='iot-meta';meta.title=item.meta?.notes||meta.textContent;
+  main.append(name,meta);
+  const time=el('span',iotWhen(item.modified));time.className='iot-time';
+  time.title=item.modified?new Date(item.modified).toLocaleString():'';
+  const size=el('span',fmtBytes(item.size));size.className='iot-size';
+  const ops=el('div');ops.className='iot-ops';
+  const reveal=el('button','定位');reveal.type='button';reveal.dataset.iotReveal='1';
+  reveal.title=item.kind==='dir'?'打开该目录':'在文件管理器中显示';
+  const del=el('button','删除');del.type='button';del.className='danger';del.dataset.iotDel='1';
+  ops.append(reveal,del);
+  row.append(box,kind,main,time,size,ops);
+  return row;
+}
+function renderIot(){
+  const data=iot.data;
+  $('iotPath').textContent=data?.root?`${data.root} · 共 ${fmtBytes(Object.values(data.totals||{}).reduce((s,v)=>s+v,0))}`:'';
+  renderIotChips();
+  const list=$('iotList');list.replaceChildren();
+  const rows=iotVisible();
+  if(iot.loading&&!data){list.append(Object.assign(el('div','正在读取…'),{className:'iot-empty'}))}
+  else if(data&&data.exists===false){list.append(Object.assign(el('div','项目里还没有 build_iot 目录，打过包后会出现在这里。'),{className:'iot-empty'}))}
+  else if(!rows.length){list.append(Object.assign(el('div',iotItems().length?'没有符合条件的内容':'build_iot 目录是空的'),{className:'iot-empty'}))}
+  else list.append(...rows.map(iotRow));
+  syncIotFooter();
+}
+async function loadIot(){
+  iot.loading=true;renderIot();
+  const result=await iotCall('iotFiles');
+  iot.loading=false;
+  if(result.error){iotNotice(result.error,'error');renderIot();return}
+  iot.data=result;
+  const paths=new Set(iotItems().map(i=>i.path));
+  for(const p of [...iot.picked])if(!paths.has(p))iot.picked.delete(p);
+  if(!IOT_CATS.some(c=>c[0]===iot.cat&&(c[0]==='all'||iotItems().some(c[2]))))iot.cat='all';
+  renderIot();
+}
+async function deleteIot(paths){
+  iotDisarm();
+  if(S.running){iotNotice('打包进行中，结束后再删除','warn');return}
+  iot.loading=true;syncIotFooter();
+  const result=await iotCall('iotDelete',{paths});
+  iot.loading=false;
+  if(result.error){iotNotice(result.error,'error');syncIotFooter();return}
+  for(const p of paths)iot.picked.delete(p);
+  if(result.scan)iot.data=result.scan;
+  const failed=result.failed||[];
+  iotNotice(`已删除 ${result.deleted||0} 项，释放 ${fmtBytes(result.freed)}`+(failed.length?`；${failed.length} 项失败：${failed.map(f=>f.error).join('；')}`:''),failed.length?'warn':'ok');
+  renderIot();
+}
+function iotPick(kind){
+  const rows=iotVisible().filter(i=>!i.inUse);
+  if(kind==='none'){iot.picked.clear()}
+  else if(kind==='old7'||kind==='old30'){
+    const limit=Date.now()-(kind==='old7'?7:30)*864e5;
+    for(const i of rows)if(i.modified<limit)iot.picked.add(i.path);
+  }else if(kind==='junk'){
+    for(const i of rows)if(i.category==='orphan'||i.category==='partial')iot.picked.add(i.path);
+  }else if(kind==='keep3'){
+    const byKind={};
+    for(const i of iotVisible())if(i.category==='package')(byKind[i.kind]||=[]).push(i);
+    for(const list of Object.values(byKind)){
+      list.sort((a,b)=>b.modified-a.modified);
+      for(const i of list.slice(3))if(!i.inUse)iot.picked.add(i.path);
+    }
+  }
+  iotDisarm();renderIot();
+  const n=iot.picked.size;
+  iotNotice(kind==='none'?'':n?`已选 ${n} 项（当前结果引用的包不会被快速选择）`:'当前列表里没有符合条件的内容',n||kind==='none'?'':'warn');
+}
+function openIot(){
+  iotNotice('');iotDisarm();
+  if(!$('iotDialog').open)$('iotDialog').showModal();
+  loadIot();
+}
+$('openIot').onclick=openIot;
+$('closeIot').onclick=()=>{iotDisarm();$('iotDialog').close()};
+$('iotDialog').addEventListener('close',iotDisarm);
+$('iotRefresh').onclick=()=>{iotNotice('');loadIot()};
+$('iotOpenRoot').onclick=async()=>{
+  const result=await iotCall('iotReveal',{});
+  if(result.error)iotNotice(result.error,'error');
+};
+$('iotSearch').addEventListener('input',()=>{iotDisarm();renderIot()});
+$('iotSort').onchange=renderIot;
+for(const b of document.querySelectorAll('[data-iot-pick]'))b.onclick=()=>iotPick(b.dataset.iotPick);
+$('iotAll').onchange=()=>{
+  const rows=iotVisible();
+  if($('iotAll').checked)rows.forEach(i=>iot.picked.add(i.path));
+  else rows.forEach(i=>iot.picked.delete(i.path));
+  iotDisarm();renderIot();
+};
+$('iotList').addEventListener('click',async e=>{
+  const row=e.target.closest('.iot-row');if(!row)return;
+  const path=row.dataset.path;
+  const item=iotItems().find(i=>i.path===path);if(!item)return;
+  if(e.target.closest('[data-iot-reveal]')){
+    const result=await iotCall('iotReveal',{path});
+    if(result.error)iotNotice(result.error,'error');
+    return;
+  }
+  const del=e.target.closest('[data-iot-del]');
+  if(del){
+    if(iot.armed===path){deleteIot([path]);return}
+    iotArm(path,del,item.inUse?'确认删除（当前结果）':'确认删除');
+    return;
+  }
+  if(iot.picked.has(path))iot.picked.delete(path);else iot.picked.add(path);
+  iotDisarm();
+  row.classList.toggle('picked',iot.picked.has(path));
+  row.querySelector('input').checked=iot.picked.has(path);
+  syncIotFooter();
+});
+$('iotDelete').onclick=()=>{
+  const paths=iotItems().filter(i=>iot.picked.has(i.path)).map(i=>i.path);
+  if(!paths.length)return;
+  if(iot.armed==='bulk'){deleteIot(paths);return}
+  const size=iotItems().filter(i=>iot.picked.has(i.path)).reduce((s,i)=>s+i.size,0);
+  iotArm('bulk',$('iotDelete'),`确认删除 ${paths.length} 项（${fmtBytes(size)}）`);
+};
 $('closePreview').onclick=()=>{expectingPreview=false;$('previewDialog').close()};
 $('leaveHistory').onclick=async()=>{
   if($('resultDialog').open)$('resultDialog').close();

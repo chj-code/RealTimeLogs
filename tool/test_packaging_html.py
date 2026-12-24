@@ -252,6 +252,71 @@ checks=r'''
  state={...state,revision:13,buildJob:{job_id:'next1',artifacts:[{path:'/project/next.apk',label:'next.apk'}]}};window.translationHost(state);
  check(document.querySelector('#resultTitle').textContent==='本次打包结果 · 完成'&&document.querySelector('#resultArtifacts').textContent.includes('next.apk'),'late artifacts fill this build result: '+document.querySelector('#resultTitle').textContent+' | '+document.querySelector('#resultArtifacts').textContent.slice(0,200));
 
+ // build_iot 内容管理：列表、筛选、快速选择、两步删除、打包中禁止删除。
+ if(document.querySelector('#resultDialog').open)document.querySelector('#closeResult').click();
+ const day=864e5,now=Date.now(),B='/project/build_iot';
+ const pkg=(name,kind,age,extra={})=>({path:`${B}/packages/${name}`,name,category:'package',kind,size:50*1024*1024,modified:now-age*day,inUse:false,meta:{environment:'qa',channel:'internal',branch:'main',commit:'abc12345'},...extra});
+ let iotItemsMock=[
+   pkg('n1.ipa','ipa',0,{inUse:true,version:'1.2.0+28',meta:{environment:'prod',channel:'release',notes:'修复登录问题'}}),
+   pkg('n2.ipa','ipa',2),pkg('n3.ipa','ipa',5),pkg('n4.ipa','ipa',10),pkg('n5.ipa','ipa',40),
+   pkg('a1.apk','apk',1),
+   {path:`${B}/packages/old.apk.json`,name:'old.apk.json',category:'orphan',kind:'apk',size:300,modified:now-3*day,inUse:false,meta:{}},
+   {path:`${B}/packages/half.aab.partial`,name:'half.aab.partial',category:'partial',kind:'aab',size:900,modified:now,inUse:false,meta:{}},
+   {path:`${B}/logs/ipa`,name:'logs/ipa',category:'logs',kind:'dir',files:4,size:2048,modified:now-20*day,inUse:false},
+   {path:`${B}/symbols/ios`,name:'symbols/ios',category:'symbols',kind:'dir',files:2,size:45*1024*1024,modified:now-1*day,inUse:false},
+ ];
+ const iotScan=()=>({exists:true,root:B,items:iotItemsMock,totals:{}});
+ const iotCalls=[];
+ window.flutter_inappwebview.callHandler=async(_,r)=>{
+   iotCalls.push(r);
+   if(r.action==='iotFiles')return iotScan();
+   if(r.action==='iotDelete'){const gone=new Set(r.paths);const freed=iotItemsMock.filter(i=>gone.has(i.path)).reduce((s,i)=>s+i.size,0);iotItemsMock=iotItemsMock.filter(i=>!gone.has(i.path));return {deleted:gone.size,freed,failed:[],scan:iotScan()}}
+   return {};
+ };
+ check(!$('openIot').disabled,'build_iot manager available with project');
+ $('openIot').click();await settle();await settle();
+ check($('iotDialog').open&&iotCalls.some(c=>c.action==='iotFiles'),'opens and scans build_iot');
+ const iotRows=()=>[...document.querySelectorAll('#iotList .iot-row')];
+ check(iotRows().length===10,'lists all items: '+iotRows().length);
+ check(iotRows()[0].textContent.includes('当前结果')||iotRows().some(r=>r.textContent.includes('当前结果')),'in-use package tagged');
+ check(iotRows().find(r=>r.dataset.path.endsWith('n1.ipa')).textContent.includes('1.2.0+28 · prod · 正式'),'package meta line');
+ const chipKeys=[...document.querySelectorAll('#iotChips [data-iot-cat]')].map(b=>b.dataset.iotCat).join(',');
+ check(chipKeys==='all,ipa,apk,logs,symbols,junk','chips only for present categories: '+chipKeys);
+ document.querySelector('#iotChips [data-iot-cat="ipa"]').click();
+ check(iotRows().length===5&&iotRows()[0].dataset.path.endsWith('n1.ipa'),'ipa filter newest first');
+ $('iotSort').value='size';$('iotSort').dispatchEvent(new Event('change'));$('iotSort').value='new';$('iotSort').dispatchEvent(new Event('change'));
+ document.querySelector('[data-iot-pick="keep3"]').click();
+ check([...iot.picked].sort().join()==[`${B}/packages/n4.ipa`,`${B}/packages/n5.ipa`].join(),'keep newest 3 per kind: '+[...iot.picked]);
+ document.querySelector('[data-iot-pick="none"]').click();check(!iot.picked.size,'clear selection');
+ document.querySelector('#iotChips [data-iot-cat="all"]').click();
+ document.querySelector('[data-iot-pick="old7"]').click();
+ check(iot.picked.size===3&&!iot.picked.has(`${B}/packages/n1.ipa`),'older than 7 days: '+[...iot.picked]);
+ document.querySelector('[data-iot-pick="none"]').click();
+ document.querySelector('[data-iot-pick="junk"]').click();check(iot.picked.size===2,'orphan and partial picks');
+ $('iotSearch').value='symbols';$('iotSearch').dispatchEvent(new Event('input'));
+ check(iotRows().length===1,'search filters');
+ iotRows()[0].click();check(iot.picked.size===3&&iotRows()[0].classList.contains('picked'),'row click toggles selection');
+ $('iotSearch').value='';$('iotSearch').dispatchEvent(new Event('input'));
+ check($('iotSelInfo').textContent.includes('已选 3 项'),'footer shows selection');
+ $('iotDelete').click();await settle();
+ check(!iotCalls.some(c=>c.action==='iotDelete')&&$('iotDelete').textContent.startsWith('确认删除 3 项'),'bulk delete needs confirm');
+ $('iotDelete').click();await settle();await settle();
+ const bulk=iotCalls.find(c=>c.action==='iotDelete');
+ check(bulk&&bulk.paths.length===3&&iotRows().length===7&&!iot.picked.size,'bulk delete removes and refreshes');
+ check($('iotNotice').textContent.includes('已删除 3 项'),'delete report');
+ const rowDel=iotRows().find(r=>r.dataset.path.endsWith('n5.ipa')).querySelector('[data-iot-del]');
+ rowDel.click();await settle();check(rowDel.textContent==='确认删除','row delete arms first');
+ rowDel.click();await settle();await settle();
+ check(iotCalls.filter(c=>c.action==='iotDelete').at(-1).paths.join()===`${B}/packages/n5.ipa`&&iotRows().length===6,'row delete after confirm');
+ iotRows().find(r=>r.dataset.path.endsWith('a1.apk')).querySelector('[data-iot-reveal]').click();await settle();
+ check(iotCalls.at(-1).action==='iotReveal'&&iotCalls.at(-1).path.endsWith('a1.apk'),'reveal single item');
+ iotRows()[1].click();
+ state={...state,revision:14,running:true};window.translationHost(state);
+ check($('iotDelete').disabled&&iotRows().every(r=>r.querySelector('[data-iot-del]').disabled),'deletion locked while building');
+ state={...state,revision:15,running:false};window.translationHost(state);
+ check(!$('iotDelete').disabled,'deletion unlocked after build');
+ $('closeIot').click();check(!$('iotDialog').open,'close manager');
+
  document.body.dataset.testResult='PASS packaging UI checks';
 }catch(e){document.body.dataset.testResult='FAIL '+e.stack}})();
 '''

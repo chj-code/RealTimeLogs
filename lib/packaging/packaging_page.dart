@@ -8,6 +8,7 @@ import '../translation/translation_python.dart';
 import '../translation/translation_directory_access.dart';
 import '../translation/translation_web_view.dart';
 import '../ui/shell_theme.dart';
+import 'build_iot_store.dart';
 import 'packaging_app_info.dart';
 import 'packaging_mcp_client.dart';
 
@@ -860,6 +861,58 @@ class _PackagingPageState extends State<PackagingPage> {
     }
   }
 
+  /// 当前会话、运行中任务和上次结果引用的产物；管理 build_iot 时标出，删除前提醒。
+  Set<String> _artifactPathsInUse() => {
+    for (final source in [_buildJob, _job, _lastResult?['buildJob'], _lastResult?['job']])
+      if (source is Map)
+        for (final row in source['artifacts'] as List? ?? const [])
+          if (row is Map && row['path'] is String) row['path'] as String,
+  };
+
+  Future<Map<String, dynamic>> _buildIotAction(
+    String action,
+    Map<String, dynamic> request,
+  ) async {
+    final root = _root;
+    if (root == null) return {'error': '请先选择项目'};
+    final store = BuildIotStore(root);
+    try {
+      if (action == 'iotReveal') {
+        final path = request['path'] as String? ?? store.directory.path;
+        final target = path == store.directory.path ? path : store.contained(path);
+        if (target == null || !await FileSystemEntity.isDirectory(target) && !await File(target).exists()) {
+          return {'error': '文件已不存在，请刷新列表'};
+        }
+        if (await FileSystemEntity.isDirectory(target)) {
+          final result = await Process.run(
+            Platform.isWindows ? 'explorer.exe' : 'open',
+            [target],
+          );
+          if (result.exitCode != 0 && !Platform.isWindows) {
+            throw StateError('${result.stderr}');
+          }
+        } else {
+          await _revealLocalPath(target);
+        }
+        return {};
+      }
+      if (action == 'iotDelete') {
+        if (_running) return {'error': '打包进行中，结束后再删除 build_iot 内容'};
+        final paths = [
+          for (final p in request['paths'] as List? ?? const [])
+            if (p is String) p,
+        ];
+        if (paths.isEmpty) return {'error': '没有选择要删除的内容'};
+        final result = await store.delete(paths);
+        _publish();
+        return {...result, 'scan': await store.scan(inUse: _artifactPathsInUse())};
+      }
+      return await store.scan(inUse: _artifactPathsInUse());
+    } catch (error) {
+      return {'error': '$error'};
+    }
+  }
+
   Future<Map<String, dynamic>> _action(Map<String, dynamic> request) async {
     final action = request['action'];
     if (action == 'dismissError') {
@@ -911,6 +964,9 @@ class _PackagingPageState extends State<PackagingPage> {
       _applyPreviewForDraft(_draft);
       _publish();
       return {};
+    }
+    if (action == 'iotFiles' || action == 'iotDelete' || action == 'iotReveal') {
+      return _buildIotAction(action as String, request);
     }
     if (_busy) return {'error': '上一操作尚未完成'};
     _busy = true;

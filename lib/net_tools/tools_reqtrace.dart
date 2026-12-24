@@ -19,7 +19,8 @@ import 'req_trace.dart';
 /// 类似抓包工具的请求链路视图：逐个请求记录 DNS、TCP、TLS、HTTP 收发，
 /// 跟随跳转，并可追踪到每个服务器地址经过的网络节点。
 class RequestTraceTool extends StatefulWidget {
-  const RequestTraceTool({super.key, this.parseCurl});
+  const RequestTraceTool({super.key, this.parseCurl, this.initialTrace});
+  final RequestTrace? initialTrace;
   final CurlParser? parseCurl;
 
   @override
@@ -76,6 +77,18 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
   bool get _busy => _running;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.initialTrace case final trace?) {
+      _trace = trace;
+      _hop = max(0, trace.hops.length - 1);
+      _imported = trace.request;
+      _method = trace.request.method;
+      _url.text = trace.request.uri.toString();
+    }
+  }
+
+  @override
   void dispose() {
     _stop();
     _tick?.cancel();
@@ -89,6 +102,16 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     _stopping = true;
     _tracer?.cancel();
     if (!(_wake?.isCompleted ?? true)) _wake!.complete();
+  }
+
+  // 跳转序号和地址共同标识一次请求。同一个 IP 可能出现在多次跳转中。
+  void _select(ChainHop hop, {int? event, bool allEvents = false}) {
+    setState(() {
+      _hop = hop.index;
+      _focus = hop.pinned == null ? null : hop;
+      _labelFilter = allEvents ? null : hop.label;
+      _event = event;
+    });
   }
 
   void _view(TraceRound round) {
@@ -251,7 +274,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     });
     try {
       await tracer.run();
-      if (mounted && _viewing == null) {
+      if (mounted && _viewing == null && _labelFilter == null) {
         setState(() => _hop = max(0, tracer.trace.hops.length - 1));
       }
       if (!tracer.cancelled) {
@@ -260,7 +283,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
       if (first &&
           _routesOn &&
           !tracer.cancelled &&
-          tracer.trace.hops.any((h) => h.remoteAddress != null)) {
+          tracer.trace.allHops.any((h) => h.remoteAddress != null)) {
         if (mounted) setState(() => _phase = '节点追踪中');
         await tracer.traceRoutes(online: _online);
       }
@@ -306,6 +329,8 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
           ? NetStatus.error(text)
           : NetStatus.warn(text);
     }
+    if (last?.wasStopped == true) return NetStatus.warn('$label · 已停止');
+    if (trace.compareStopped) return NetStatus.warn('$label · IP 对比已停止');
     if (last?.error != null) {
       return NetStatus.error('${last!.stage}失败 · ${last.error}');
     }
@@ -313,9 +338,14 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
       return NetStatus.warn('$label · ${trace.stopped}');
     }
     if (last?.capped ?? false) return NetStatus.warn('$label · 正文达到读取上限');
-    return (last?.status ?? 0) >= 400
-        ? NetStatus.warn(label)
-        : NetStatus.ok(label);
+    final variants = trace.variants.values.expand((group) => group);
+    final failed = variants.where((v) => !v.comparable).length;
+    final result = variants.isEmpty
+        ? label
+        : '主链路 $label · IP 对比 ${variants.length} 次，异常 $failed 次';
+    return (last?.status ?? 0) >= 400 || failed > 0
+        ? NetStatus.warn(result)
+        : NetStatus.ok(result);
   }
 
   Future<void> _exportHar() async {
@@ -603,10 +633,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
           for (final h in trace.hops) ...[
             item(
               selected: _focus == null && h.index == _hop,
-              onTap: () => setState(() {
-                _hop = h.index;
-                _focus = null;
-              }),
+              onTap: () => _select(h, allEvents: true),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -619,7 +646,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      if (trace.variants[h.index] case final list?) ...[
+                      if (trace.compareTargets[h.index] case final list?) ...[
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -639,15 +666,17 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                           ),
                         ),
                       ],
-                      const Spacer(),
-                      Text(
-                        h.error != null
-                            ? '失败'
-                            : h.status?.toString() ?? h.stage,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: netStateColor(context, _hopState(h)),
+                      Expanded(
+                        child: Text(
+                          _hopStatus(h),
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: netStateColor(context, _hopState(h)),
+                          ),
                         ),
                       ),
                     ],
@@ -683,32 +712,35 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
             for (final v in trace.variants[h.index] ?? const <ChainHop>[])
               item(
                 selected: identical(_focus, v),
-                padding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
-                onTap: () => setState(() {
-                  _hop = h.index;
-                  _focus = v;
-                }),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(16, 5, 8, 5),
+                onTap: () => _select(v),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '@${v.pinned}${v.pinned == h.remoteAddress ? ' · 主链路' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5),
+                    Text(
+                      v.pinned!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: identical(_focus, v) ? scheme.primary : null,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      v.error != null
-                          ? '失败'
-                          : v.totalMs == null
-                          ? v.stage
-                          : '${v.status ?? ''} · ${fmtMs(v.totalMs)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: netStateColor(context, _hopState(v)),
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        Text(v.isIpv6 ? 'IPv6' : 'IPv4', style: small),
+                        if (v.pinned == h.remoteAddress)
+                          Text('同主链路 IP', style: small),
+                        Text(
+                          _hopStatus(v),
+                          style: small.copyWith(
+                            color: netStateColor(context, _hopState(v)),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (v.totalMs != null)
+                          Text(fmtMs(v.totalMs), style: small),
+                      ],
                     ),
                   ],
                 ),
@@ -730,10 +762,20 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     );
   }
 
+  String _hopStatus(ChainHop h) {
+    if (h.wasStopped) return '已停止';
+    if (h.error == '超时') return '超时';
+    if (h.error != null) return '失败';
+    if (h.totalMs == null) return h.stage;
+    return h.status?.toString() ?? h.stage;
+  }
+
   NetState _hopState(ChainHop h) {
+    if (h.wasStopped) return NetState.warn;
+    if (h.error == '超时') return NetState.timeout;
     if (h.error != null) return NetState.error;
     final code = h.status;
-    if (code == null) return NetState.running;
+    if (code == null || h.totalMs == null) return NetState.running;
     if (code >= 400) return NetState.error;
     if (code >= 300) return NetState.warn;
     return NetState.ok;
@@ -762,12 +804,36 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
         if (hop != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-            child: Text(
-              '正在查看 ${_roundLabel(trace)}${hop.label} · ${hop.request.method} ${hop.uri}'
-              '${hop.pinned == null ? '' : '（直连该地址的对比请求）'}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Tooltip(
+                    message: '${hop.label} · ${hop.request.method} ${hop.uri}',
+                    child: Text(
+                      '${_roundLabel(trace)}${hop.label} · ${hop.pinned == null ? '主链路' : '单 IP 直连'} · ${hop.request.method} ${hop.uri}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: hop.pinned == null
+                            ? scheme.onSurfaceVariant
+                            : scheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                if (hop.pinned != null)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () =>
+                        _select(trace.hops[hop.index], allEvents: true),
+                    icon: const Icon(Icons.undo, size: 15),
+                    label: const Text('返回主链路'),
+                  ),
+              ],
             ),
           ),
         const SizedBox(height: 8),
@@ -1023,10 +1089,10 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
             children: [
               NetStat(
                 '状态',
-                h.error != null ? '失败' : '${h.status ?? '—'}',
+                _hopStatus(h),
                 color: netStateColor(context, _hopState(h)),
               ),
-              NetStat('服务器', h.remoteAddress ?? '—'),
+              NetStat('服务器', h.remoteAddress ?? h.pinned ?? '—'),
               if (geo != null && geo.located)
                 NetStat('归属地', [geo.place, geo.isp].join(' ').trim()),
               NetStat('网络往返', fmtMs(rtt)),
@@ -1037,7 +1103,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
           ),
           if (h.error != null) ...[
             const SizedBox(height: 10),
-            NetBanner('${h.stage}失败：${h.error}'),
+            NetBanner(h.wasStopped ? '已停止' : '${h.stage}失败：${h.error}'),
           ],
           const SizedBox(height: 10),
           LayoutBuilder(
@@ -1064,8 +1130,9 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
   Widget _ipCompare(RequestTrace trace, ChainHop current) {
     final scheme = Theme.of(context).colorScheme;
     final main = trace.hops[current.index];
-    final list = trace.variants[current.index];
-    if (list == null || list.isEmpty) {
+    final list = trace.variants[current.index] ?? const <ChainHop>[];
+    final targets = trace.compareTargets[current.index] ?? const <String>[];
+    if (targets.isEmpty) {
       final count = {
         ...main.dns.systemAddresses,
         for (final r in main.dns.records)
@@ -1077,9 +1144,9 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
             trace.compareNote ??
                 (!_compare
                     ? '未开启「多 IP 对比」'
-                    : _busy
+                    : identical(trace, _tracer?.trace) && trace.totalMs == null
                     ? '跳转链完成后开始逐个地址请求…'
-                    : count <= 1
+                    : count == 1
                     ? '${main.uri.host} 只解析到 1 个地址，无需对比'
                     : '该请求没有可对比的地址'),
             style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
@@ -1090,7 +1157,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     double? best(double? Function(ChainHop) pick) {
       final values = [
         for (final v in list)
-          if (v.error == null) ?pick(v),
+          if (v.comparable) ?pick(v),
       ];
       return values.isEmpty ? null : values.reduce(min);
     }
@@ -1104,6 +1171,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
       ('首字节', (v) => v.firstByteMs),
       ('完成', (v) => v.totalMs),
     ];
+    final canRank = list.where((v) => v.comparable).length > 1;
     final bests = [for (final (_, pick) in columns) best(pick)];
     final span = max(
       1.0,
@@ -1117,141 +1185,248 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
         children: [
           NetPanel(
             child: SelectableText(
-              '${main.uri.host}:${main.port} 解析到 ${list.length} 个地址，主链路使用 ${main.remoteAddress ?? '—'}。'
-              '以下为跳转链完成后逐个地址直连的结果（Host 与 SNI 不变，不跟随跳转）。\n'
+              '${main.uri.host}:${main.port} · 对比 ${targets.length} 个 IP · 主链路 ${main.remoteAddress ?? '未连接'}\n'
               '${compareSummary(main, list, trace)}',
               style: const TextStyle(fontSize: 12.5, height: 1.6),
             ),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 32.0 * list.length + 42,
-            child: NetTable(
-              columns: const [
-                '地址',
-                '版本',
-                '归属地 / 运营商',
-                '状态',
-                'TCP 往返',
-                'TLS',
-                '首字节',
-                '完成',
-                'CDN 节点',
-                '正文摘要',
-              ],
-              flex: const [4, 2, 5, 2, 2, 2, 2, 2, 3, 3],
-              rows: [
-                for (final v in list)
-                  [
-                    '${v.pinned}${v.pinned == main.remoteAddress ? ' ★' : ''}',
-                    v.isIpv6 ? 'IPv6' : 'IPv4',
-                    switch (trace.serverGeo[v.pinned]) {
-                      final g? when g.located => '${g.place} ${g.isp}'.trim(),
-                      final g? when g.scope != IpScope.public => g.scope.label,
-                      _ => '—',
-                    },
-                    v.error != null ? '失败' : '${v.status ?? '…'}',
-                    for (final (_, pick) in columns) fmtMs(pick(v)),
-                    v.cdn?.layers.firstOrNull?.pop ?? v.cdn?.vendor ?? '—',
-                    v.digest ?? (v.capped ? '已截断' : '—'),
-                  ],
-              ],
-              selected: _focus == null ? null : list.indexOf(_focus!),
-              onRowTap: (i) => setState(() => _focus = list[i]),
-              cellColor: (row, column) {
-                final v = list[row];
-                if (v.error != null) return column == 3 ? bad : null;
-                if (column == 3) return netStateColor(context, _hopState(v));
-                if (column >= 4 && column <= 7) {
-                  final value = columns[column - 4].$2(v);
-                  final b = bests[column - 4];
-                  if (value != null && b != null && list.length > 1) {
-                    if (value <= b + 0.05) return good;
-                    if (value > b * 2 && value - b > 30) return bad;
-                  }
-                }
-                return null;
-              },
-            ),
-          ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
-            '★ 为主链路使用的地址。绿色为该列最快，红色为比最快慢一倍以上。点击行可在其他页签查看该地址的完整细节。',
+            '按 IP 直连，保留域名与 SNI，不跟随跳转。点击地址切换，点击「详情」查看单次请求。',
             style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 10),
-          NetPanel(
-            padding: 8,
-            child: Column(
-              children: [
-                for (final v in list)
-                  InkWell(
-                    onTap: () => setState(() => _focus = v),
-                    child: SizedBox(
-                      height: 24,
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 190,
-                            child: Text(
-                              v.pinned!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: identical(v, _focus)
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: CustomPaint(
-                              size: const Size.fromHeight(24),
-                              painter: _WaterfallPainter([
-                                for (final (l, s, e) in _phases(v))
-                                  (_phaseColors[l]!, s / span, e / span),
-                              ], grid: scheme.outline.withValues(alpha: 0.35)),
-                            ),
-                          ),
-                          SizedBox(
-                            width: 72,
-                            child: Text(
-                              v.error == null ? fmtMs(v.totalMs) : '失败',
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (trace.routes.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            NetPanel(
-              child: SelectableText(
-                [
-                  '各地址的网络路径',
-                  for (final v in list)
-                    if (trace.routes[v.pinned] case final r?)
-                      '${v.pinned}：${r.running ? '追踪中…' : r.analysis.summary}',
-                ].join('\n'),
-                style: const TextStyle(fontSize: 12, height: 1.6),
-              ),
-            ),
+          const SizedBox(height: 6),
+          for (final (i, ip) in targets.indexed) ...[
+            _addressRow(trace, main, ip, list.elementAtOrNull(i), span),
+            const SizedBox(height: 6),
           ],
-          if (list.any((v) => v.error != null)) ...[
-            const SizedBox(height: 10),
-            for (final v in list.where((v) => v.error != null))
-              NetBanner(
-                '${v.pinned}：${v.stage}失败 · ${v.error}'
-                '${v.isIpv6 ? '（本机可能没有 IPv6 网络）' : ''}',
+          if (list.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '阶段对比 · ★ 为主链路 IP。绿色为该列最快，红色为超过最快值两倍且相差 30 ms 以上。',
+              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 6),
+            LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: max(
+                    box.maxWidth,
+                    list.any((v) => v.isIpv6) ? 1380.0 : 1100.0,
+                  ),
+                  height: 32.0 * list.length + 42,
+                  child: NetTable(
+                    columns: const [
+                      '地址',
+                      '版本',
+                      '归属地 / 运营商',
+                      '状态',
+                      'TCP 往返',
+                      'TLS',
+                      '首字节',
+                      '完成',
+                      'CDN 节点',
+                      '正文摘要',
+                    ],
+                    flex: [
+                      list.any((v) => v.isIpv6) ? 10 : 4,
+                      2,
+                      5,
+                      3,
+                      3,
+                      3,
+                      3,
+                      3,
+                      3,
+                      3,
+                    ],
+                    rows: [
+                      for (final v in list)
+                        [
+                          '${v.pinned}${v.pinned == main.remoteAddress ? ' ★' : ''}',
+                          v.isIpv6 ? 'IPv6' : 'IPv4',
+                          switch (trace.serverGeo[v.pinned]) {
+                            final g? when g.located =>
+                              '${g.place} ${g.isp}'.trim(),
+                            final g? when g.scope != IpScope.public =>
+                              g.scope.label,
+                            _ => '—',
+                          },
+                          _hopStatus(v),
+                          for (final (_, pick) in columns) fmtMs(pick(v)),
+                          v.cdn?.layers.firstOrNull?.pop ??
+                              v.cdn?.vendor ??
+                              '—',
+                          v.digest ?? (v.capped ? '已截断' : '—'),
+                        ],
+                    ],
+                    selected: _focus == null ? null : list.indexOf(_focus!),
+                    onRowTap: (i) => _select(list[i]),
+                    cellColor: (row, column) {
+                      final v = list[row];
+                      if (column == 3) {
+                        return netStateColor(context, _hopState(v));
+                      }
+                      if (canRank &&
+                          v.comparable &&
+                          column >= 4 &&
+                          column <= 7) {
+                        final value = columns[column - 4].$2(v);
+                        final b = bests[column - 4];
+                        if (value != null && b != null) {
+                          if (value <= b + 0.05) return good;
+                          if (value > b * 2 && value - b > 30) return bad;
+                        }
+                      }
+                      return null;
+                    },
+                  ),
+                ),
               ),
+            ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _addressRow(
+    RequestTrace trace,
+    ChainHop main,
+    String ip,
+    ChainHop? hop,
+    double span,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = hop != null && identical(_focus, hop);
+    final small = TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant);
+    final route = trace.routes[ip];
+    final status = hop == null
+        ? trace.compareStopped
+              ? '未执行'
+              : '等待中'
+        : hop.hasResponse
+        ? 'HTTP ${hop.status}'
+        : _hopStatus(hop);
+    final tone = hop == null ? NetState.idle : _hopState(hop);
+    final radius = BorderRadius.circular(8);
+    return Material(
+      color: selected ? scheme.primary.withValues(alpha: 0.09) : scheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: selected
+              ? scheme.primary
+              : scheme.outline.withValues(alpha: 0.55),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: hop == null ? null : () => _select(hop),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          ip,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? scheme.primary : null,
+                          ),
+                        ),
+                        Text(ip.contains(':') ? 'IPv6' : 'IPv4', style: small),
+                        if (main.remoteAddress == ip)
+                          Text('★ 主链路 IP', style: small),
+                        Text(
+                          status,
+                          style: small.copyWith(
+                            color: netStateColor(context, tone),
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (hop?.totalMs != null)
+                          Text(
+                            fmtMs(hop!.totalMs),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (hop != null)
+                    Builder(
+                      builder: (context) => TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          _select(hop);
+                          DefaultTabController.of(context).animateTo(0);
+                        },
+                        child: const Text('详情'),
+                      ),
+                    ),
+                ],
+              ),
+              if (hop != null) ...[
+                CustomPaint(
+                  size: const Size.fromHeight(14),
+                  painter: _WaterfallPainter([
+                    for (final (label, start, end) in _phases(hop))
+                      (_phaseColors[label]!, start / span, end / span),
+                  ], grid: scheme.outline.withValues(alpha: 0.35)),
+                ),
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    for (final (label, start, end) in _phases(hop))
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.circle,
+                            size: 8,
+                            color: _phaseColors[label],
+                          ),
+                          const SizedBox(width: 4),
+                          Text('$label ${fmtMs(end - start)}', style: small),
+                        ],
+                      ),
+                  ],
+                ),
+                if (hop.error != null && !hop.wasStopped)
+                  Text(
+                    '${hop.stage}失败 · ${hop.error}',
+                    style: small.copyWith(
+                      color: netStateColor(context, NetState.error),
+                    ),
+                  ),
+                if (hop.redirect != null)
+                  Text('跳转至 ${hop.redirect}', style: small),
+                if (route != null && hop.remoteAddress != null)
+                  Text(
+                    route.running
+                        ? '节点追踪中…'
+                        : route.error ?? route.analysis.summary,
+                    style: small,
+                  ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1268,7 +1443,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
 
   static List<(String, double, double)> _phases(ChainHop h) {
     final ends = <(String, double?)>[
-      ('DNS', h.dnsMs),
+      if (h.pinned == null) ('DNS', h.dnsMs),
       ('连接', h.connectMs),
       if (h.secure) ('TLS', h.tlsMs),
       ('发送', h.sentMs),
@@ -1289,21 +1464,21 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
 
   Widget _waterfall(RequestTrace trace) {
     final scheme = Theme.of(context).colorScheme;
+    final focused = _focus;
+    final hops = focused == null ? trace.hops : [focused];
+    double start(ChainHop h) => focused == null ? h.startMs : 0;
     final span = max(
       1.0,
-      trace.hops.fold<double>(
-        0,
-        (m, h) => max(m, h.startMs + (h.totalMs ?? 0)),
-      ),
+      hops.fold<double>(0, (m, h) => max(m, start(h) + (h.totalMs ?? 0))),
     );
     final stageRows = [
-      for (final h in trace.hops)
+      for (final h in hops)
         () {
           final d = {for (final (l, s, e) in _phases(h)) l: e - s};
           String v(String k) => d[k] == null ? '—' : fmtMs(d[k]);
           return [
-            '#${h.index + 1} ${h.status ?? (h.error == null ? '…' : '失败')}',
-            v('DNS'),
+            '#${h.index + 1} ${_hopStatus(h)}',
+            h.pinned == null ? v('DNS') : '跳过',
             v('连接'),
             h.secure ? v('TLS') : '—',
             v('发送'),
@@ -1358,12 +1533,10 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                       padding: 8,
                       child: Column(
                         children: [
-                          for (final h in trace.hops)
+                          for (final h in hops)
                             InkWell(
-                              onTap: () => setState(() {
-                                _hop = h.index;
-                                _focus = null;
-                              }),
+                              onTap: () =>
+                                  _select(h, allEvents: focused == null),
                               child: SizedBox(
                                 height: 26,
                                 child: Row(
@@ -1371,7 +1544,8 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                                     SizedBox(
                                       width: 190,
                                       child: Text(
-                                        '#${h.index + 1} ${h.status ?? ''} ${h.uri.host}${h.uri.path.length > 1 ? h.uri.path : ''}',
+                                        h.pinned ??
+                                            '#${h.index + 1} ${_hopStatus(h)} ${h.uri.host}${h.uri.path.length > 1 ? h.uri.path : ''}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -1397,8 +1571,8 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                                               ))
                                                 (
                                                   _phaseColors[l]!,
-                                                  (h.startMs + s) / span,
-                                                  (h.startMs + e) / span,
+                                                  (start(h) + s) / span,
+                                                  (start(h) + e) / span,
                                                 ),
                                             ],
                                             grid: scheme.outline.withValues(
@@ -1448,11 +1622,8 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                 ],
                 rows: stageRows,
                 flex: const [2, 1, 1, 1, 1, 1, 1, 1],
-                selected: _hop,
-                onRowTap: (i) => setState(() {
-                  _hop = i;
-                  _focus = null;
-                }),
+                selected: focused == null ? _hop : 0,
+                onRowTap: (i) => _select(hops[i], allEvents: focused == null),
               ),
             ),
           ],
@@ -1469,11 +1640,15 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
             (_labelFilter == null || e.label == _labelFilter))
           (i, e),
     ];
-    final labels = {for (final h in trace.allHops) h.label};
-    final selected = _event == null || _event! >= trace.events.length
-        ? null
-        : trace.events[_event!];
+    final requests = {for (final h in trace.allHops) h.label: h};
+    final offset = _focus?.startMs ?? 0;
     final selectedRow = events.indexWhere((x) => x.$1 == _event);
+    final selected = selectedRow < 0 ? null : events[selectedRow].$2;
+    var sent = 0, received = 0;
+    for (final (_, e) in events) {
+      if (e.direction == '→') sent += e.bytes;
+      if (e.direction == '←' && e.layer == TraceLayer.http) received += e.bytes;
+    }
     Color layerColor(TraceLayer layer) => switch (layer) {
       TraceLayer.dns => const Color(0xFF0D9488),
       TraceLayer.tcp => const Color(0xFFB45309),
@@ -1486,7 +1661,10 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             NetDropdown<TraceLayer?>(
               label: '协议',
@@ -1496,27 +1674,30 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                 null: '全部',
                 for (final l in TraceLayer.values) l: l.label,
               },
-              onChanged: (v) => setState(() => _layer = v),
+              onChanged: (v) => setState(() {
+                _layer = v;
+                _event = null;
+              }),
             ),
-            const SizedBox(width: 10),
             NetDropdown<String?>(
-              key: ValueKey(labels.length),
+              key: ValueKey((trace, requests.length, _labelFilter)),
               label: '请求',
-              value: labels.contains(_labelFilter) ? _labelFilter : null,
+              value: _labelFilter,
               width: 220,
-              items: {null: '全部请求', for (final l in labels) l: l},
-              onChanged: (v) => setState(() => _labelFilter = v),
+              items: {null: '全部请求', for (final l in requests.keys) l: l},
+              onChanged: (v) {
+                if (v == null && trace.hops.isNotEmpty) {
+                  _select(trace.hops[_hop], allEvents: true);
+                } else if (requests[v] case final hop?) {
+                  _select(hop);
+                }
+              },
             ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                '${events.length} / ${trace.events.length} 条 · '
-                '发送 ${_size(trace.events.where((e) => e.direction == '→').fold(0, (s, e) => s + e.bytes))} · '
-                '接收 ${_size(trace.events.where((e) => e.direction == '←' && e.layer == TraceLayer.http).fold(0, (s, e) => s + e.bytes))}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
+            Text(
+              '${events.length} 条 · 发送 ${_size(sent)} · 接收 ${_size(received)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -1527,12 +1708,20 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
             minFirst: 100,
             minSecond: 80,
             first: NetTable(
-              columns: const ['时间', '请求', '协议', '方向', '摘要', '字节'],
+              key: ValueKey((trace, _labelFilter, _layer)),
+              columns: [
+                offset == 0 ? '时间' : '相对时间',
+                '请求',
+                '协议',
+                '方向',
+                '摘要',
+                '字节',
+              ],
               flex: const [2, 3, 1, 1, 12, 2],
               rows: [
                 for (final (_, e) in events)
                   [
-                    fmtMs(e.ms),
+                    fmtMs(e.ms - offset),
                     e.label,
                     e.layer.label,
                     e.direction,
@@ -1546,14 +1735,17 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
                   ? layerColor(events[row].$2.layer)
                   : null,
               selected: selectedRow < 0 ? null : selectedRow,
-              onRowTap: (i) => setState(() {
-                final e = events[i].$2;
-                _event = events[i].$1;
-                _hop = e.hop;
-                _focus = trace.allHops
-                    .where((h) => h.pinned != null && h.label == e.label)
-                    .firstOrNull;
-              }),
+              onRowTap: (i) {
+                final (index, e) = events[i];
+                final hop = requests[e.label];
+                if (hop != null) {
+                  _select(
+                    hop,
+                    event: index,
+                    allEvents: _labelFilter == null && hop.pinned == null,
+                  );
+                }
+              },
               empty: '暂无事件',
             ),
             second: NetTextBlock(
@@ -1569,7 +1761,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
   String _eventText(TraceEvent e) {
     final b = StringBuffer()
       ..writeln(
-        '${fmtMs(e.ms)}  请求 #${e.hop + 1}  ${e.layer.label}  ${e.direction}',
+        '${fmtMs(e.ms - (_focus?.startMs ?? 0))}  请求 ${e.label}  ${e.layer.label}  ${e.direction}',
       )
       ..writeln(e.summary);
     if (e.data case final data?) {
@@ -1746,7 +1938,11 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
 
   Widget _routesView(RequestTrace trace) {
     final scheme = Theme.of(context).colorScheme;
-    if (trace.routes.isEmpty) {
+    final focus = _focus;
+    final routes = trace.routes.values
+        .where((r) => focus == null || r.address == focus.remoteAddress)
+        .toList();
+    if (routes.isEmpty) {
       final later =
           _rounds.length > 1 &&
           _rounds.first.trace != null &&
@@ -1755,12 +1951,16 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
       return NetPanel(
         child: Center(
           child: Text(
-            later && _routesOn
+            focus != null && focus.remoteAddress == null
+                ? '${focus.pinned} 尚未建立连接，无节点路径'
+                : later && _routesOn
                 ? '多次追踪只在第 1 轮做节点追踪，可在「多次追踪」页签点击第 1 轮查看'
-                : _busy && _routesOn
+                : identical(trace, _tracer?.trace) && _routesOn
                 ? '请求完成后开始节点追踪…'
                 : _routesOn
-                ? '没有可追踪的服务器地址'
+                ? focus != null
+                      ? '${focus.pinned} 暂无节点路径'
+                      : '没有可追踪的服务器地址'
                 : '未开启「节点追踪」',
             style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
           ),
@@ -1786,7 +1986,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
             ),
           ),
           const SizedBox(height: 10),
-          for (final route in trace.routes.values) ...[
+          for (final route in routes) ...[
             Row(
               children: [
                 Flexible(
@@ -1869,7 +2069,9 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
 
   String _hostsOf(RequestTrace trace, String address) => {
     for (final h in trace.allHops)
-      if (h.remoteAddress == address) h.uri.host,
+      if (h.remoteAddress == address &&
+          (_focus == null || identical(_focus, h)))
+        h.uri.host,
   }.join('、');
 
   /// 把网络节点、CDN 边缘和源站拼成一条完整路径，每个服务器一行。
@@ -1877,6 +2079,7 @@ class _RequestTraceToolState extends State<RequestTraceTool> {
     final lines = <String>[];
     final seen = <String>{};
     for (final h in trace.allHops) {
+      if (_focus != null && !identical(h, _focus)) continue;
       final address = h.remoteAddress;
       if (address == null || !seen.add('$address ${h.uri.host}')) continue;
       final route = trace.routes[address];

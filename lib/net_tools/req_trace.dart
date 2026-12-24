@@ -87,6 +87,11 @@ class ChainHop {
 
   /// 多 IP 对比时直接连接的地址；Host 和 SNI 仍使用域名。
   final String? pinned;
+
+  bool get wasStopped => error == '已停止';
+  bool get hasResponse => totalMs != null && error == null && status != null;
+  bool get comparable => hasResponse && status! < 400;
+
   String get label =>
       pinned == null ? '#${index + 1}' : '#${index + 1} @$pinned';
   bool get isIpv6 => (remoteAddress ?? pinned ?? '').contains(':');
@@ -178,7 +183,10 @@ class RequestTrace {
   final routes = <String, ServerRoute>{};
 
   /// 多 IP 对比：跳转链第几个请求 → 分别连接每个解析地址的结果。
+  // 等待中的地址不创建 ChainHop，避免事件和 HAR 混入未发送的请求。
+  final compareTargets = <int, List<String>>{};
   final variants = <int, List<ChainHop>>{};
+  bool compareStopped = false;
   final serverGeo = <String, IpGeo>{};
   int compareDone = 0;
   int compareTotal = 0;
@@ -276,8 +284,12 @@ class RequestTracer {
       onUpdate?.call();
     }
     if (compareAddresses && !_cancelled) {
-      await _compare();
-      onUpdate?.call();
+      try {
+        await _compare();
+      } finally {
+        trace.compareStopped = _cancelled;
+        onUpdate?.call();
+      }
     }
     return trace;
   }
@@ -304,6 +316,10 @@ class RequestTracer {
     }
     trace.compareTotal = jobs.fold(0, (n, j) => n + j.$2.length);
     for (final (hop, addresses) in jobs) {
+      trace.compareTargets[hop.index] = addresses;
+    }
+    for (final (hop, addresses) in jobs) {
+      if (_cancelled) return;
       final list = trace.variants[hop.index] = [];
       _event(
         hop,
@@ -316,10 +332,12 @@ class RequestTracer {
         final variant = ChainHop(hop.index, hop.request, _now, pinned: address);
         list.add(variant);
         await _runHop(variant);
-        final location = Uri.tryParse(variant.header('location') ?? '');
-        final code = variant.status ?? 0;
-        if (code >= 300 && code < 400 && location != null) {
-          variant.redirect = variant.uri.resolveUri(location);
+        final location = variant.header('location')?.trim();
+        if ([301, 302, 303, 307, 308].contains(variant.status) &&
+            location != null &&
+            location.isNotEmpty) {
+          final target = Uri.tryParse(location);
+          if (target != null) variant.redirect = variant.uri.resolveUri(target);
         }
         trace.compareDone++;
         onUpdate?.call();
@@ -460,7 +478,13 @@ class RequestTracer {
           );
         }
       }
-      if (socket == null) throw const SocketException('全部地址连接失败');
+      if (socket == null) {
+        final reason = hop.connects.lastOrNull?.error;
+        if (hop.pinned != null && reason != null) {
+          throw SocketException(reason);
+        }
+        throw const SocketException('全部地址连接失败');
+      }
       _socket = socket;
       hop.connectMs = lap();
       hop.local = '本机端口 ${socket.port}';
@@ -1260,11 +1284,15 @@ String traceReport(RequestTrace trace) {
     }
   }
   if (trace.compareNote != null) b.writeln('\n多 IP 对比：${trace.compareNote}');
-  for (final MapEntry(key: index, value: list) in trace.variants.entries) {
+  for (final index in {...trace.compareTargets.keys, ...trace.variants.keys}) {
+    final list = trace.variants[index] ?? const <ChainHop>[];
+    final targets = trace.compareTargets[index];
     final main = trace.hops[index];
     b
       ..writeln()
-      ..writeln('多 IP 对比 [${index + 1}] ${main.uri.host}（${list.length} 个地址）')
+      ..writeln(
+        '多 IP 对比 [${index + 1}] ${main.uri.host}（${targets?.length ?? list.length} 个地址）',
+      )
       ..writeln('  ${compareSummary(main, list, trace)}');
     for (final v in list) {
       final geo = trace.serverGeo[v.pinned];
@@ -1274,6 +1302,11 @@ String traceReport(RequestTrace trace) {
         '${v.cdn?.layers.firstOrNull?.pop == null ? '' : ' · 节点 ${v.cdn!.layers.first.pop}'}'
         '${geo == null || !geo.located ? '' : ' · ${geo.place} ${geo.isp}'}',
       );
+    }
+    if (targets != null) {
+      for (final ip in targets.skip(list.length)) {
+        b.writeln('  $ip · ${trace.compareStopped ? '未执行' : '等待中'}');
+      }
     }
   }
   if (trace.routes.isNotEmpty) {
@@ -1352,7 +1385,7 @@ List<TraceDetail> hopDetails(ChainHop h, RequestTrace trace) {
     );
   }
   if (h.pinned != null) {
-    add(conn, '地址来源', '多 IP 对比，直连指定地址');
+    add(conn, '地址来源', '多 IP 对比，直连 ${h.pinned}');
   } else if (h.dns.systemAddresses.length > 1 && address != null) {
     final i = h.dns.systemAddresses.indexOf(address);
     add(
@@ -1599,26 +1632,44 @@ List<TraceDetail> hopDetails(ChainHop h, RequestTrace trace) {
 
 /// 多 IP 对比的一句话结论。
 String compareSummary(ChainHop main, List<ChainHop> list, RequestTrace trace) {
-  final ok = [
-    for (final v in list)
-      if (v.error == null && v.totalMs != null && v.statusLine != null) v,
-  ];
-  final failed = list.length - ok.length;
-  if (ok.isEmpty) return '全部 ${list.length} 个地址请求失败';
-  ok.sort((a, b) => a.totalMs!.compareTo(b.totalMs!));
-  final fast = ok.first, slow = ok.last;
+  final targets = trace.compareTargets[main.index]?.length ?? list.length;
+  final pending = targets - list.length;
+  final running = list
+      .where((v) => v.totalMs == null && v.error == null)
+      .length;
+  final stopped = list.where((v) => v.wasStopped).length;
+  final failed = list.where((v) => v.error != null && !v.wasStopped).length;
+  final responses = list.where((v) => v.hasResponse).toList();
+  final httpErrors = responses.where((v) => !v.comparable).length;
+  final ok = responses.where((v) => v.comparable).toList()
+    ..sort((a, b) => a.totalMs!.compareTo(b.totalMs!));
   final parts = <String>[
-    '最快 ${fast.pinned}（完成 ${_ms(fast.totalMs)}，首字节 ${_ms(fast.firstByteMs)}）',
-    if (ok.length > 1)
-      '最慢 ${slow.pinned}（完成 ${_ms(slow.totalMs)}，约 ${(slow.totalMs! / max(fast.totalMs!, 0.1)).toStringAsFixed(1)} 倍）',
-    if (failed > 0) '$failed 个地址失败',
+    if (pending > 0) '$pending 个${trace.compareStopped ? '未执行' : '等待中'}',
+    if (running > 0) '$running 个请求中',
+    if (stopped > 0) '$stopped 个已停止',
+    if (failed > 0) '$failed 个请求失败',
+    if (httpErrors > 0) '$httpErrors 个 HTTP 错误',
   ];
-  final statuses = {for (final v in ok) v.status};
-  parts.add(
-    statuses.length == 1
-        ? '状态码一致 ${statuses.first}'
-        : '状态码不一致：${statuses.join('、')}',
-  );
+  if (ok.length > 1) {
+    final fast = ok.first, slow = ok.last;
+    final ratio = fast.totalMs! > 0
+        ? '，约为最快的 ${(slow.totalMs! / fast.totalMs!).toStringAsFixed(1)} 倍'
+        : '';
+    parts.add(
+      '最快 ${fast.pinned}（${_ms(fast.totalMs)}，首字节 ${_ms(fast.firstByteMs)}）',
+    );
+    parts.add('最慢 ${slow.pinned}（${_ms(slow.totalMs)}$ratio）');
+  }
+  final statuses = {for (final v in responses) v.status};
+  if (responses.length > 1) {
+    parts.add(
+      statuses.length == 1
+          ? '状态码一致 ${statuses.first}'
+          : '状态码不一致：${statuses.join('、')}',
+    );
+  } else if (responses.isNotEmpty) {
+    parts.add('1 个已响应 HTTP ${statuses.first}');
+  }
   final certs = {
     for (final v in ok)
       if (v.tls?.certificate case final c?) c.sha1.join(','),
@@ -1629,7 +1680,9 @@ String compareSummary(ChainHop main, List<ChainHop> list, RequestTrace trace) {
   final digests = {for (final v in ok) ?v.digest};
   if (digests.length > 1) {
     parts.add('正文不完全相同（动态页面每次内容不同属正常）');
-  } else if (digests.length == 1 && ok.length > 1) {
+  } else if (digests.length == 1 &&
+      ok.length > 1 &&
+      ok.every((v) => v.digest != null)) {
     parts.add('正文一致');
   }
   return parts.join('；');

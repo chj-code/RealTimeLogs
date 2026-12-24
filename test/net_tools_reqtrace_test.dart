@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_app_console/net_tools/http_request.dart';
+import 'package:flutter_app_console/net_tools/ip_geo.dart';
 import 'package:flutter_app_console/net_tools/net_ui.dart';
 import 'package:flutter_app_console/net_tools/req_trace.dart';
 import 'package:flutter_app_console/net_tools/req_trace_cdn.dart';
@@ -361,6 +362,47 @@ void main() {
     });
     tearDownAll(() => server.close(force: true));
 
+    test('对比进度不把进行中或停止当失败，HTTP 失败不参与最快排名', () {
+      final request = ProbeRequest('http://example.test');
+      final trace = RequestTrace(request);
+      final main = ChainHop(0, request, 0);
+      trace.hops.add(main);
+      final targets = trace.compareTargets[0] = [
+        '192.0.2.1',
+        '192.0.2.2',
+        '::1',
+        '::2',
+      ];
+      final active = ChainHop(0, request, 200, pinned: targets[0]);
+      final list = trace.variants[0] = [active];
+      String summary() => compareSummary(main, list, trace);
+      expect(summary(), contains('3 个等待中'));
+      expect(summary(), contains('1 个请求中'));
+      expect(summary(), isNot(contains('失败')));
+      active
+        ..totalMs = 1
+        ..status = 503;
+      list.add(
+        ChainHop(0, request, 202, pinned: targets[1])
+          ..status = 200
+          ..totalMs = 21,
+      );
+      list.add(
+        ChainHop(0, request, 230, pinned: targets[2])
+          ..status = 200
+          ..totalMs = 32,
+      );
+      expect(summary(), contains('最快 192.0.2.2'));
+      expect(summary(), contains('1 个 HTTP 错误'));
+      expect(summary(), contains('状态码不一致'));
+      list.last.error = '已停止';
+      trace.compareStopped = true;
+      expect(summary(), contains('1 个已停止'));
+      expect(summary(), contains('1 个未执行'));
+      expect(summary(), isNot(contains('失败')));
+      expect(trace.allHops.map((h) => h.pinned), isNot(contains(targets.last)));
+    });
+
     test('localhost 的每个地址都直连请求一次并对比', () async {
       final addresses = await InternetAddress.lookup('localhost');
       final trace = await RequestTracer(
@@ -385,6 +427,7 @@ void main() {
         expect(v.digest, list.first.digest);
       }
       expect(trace.compareDone, list.length);
+      expect(trace.compareTargets[0], list.map((h) => h.pinned));
       expect(trace.events.map((e) => e.label), contains('#1 @::1'));
       final summary = compareSummary(trace.hops.first, list, trace);
       expect(summary, contains('状态码一致 200'));
@@ -392,6 +435,29 @@ void main() {
       final har = jsonDecode(traceToHar(trace)) as Map;
       expect(har['log']['entries'], hasLength(1 + list.length));
       expect(traceReport(trace), contains('多 IP 对比 [1] localhost'));
+    });
+
+    test('仅监听 IPv4 时，IPv6 连接失败显示具体原因，IPv4 仍然成功', () async {
+      final local = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => local.close(force: true));
+      local.listen((r) => r.response.close());
+      final trace = await RequestTracer(
+        ProbeRequest('http://localhost:${local.port}/'),
+        dnsServer: '127.0.0.1',
+        timeout: const Duration(seconds: 3),
+      ).run();
+      expect(trace.hops.single.status, 200);
+      final variants = trace.variants[0];
+      if (variants == null) {
+        expect(trace.hops.single.dns.systemAddresses.toSet(), hasLength(1));
+        return;
+      }
+      expect(variants.firstWhere((v) => v.pinned == '127.0.0.1').status, 200);
+      for (final v in variants.where((v) => v.isIpv6)) {
+        expect(v.connects.single.error, isNotNull);
+        expect(v.error, v.connects.single.error);
+        expect(v.error, isNot(contains('全部地址')));
+      }
     });
 
     test('非 GET / HEAD 不重复发送；关闭后不对比', () async {
@@ -602,6 +668,106 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('单 IP 详情联动瀑布图、事件和节点路径，按跳转隔离，返回主链路恢复全部', (tester) async {
+    tester.view.physicalSize = const Size(980, 680);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const v4 = '192.0.2.1', v6 = '2001:db8:1234:5678:abcd:abcd:abcd:1234';
+    final request = ProbeRequest('http://example.test/');
+    final trace = RequestTrace(request);
+    ChainHop result(int index, String ip, double start, double ms) =>
+        ChainHop(index, request, start, pinned: ip)
+          ..remoteAddress = ip
+          ..status = 200
+          ..statusLine = 'HTTP/1.1 200 OK'
+          ..dnsMs = 0
+          ..connectMs = 4
+          ..sentMs = 5
+          ..firstByteMs = 10
+          ..totalMs = ms;
+    for (final index in [0, 1]) {
+      trace.hops.add(
+        ChainHop(index, request, index * 100.0)
+          ..remoteAddress = v4
+          ..status = 200
+          ..totalMs = 100,
+      );
+      trace.compareTargets[index] = [v4, v6];
+      trace.variants[index] = [
+        result(index, v4, 300, 30),
+        result(index, v6, 400, 60),
+      ];
+    }
+    for (final h in trace.allHops) {
+      trace.events.add(
+        TraceEvent(
+          h.index,
+          h.startMs + 5,
+          TraceLayer.http,
+          '←',
+          '响应 ${h.label}',
+          label: h.label,
+          bytes: 21,
+        ),
+      );
+    }
+    for (final address in [v4, v6]) {
+      trace.routes[address] = ServerRoute(address, 80)
+        ..running = false
+        ..hops.add(RouteNode(1, address, 10, null));
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ShellTheme.dark(),
+        home: Scaffold(body: RequestTraceTool(initialTrace: trace)),
+      ),
+    );
+    Future<void> tab(String name) async {
+      final target = find.widgetWithText(Tab, name);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tab('IP 对比');
+    final detail = find.widgetWithText(TextButton, '详情').last;
+    await tester.ensureVisible(detail);
+    await tester.tap(detail);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('#2 @$v6 · 单 IP 直连'), findsOneWidget);
+    await tab('瀑布图');
+    expect(find.text('时间轴 0 – 60.0 ms'), findsOneWidget);
+    await tab('事件');
+    expect(find.text('响应 #2 @$v6'), findsOneWidget);
+    expect(find.text('响应 #1 @$v6'), findsNothing);
+    expect(find.text('响应 #2 @$v4'), findsNothing);
+    expect(find.text('5.0 ms'), findsOneWidget);
+    expect(find.textContaining('接收 21 B'), findsOneWidget);
+    await tester.tap(find.text('响应 #2 @$v6'));
+    await tester.pumpAndSettle();
+    final other = find.text(v4).first;
+    await tester.ensureVisible(other);
+    await tester.tap(other);
+    await tester.pumpAndSettle();
+    expect(find.text('响应 #1 @$v4'), findsOneWidget);
+    expect(find.textContaining('响应 #2 @$v6'), findsNothing);
+    await tab('节点路径');
+    expect(find.text('→ $v4'), findsOneWidget);
+    expect(find.text('→ $v6'), findsNothing);
+    await tester.tap(find.text('返回主链路'));
+    await tester.pumpAndSettle();
+    expect(find.text('→ $v6'), findsOneWidget);
+    await tab('事件');
+    expect(find.textContaining('接收 126 B'), findsOneWidget);
+    tester.view.physicalSize = const Size(820, 540);
+    await tester.pumpAndSettle();
+    await tab('IP 对比');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('十六进制转储', () {
