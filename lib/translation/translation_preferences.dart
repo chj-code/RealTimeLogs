@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import '../app_support_paths.dart';
+
+import '../core/app_support_paths.dart';
 import 'translation_collaborator_window.dart';
 
 /// 桌面偏好不写入被编辑项目，不随项目 Git 提交。

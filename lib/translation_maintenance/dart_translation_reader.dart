@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import '../translation/translation_python.dart';
+
+import '../core/python_environment.dart';
 
 /// Independent process; does not evaluate or write the selected project's Dart.
 class DartTranslationReader {
@@ -26,7 +27,7 @@ class DartTranslationReader {
     if (!await script.exists()) {
       throw StateError('项目缺少 tool/l10n/dart_source.py，请先更新项目翻译工具');
     }
-    final command = await TranslationPython.command(python);
+    final command = await PythonRuntime.command(python);
     if (revision != _revision) throw StateError('读取已取消');
     final process = await Process.start(
       command.first,
@@ -39,7 +40,7 @@ class DartTranslationReader {
         if (sdk != null && sdk.isNotEmpty) ...['--flutter-sdk', sdk],
       ],
       workingDirectory: root,
-      environment: TranslationPython.environment,
+      environment: PythonRuntime.environment,
     );
     if (revision != _revision) {
       process.kill();

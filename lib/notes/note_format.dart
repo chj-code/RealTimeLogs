@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:markdown/markdown.dart' as md;
 
-import '../net_tools/json_text.dart';
-import 'note_store.dart';
+import '../shared/json_text.dart';
 import 'note_code.dart';
+import 'note_store.dart';
+import 'note_search.dart';
 
 const noteStyle = TextStyle(
   fontSize: 14,
@@ -52,6 +53,14 @@ Iterable<TextRange> noteJsonRanges(String text) sync* {
       if (stack.isNotEmpty || (c == 93 && text.startsWith('(', i + 1))) {
         continue;
       }
+      // Markdown unchecked task marker is also syntactically a JSON array.
+      if (i - start == 2 &&
+          text.startsWith('[ ]', start) &&
+          RegExp(
+            r'(?:[-*+]|\d+[.)])[ \t]+$',
+          ).hasMatch(text.substring((start - 64).clamp(0, start), start))) {
+        continue;
+      }
       try {
         jsonDecode(text.substring(start, i + 1));
         yield TextRange(start: start, end: i + 1);
@@ -62,12 +71,22 @@ Iterable<TextRange> noteJsonRanges(String text) sync* {
   }
 }
 
-String formatNote(String text) {
+final _jsonStringOrSpace = RegExp(r'"(?:\\.|[^"\\])*"|\s+');
+
+String formatNote(String text, {bool compact = false}) {
   int at = 0;
   final out = StringBuffer();
   for (final range in noteJsonRanges(text)) {
     out.write(text.substring(at, range.start));
-    out.write(jsonTextSpan(range.textInside(text), false).toPlainText());
+    final raw = range.textInside(text);
+    out.write(
+      compact
+          ? raw.replaceAllMapped(
+              _jsonStringOrSpace,
+              (m) => m[0]!.startsWith('"') ? m[0]! : '',
+            )
+          : jsonTextSpan(raw, false).toPlainText(),
+    );
     at = range.end;
   }
   out.write(text.substring(at));
@@ -78,7 +97,6 @@ final _url = RegExp(
   r'''https?://[^\s<>"'`\uE000\uE001]+''',
   caseSensitive: false,
 );
-final _image = RegExp(r'!\[[^\]\n]*\]\(attachment:([0-9a-f]{64})\)');
 
 TextSpan _links(String text, bool dark, [TextStyle? style]) {
   final spans = <TextSpan>[];
@@ -101,8 +119,8 @@ TextSpan _links(String text, bool dark, [TextStyle? style]) {
   return TextSpan(style: style, children: spans);
 }
 
-TextSpan _json(String raw, bool dark, {bool format = true}) {
-  final colored = jsonTextSpan(raw, dark, format: format);
+TextSpan _json(String raw, bool dark, {bool format = true, int? foldDepth}) {
+  final colored = jsonTextSpan(raw, dark, format: format, foldDepth: foldDepth);
   return TextSpan(
     children: [
       for (final token in colored.children!.cast<TextSpan>())
@@ -116,9 +134,21 @@ TextSpan _json(String raw, bool dark, {bool format = true}) {
 
 class NoteEditorController extends TextEditingController {
   String? _language;
-  bool plain = false;
+  bool plain = false, markdown = false;
+  List<int> _positions = const [];
+  int _matchLength = 0;
+  String? _matchedText;
+  void markMatches(List<int> positions, int length) {
+    if (positions.isEmpty && _positions.isEmpty) return;
+    _positions = positions;
+    _matchLength = length;
+    _matchedText = positions.isEmpty ? null : text;
+    _source = null;
+    notifyListeners();
+  }
 
   void configure(Note note) {
+    markdown = note.format == NoteFormat.markdown;
     plain = note.format == NoteFormat.plain;
     _language = note.format == NoteFormat.code ? note.language : null;
     _source = null;
@@ -135,33 +165,46 @@ class NoteEditorController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    if (plain ||
+    final matching = _matchedText == text && _positions.isNotEmpty;
+    if (text.length > 150000 ||
+        (plain && !matching) ||
         (withComposing &&
             value.isComposingRangeValid &&
             !value.composing.isCollapsed)) {
       return super.buildTextSpan(
         context: context,
         style: style,
-        withComposing: true,
+        withComposing: withComposing,
       );
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     if (text != _source || dark != _dark) {
-      if (_language case final language?) {
-        _runs = [codeSpan(text, language, dark)];
-        _source = text;
-        _dark = dark;
-        return TextSpan(style: style, children: _runs);
-      }
       final runs = <TextSpan>[];
-      int at = 0;
-      for (final range in noteJsonRanges(text)) {
-        runs.add(_links(text.substring(at, range.start), dark));
-        runs.add(_json(range.textInside(text), dark, format: false));
-        at = range.end;
+      if (plain) {
+        runs.add(TextSpan(text: text));
+      } else if (_language case final language?) {
+        runs.add(codeSpan(text, language, dark));
+      } else {
+        int at = 0;
+        for (final range in noteJsonRanges(text)) {
+          final prose = text.substring(at, range.start);
+          runs.add(markdown ? _mdSource(prose, dark) : _links(prose, dark));
+          runs.add(_json(range.textInside(text), dark, format: false));
+          at = range.end;
+        }
+        final tail = text.substring(at);
+        runs.add(markdown ? _mdSource(tail, dark) : _links(tail, dark));
       }
-      runs.add(_links(text.substring(at), dark));
-      _runs = runs;
+      _runs = matching
+          ? [
+              highlightMatches(
+                TextSpan(children: runs),
+                _positions,
+                _matchLength,
+                dark,
+              ),
+            ]
+          : runs;
       _source = text;
       _dark = dark;
     }
@@ -182,6 +225,8 @@ List<NoteBlock> noteBlocks(
   required NoteFormat format,
   String language = 'auto',
   required bool dark,
+  int? foldDepth,
+  List<TextRange>? ranges,
 }) {
   final blocks = <NoteBlock>[];
   final parts = <TextSpan>[];
@@ -202,10 +247,10 @@ List<NoteBlock> noteBlocks(
   final pattern = RegExp('$marker(\\d+)\uE001');
   final encoded = StringBuffer();
   int at = 0;
-  for (final range in noteJsonRanges(source)) {
+  for (final range in ranges ?? noteJsonRanges(source)) {
     encoded.write(source.substring(at, range.start));
     encoded.write('$marker${fragments.length}\uE001');
-    fragments.add(_json(range.textInside(source), dark));
+    fragments.add(_json(range.textInside(source), dark, foldDepth: foldDepth));
     at = range.end;
   }
   encoded.write(source.substring(at));
@@ -298,11 +343,45 @@ List<NoteBlock> noteBlocks(
 
   final protected = encoded.toString();
   at = 0;
-  for (final match in _image.allMatches(protected)) {
+  for (final match in noteAttachmentPattern.allMatches(protected)) {
     text(protected.substring(at, match.start));
     blocks.add(NoteBlock.image(match[1]));
     at = match.end;
   }
   text(protected.substring(at));
   return blocks;
+}
+
+// Keep the actual source, including punctuation and whitespace, under the caret.
+final _markup = RegExp(
+  r'^(?:#{1,6}\s+[^\n]+|>[^\n]*|\s*[-+*]\s+\[[ xX]\])|\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|~~[^~\n]+~~',
+  multiLine: true,
+);
+TextSpan _mdSource(String text, bool dark) {
+  final spans = <TextSpan>[];
+  var at = 0;
+  for (final m in _markup.allMatches(text)) {
+    if (m.start > at) spans.add(_links(text.substring(at, m.start), dark));
+    final token = m[0]!;
+    final strong = token.startsWith('#') || token.startsWith('**');
+    spans.add(
+      TextSpan(
+        text: token,
+        style: TextStyle(
+          fontWeight: strong ? FontWeight.w600 : null,
+          color: token.startsWith('>')
+              ? (dark ? Colors.blueGrey.shade200 : Colors.blueGrey.shade600)
+              : dark
+              ? const Color(0xff79c0ff)
+              : const Color(0xff0550ae),
+          decoration: token.startsWith('~~')
+              ? TextDecoration.lineThrough
+              : null,
+        ),
+      ),
+    );
+    at = m.end;
+  }
+  spans.add(_links(text.substring(at), dark));
+  return TextSpan(children: spans);
 }

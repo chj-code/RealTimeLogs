@@ -82,7 +82,7 @@ header > button,header .menu > summary{font-size:12px;padding:5px 11px}
   header .menu .mi{flex:none}
 }
 header .hsep{flex:none;width:1px;height:18px;background:var(--line);margin:0 2px}
-header .danger:hover{color:var(--error);border-color:color-mix(in srgb,var(--error) 45%, var(--line));background:var(--error-bg)}
+.bar .danger:hover,header .danger:hover{color:var(--error);border-color:color-mix(in srgb,var(--error) 45%, var(--line));background:var(--error-bg)}
 .menu{position:relative;flex:none}
 .menu > summary{list-style:none;display:inline-flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer;user-select:none;transition:border-color .15s,background .15s,color .15s}
 .menu > summary::-webkit-details-marker{display:none}
@@ -660,7 +660,7 @@ svg text{fill:var(--muted);font-size:10px}
     <div class="srcbar" id="srcBar" hidden></div>
     <div class="spacer"></div>
     <button id="btnPasteLogs" title="粘贴别人复制的日志（JSONL / JSON / 文本），作为单独来源可视化查看">导入日志文本</button>
-    <button id="btnCopyFilter" disabled title="把当前列表筛选结果复制到剪贴板（JSONL，每行一条）">复制当前筛选</button>
+    <button hidden id="saveLogNote" title="摘录已选日志，未选择时使用筛选结果">记笔记</button><button id="btnCopyFilter" disabled title="把当前列表筛选结果复制到剪贴板（JSONL，每行一条）">复制当前筛选</button>
     <details class="menu" id="menuExport">
       <summary title="导出或共享日志">导出 / 共享</summary>
       <div class="mp">
@@ -679,8 +679,6 @@ svg text{fill:var(--muted);font-size:10px}
     <span class="hsep"></span>
     <button id="btnLayout" data-act="resetLayout" title="恢复左 : 中 : 右 = 1 : 4 : 1.5，并展开两侧">重置布局</button>
     <button id="btnTheme" data-act="theme" title="切换深色 / 浅色"></button>
-    <span class="hsep"></span>
-    <button id="btnClear" class="danger" disabled>清空</button>
     <input id="file" type="file" multiple accept=".jsonl,.json,.log,.txt" hidden>
     <dialog id="pasteDialog" class="paste-dlg">
       <div class="pd-h"><b>导入日志文本</b><span class="muted">导入后作为单独来源显示，可筛选、查看详情</span></div>
@@ -722,6 +720,7 @@ svg text{fill:var(--muted);font-size:10px}
             <button class="ib" data-act="toEnd" title="跳到底部">⤓</button>
             <div class="spacer"></div>
             <span class="pick-hint" id="pickHint" hidden></span>
+            <button id="btnClear" class="danger ib" disabled title="清空实时日志，已导入的日志会保留">清空</button>
           </div>
           <div class="fbar" id="logFilterBar" hidden></div>
           <div id="listWrap">
@@ -5324,6 +5323,10 @@ $('#pasteText').addEventListener('input', () => {
 $('#pasteText').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !$('#pasteImport').disabled) { ev.preventDefault(); importPastedText(); }
 });
+if(window.__facHost){
+ $('#saveLogNote').hidden=false;
+ $('#saveLogNote').onclick=()=>{const picked=pickedEntries();return window.flutter_inappwebview.callHandler('facNote',rowsText(picked.length?picked:filteredRows()))};
+}
 $('#btnCopyFilter').onclick = () => copyFilteredRows();
 $('#file').onchange = async (ev) => { await importFiles(ev.target.files); ev.target.value = ''; };
 $('#btnShareView').onclick = () => shareCurrentSource();

@@ -3,6 +3,8 @@
 面向 Flutter 应用开发与协作的桌面控制台，集成实时日志、离线日志分析、设备连接、日志共享与镜像，以及翻译编辑、审核、提交和代码同步。
 每位同事在自己电脑上运行，互不影响。
 
+[项目目录与模块边界](docs/project_structure.md) · 快速定位功能入口、共享代码与测试命令。
+
 ## 使用
 
 1. 运行桌面应用（`flutter run -d macos`，或打包后的 `调试工具.app` / `调试工具.exe`）。
@@ -85,12 +87,12 @@ macOS「翻译维护」读取项目 Dart 翻译，提供模块筛选、中英对
 
 顶部连点「翻译协作」8 次显示「协作者测试」。测试窗口只展示协作页，独立进程、随机回环端口及独立草稿目录，避免覆盖主窗口数据。
 
-详见 [翻译维护与协作说明](docs/translation_maintenance.md)。公共 WebView、目录访问、Python 解析、Excel 导出和引用扫描保留在 `lib/translation/`；新版功能位于 `lib/translation_maintenance/`。
+详见 [翻译维护与协作说明](docs/translation_maintenance.md)。翻译公共逻辑位于 `lib/translation/`，维护与协作页面位于 `lib/translation_maintenance/`。WebView 在 `lib/webview/`，共享 Python 环境和目录授权在 `lib/core/`。
 
 验证命令：
-- `python3 tool/test_maintenance_html.py`：维护与协作页面交互。
-- `flutter test test/translation_support_test.dart test/translation_unused_test.dart`：引用扫描、目录授权、Git 分支和公共持久化。
-- `flutter test test/dart_translation_collaboration_test.dart test/dart_translation_editor_test.dart`：协作协议、合并冲突、草稿恢复。
+- `python3 tool/tests/web/test_maintenance_html.py`：维护与协作页面交互。
+- `flutter test test/translation/translation_support_test.dart test/translation/translation_unused_test.dart`：引用扫描、目录授权、Git 分支和公共持久化。
+- `flutter test test/translation_maintenance/dart_translation_collaboration_test.dart test/translation_maintenance/dart_translation_editor_test.dart`：协作协议、合并冲突、草稿恢复。
 
 ## 品牌与本机数据
 
@@ -110,7 +112,7 @@ Logo 母版：`assets/branding/app_logo.svg`。macOS 可运行 `swift tool/gener
 
 ### 手动构建日期标识
 
-每次打包前修改 `lib/build_metadata.dart` 中的 `DesktopBuildMetadata.buildTime`（例如 `2026-12-09`）。顶部版本后固定显示该字符串；Debug、macOS、Windows 共用，不随启动时间自动变化。
+每次打包前修改 `lib/core/build_metadata.dart` 中的 `DesktopBuildMetadata.buildTime`（例如 `2026-12-09`）。顶部版本后固定显示该字符串；Debug、macOS、Windows 共用，不随启动时间自动变化。
 
 ### 两端统一版本号
 

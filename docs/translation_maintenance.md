@@ -6,7 +6,7 @@
 
 支持编辑已有条目的中文、英文及单复数文本，英文允许为空；不提供新增、删除或重命名；协作提交由主端审核后写回。Excel 支持新版模板导入导出，不提供旧 JSON 导入。元数据（描述、审核、页面中文名、单复数关联）无法仅靠 Dart 可靠恢复，因此本模块不猜测。
 
-测试：flutter test test/translation_maintenance_test.dart；python3 tool/test_maintenance_html.py（Chrome）。本地维护仅在 macOS 全功能版开放；Windows 提供实时日志和独立翻译协作面板。macOS 需 Flutter SDK 与 Python，并使用已有目录授权通道。
+测试：flutter test test/translation_maintenance/translation_maintenance_test.dart；python3 tool/tests/web/test_maintenance_html.py（Chrome）。本地维护仅在 macOS 全功能版开放；Windows 提供实时日志和独立翻译协作面板。macOS 需 Flutter SDK 与 Python，并使用已有目录授权通道。
 
 旧 JSON 编辑页、旧协作协议与生成同步链路已删除。翻译维护按实际 Dart AST 层级读取，支持 L10n.power.xxx 等入口；新增／移除的 Key 会在刷新后体现。
 
@@ -45,7 +45,7 @@ Windows 和 macOS 协作端共用维护页的中英列表、模块筛选、详�
 
 断线时草稿仍保留，可继续编辑；恢复连接需要负责人重新邀请。提交结果不确定时使用「重试上次提交」，不会重复生成提交。新版原文与本地草稿冲突时保留草稿，人工比较后决定是否以最新原文为基线。Windows 无需 Flutter/Python，仅负责人本地写回源码需要工具环境。
 
-完整链路回归：`FAC_TEST_APP=/path/to/app flutter test test/dart_translation_workflow_test.dart`，通过真实本机 WebSocket 连接和临时项目验证邀请、修改、提交、合并、源码写回及结果同步，不修改传入的 App 项目。
+完整链路回归：`FAC_TEST_APP=/path/to/app flutter test test/translation_maintenance/dart_translation_workflow_test.dart`，通过真实本机 WebSocket 连接和临时项目验证邀请、修改、提交、合并、源码写回及结果同步，不修改传入的 App 项目。
 
 ## 列表与引用阅读
 

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../app_support_paths.dart';
+import '../core/app_support_paths.dart';
 
 /// 记住深浅色与主题强调色。与 macOS 原生标题栏读同一路径。
 class ThemeStore {

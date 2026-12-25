@@ -249,6 +249,34 @@ class NoteCursors extends ChangeNotifier implements TextInputFormatter {
   }
 }
 
+/// 只在正文变化时重建逻辑行索引。软换行不会增加行号。
+class NoteLines {
+  String? _text;
+  final starts = <int>[0];
+
+  void update(String text) {
+    if (_text == text) return;
+    _text = text;
+    starts.length = 1;
+    for (var i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
+      starts.add(i + 1);
+    }
+  }
+
+  int indexAt(int offset) {
+    var low = 0, high = starts.length;
+    while (low + 1 < high) {
+      final mid = (low + high) ~/ 2;
+      if (starts[mid] <= offset) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+}
+
 /// 仅 Option/Alt 手势由外层接管，普通点击、双击、选区拖动仍走 TextField。
 class NoteCursorLayer extends SingleChildRenderObjectWidget {
   const NoteCursorLayer({
@@ -256,30 +284,46 @@ class NoteCursorLayer extends SingleChildRenderObjectWidget {
     required this.cursors,
     required this.focus,
     required this.scroll,
+    this.lines,
     required super.child,
   });
   final NoteCursors cursors;
   final FocusNode focus;
   final ScrollController scroll;
+  final NoteLines? lines;
   @override
   RenderObject createRenderObject(BuildContext context) => _CursorLayer(
     cursors,
     focus,
     scroll,
+    lines,
     Theme.of(context).colorScheme.primary,
+    Theme.of(context).colorScheme.onSurfaceVariant,
   );
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
     final color = Theme.of(context).colorScheme.primary;
-    if (renderObject is _CursorLayer && renderObject.color != color) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    if (renderObject is _CursorLayer) {
       renderObject.color = color;
+      renderObject.muted = muted;
+      renderObject.lines = lines;
       renderObject.markNeedsPaint();
     }
   }
 }
 
 class _CursorLayer extends RenderProxyBox {
-  _CursorLayer(this.cursors, this.focus, this.scroll, this.color);
+  _CursorLayer(
+    this.cursors,
+    this.focus,
+    this.scroll,
+    this.lines,
+    this.color,
+    this.muted,
+  );
+  NoteLines? lines;
+  Color muted;
   final NoteCursors cursors;
   final FocusNode focus;
   final ScrollController scroll;
@@ -290,6 +334,7 @@ class _CursorLayer extends RenderProxyBox {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     cursors.addListener(markNeedsPaint);
+    cursors.controller.addListener(markNeedsPaint);
     scroll.addListener(markNeedsPaint);
     focus.addListener(markNeedsPaint);
   }
@@ -297,6 +342,7 @@ class _CursorLayer extends RenderProxyBox {
   @override
   void detach() {
     cursors.removeListener(markNeedsPaint);
+    cursors.controller.removeListener(markNeedsPaint);
     scroll.removeListener(markNeedsPaint);
     focus.removeListener(markNeedsPaint);
     super.detach();
@@ -356,9 +402,55 @@ class _CursorLayer extends RenderProxyBox {
     }
   }
 
+  void _paintNumbers(
+    Canvas canvas,
+    Offset offset,
+    RenderEditable editor,
+    NoteLines index,
+  ) {
+    final text = cursors.controller.text;
+    index.update(text);
+    final top = editor.localToGlobal(Offset.zero, ancestor: this);
+    final start = editor.getPositionForPoint(editor.localToGlobal(Offset.zero));
+    final current = index.indexAt(cursors.controller.selection.extentOffset);
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy + top.dy);
+    canvas.clipRect(Rect.fromLTWH(0, 0, top.dx, editor.size.height));
+    final label = TextPainter(textDirection: TextDirection.ltr);
+    for (int i = index.indexAt(start.offset); i < index.starts.length; i++) {
+      final caret = editor.getLocalRectForCaret(
+        TextPosition(offset: index.starts[i]),
+      );
+      if (caret.top >= editor.size.height) break;
+      if (caret.bottom <= 0) continue;
+      final active = focus.hasFocus && i == current;
+      label.text = TextSpan(
+        text: '${i + 1}',
+        style: TextStyle(
+          fontSize: 11,
+          color: active ? color : muted.withValues(alpha: .75),
+          fontWeight: active ? FontWeight.bold : FontWeight.normal,
+        ),
+      );
+      label.layout();
+      label.paint(
+        canvas,
+        Offset(top.dx - 20 - label.width, caret.center.dy - label.height / 2),
+      );
+    }
+    label.dispose();
+    canvas.restore();
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     super.paint(context, offset);
+    if (lines case final index?) {
+      final editable = _editor();
+      if (editable != null && editable.hasSize) {
+        _paintNumbers(context.canvas, offset, editable, index);
+      }
+    }
     if (!focus.hasFocus ||
         !cursors.multiple ||
         !cursors.controller.value.composing.isCollapsed) {

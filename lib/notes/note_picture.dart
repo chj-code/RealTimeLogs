@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'note_format.dart';
 import 'note_store.dart';
+import 'note_txt.dart';
 
 Future<ui.Image> decodeNoteImage(Uint8List bytes, int width) async {
   final codec = await ui.instantiateImageCodec(
@@ -176,7 +177,8 @@ class NotePicture {
 }
 
 class NoteExportDialog extends StatefulWidget {
-  const NoteExportDialog(this.note, this.store, {super.key});
+  const NoteExportDialog(this.note, this.store, {super.key, this.selectedText});
+  final String? selectedText;
   final Note note;
   final NoteStore store;
   @override
@@ -185,7 +187,7 @@ class NoteExportDialog extends StatefulWidget {
 
 class _NoteExportDialogState extends State<NoteExportDialog> {
   int _width = 960, _render = 0;
-  bool _dark = false;
+  bool _dark = false, _includeTitle = true, _onlySelection = false;
   NotePicture? _page;
   String? _error;
   double? _progress;
@@ -211,7 +213,10 @@ class _NoteExportDialogState extends State<NoteExportDialog> {
     });
     try {
       final page = await NotePicture.build(
-        widget.note,
+        widget.note.change(
+          title: _includeTitle ? widget.note.title : '',
+          text: _onlySelection ? widget.selectedText : widget.note.text,
+        ),
         widget.store,
         _width,
         dark: _dark,
@@ -240,7 +245,7 @@ class _NoteExportDialogState extends State<NoteExportDialog> {
       if (!mounted) return;
       final saved = await FilePicker.saveFile(
         dialogTitle: '保存笔记长图',
-        fileName: '笔记_${DateTime.now().millisecondsSinceEpoch}.png',
+        fileName: noteFileName(widget.note, 'png'),
         mimeType: 'image/png',
         bytes: bytes,
       );
@@ -293,7 +298,29 @@ class _NoteExportDialogState extends State<NoteExportDialog> {
                 ),
                 Row(
                   children: [
-                    Text('宽度 $_width px'),
+                    PopupMenuButton<int>(
+                      tooltip: '常用宽度',
+                      enabled: !busy,
+                      onSelected: (width) {
+                        _width = width;
+                        _layout();
+                      },
+                      itemBuilder: (_) => [
+                        for (final w in [480, 720, 960, 1080, 1280, 1440, 1920])
+                          CheckedPopupMenuItem(
+                            value: w,
+                            checked: _width == w,
+                            child: Text('$w px'),
+                          ),
+                      ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('宽度 $_width px'),
+                          const Icon(Icons.arrow_drop_down, size: 16),
+                        ],
+                      ),
+                    ),
                     Expanded(
                       child: Slider(
                         min: 320,
@@ -308,6 +335,38 @@ class _NoteExportDialogState extends State<NoteExportDialog> {
                     ),
                   ],
                 ),
+                if (widget.note.title.trim().isNotEmpty ||
+                    widget.selectedText != null)
+                  Row(
+                    children: [
+                      if (widget.note.title.trim().isNotEmpty) ...[
+                        Checkbox(
+                          value: _includeTitle,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: busy
+                              ? null
+                              : (v) {
+                                  _includeTitle = v!;
+                                  _layout();
+                                },
+                        ),
+                        const Text('包含标题'),
+                      ],
+                      if (widget.selectedText != null) ...[
+                        Checkbox(
+                          value: _onlySelection,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: busy
+                              ? null
+                              : (v) {
+                                  _onlySelection = v!;
+                                  _layout();
+                                },
+                        ),
+                        const Text('仅选中内容'),
+                      ],
+                    ],
+                  ),
                 Expanded(
                   child: ColoredBox(
                     color: Theme.of(

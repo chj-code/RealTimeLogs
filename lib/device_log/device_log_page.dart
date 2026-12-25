@@ -1,24 +1,26 @@
 import 'dart:async';
+import '../shared/note_actions.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:file_picker/file_picker.dart';
 
-import '../app_support_paths.dart';
-import '../translation/translation_python.dart';
-import '../console_log/console_log.dart';
-import '../translation/translation_web_view.dart';
+import '../core/app_support_paths.dart';
+import '../core/logging/console_log.dart';
+import '../core/python_environment.dart';
 import '../ui/app_toast.dart';
 import '../ui/shell_theme.dart';
-import 'device_log_filter.dart';
-import 'device_diagnostics.dart';
-import 'serial_profiles.dart';
-import 'device_log_service.dart';
-import 'flash_confirmation_dialog.dart';
+import '../webview/app_web_view.dart';
+import 'firmware/device_diagnostics.dart';
+import 'firmware/flash_confirmation_dialog.dart';
+import 'logs/device_log_filter.dart';
+import 'logs/device_log_frame.dart';
+import 'serial/device_log_service.dart';
+import 'serial/serial_profiles.dart';
 
 /// 硬件设备页：通过串口桥接脚本读取 ESP32 等设备的实时输出。
 ///
@@ -911,6 +913,7 @@ class DeviceLogPageState extends State<DeviceLogPage> {
           unawaited(_save());
           _publish();
           return {};
+        case 'noteRows':
         case 'copyRows':
         case 'save':
           final rows = _paused ?? _service.frames;
@@ -918,6 +921,16 @@ class DeviceLogPageState extends State<DeviceLogPage> {
               ? _filter.apply(rows)
               : rows;
           if (selected.isEmpty) return {'error': '没有符合条件的日志'};
+          if (action == 'noteRows') {
+            if (mounted) {
+              await captureNote(
+                context,
+                '串口日志',
+                selected.map((f) => '[${f.time}] ${f.raw}').join('\n'),
+              );
+            }
+            return {};
+          }
           if (action == 'copyRows') {
             await Clipboard.setData(
               ClipboardData(
@@ -1099,11 +1112,14 @@ class DeviceLogPageState extends State<DeviceLogPage> {
     final index = (request['index'] as num?)?.toInt() ?? -1;
     final total = (request['total'] as num?)?.toInt() ?? 0;
     final data = '${request['data'] ?? ''}';
-    if (index < 0 || total <= 0 || index >= total) return {'error': '拖入的文件数据无效'};
+    if (index < 0 || total <= 0 || index >= total) {
+      return {'error': '拖入的文件数据无效'};
+    }
     try {
       if (index == 0) {
         await _abortDrop();
-        final busy = _portBusy ||
+        final busy =
+            _portBusy ||
             _pickingFirmware ||
             _service.checkingEnv ||
             _service.installStatus == EnvInstallStatus.installing ||
@@ -1471,7 +1487,7 @@ class DeviceLogPageState extends State<DeviceLogPage> {
   }
 
   @override
-  Widget build(BuildContext context) => TranslationWebView(
+  Widget build(BuildContext context) => AppWebView(
     assetPath: 'assets/device_log/index.html',
     state: _state(),
     onAction: _action,

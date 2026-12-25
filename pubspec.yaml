@@ -17,7 +17,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # macOS / Windows 版本统一在此维护，修改后须重新构建。
-# Windows 安装器跟随构建后的 EXE 版本；构建时间另见 lib/build_metadata.dart。
+# Windows 安装器跟随构建后的 EXE 版本；构建时间另见 lib/core/build_metadata.dart。
 version: 1.2.0+4
 
 environment:
@@ -72,6 +72,7 @@ flutter:
     - assets/translation/maintenance.html
     - assets/packaging/index.html
     - assets/device_log/index.html
+    - assets/tools/index.html
     - tool/export_translation_xlsx.py
     - tool/device_log_bridge.py
     - tool/translation_edit/save.py

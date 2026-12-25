@@ -4,12 +4,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'app_identity.dart';
 import 'app.dart';
+import 'core/app_features.dart';
+import 'core/app_identity.dart';
+import 'core/logging/console_log.dart';
+import 'core/python_environment.dart';
 import 'home/panel_window.dart';
-import 'translation/translation_python.dart';
-import 'app_features.dart';
-import 'console_log/console_log.dart';
 import 'translation/translation_collaborator_window.dart';
 import 'ui/shell_theme.dart';
 import 'webview/app_web_view_environment.dart';

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import 'translation_python.dart';
+import '../core/python_environment.dart';
 
 /// 翻译 Excel 导入导出；标准库实现，不新增运行时依赖。
 class TranslationExcel {
@@ -58,14 +58,14 @@ class TranslationExcel {
       } else {
         await input.writeAsString(jsonEncode(data));
       }
-      final command = await TranslationPython.command(python);
+      final command = await PythonRuntime.command(python);
       process = await Process.start(command.first, [
         ...command.skip(1),
         script.path,
         if (bytes != null) '--import',
         input.path,
         output.path,
-      ], environment: TranslationPython.environment);
+      ], environment: PythonRuntime.environment);
       final stdoutFuture = process.stdout.transform(utf8.decoder).join();
       final stderrFuture = process.stderr.transform(utf8.decoder).join();
       final code = await process.exitCode.timeout(const Duration(seconds: 60));
@@ -99,13 +99,13 @@ class TranslationExcel {
           },
       };
       await File(jsonPath).writeAsString(jsonEncode(payload), flush: true);
-      final command = await TranslationPython.command(python);
+      final command = await PythonRuntime.command(python);
       final process = await Process.start(command.first, [
         ...command.skip(1),
         script.path,
         jsonPath,
         outPath,
-      ], environment: TranslationPython.environment);
+      ], environment: PythonRuntime.environment);
       final stdoutFuture = process.stdout.transform(utf8.decoder).join();
       final stderrFuture = process.stderr.transform(utf8.decoder).join();
       final code = await process.exitCode;

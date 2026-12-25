@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../app_support_paths.dart';
+import '../core/app_support_paths.dart';
 
 /// 接口重放用的一个环境：按请求域名匹配，提供该环境的 App 签名密钥。
 class ReplayEnv {

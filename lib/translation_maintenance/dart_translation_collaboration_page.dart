@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../translation/translation_web_view.dart';
+
 import '../ui/shell_theme.dart';
+import '../webview/app_web_view.dart';
 import 'dart_translation_collaboration.dart';
 
 /// Snapshot-only editor. This panel never reads a project or starts Python/Dart.
@@ -130,7 +132,7 @@ class _CollaborationPageState extends State<DartTranslationCollaborationPage> {
   }
 
   @override
-  Widget build(BuildContext context) => TranslationWebView(
+  Widget build(BuildContext context) => AppWebView(
     assetPath: 'assets/translation/maintenance.html',
     state: state(),
     onAction: action,

@@ -2,24 +2,26 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../app_support_paths.dart';
+
+import '../core/app_support_paths.dart';
+import '../core/project_directory_access.dart';
+import '../core/python_environment.dart';
+import '../shared/peer_target.dart';
 import '../translation/reference_search.dart';
-import '../translation/translation_source_opener.dart';
-import '../translation/translation_directory_access.dart';
 import '../translation/translation_excel.dart';
 import '../translation/translation_git_branch.dart';
-import '../translation/translation_python.dart';
-import '../translation/translation_web_view.dart';
-import '../ui/shell_theme.dart';
-import 'dart_translation_reader.dart';
-import 'dart_translation_editor.dart';
-import 'dart_translation_collaboration.dart';
-import 'dart_translation_merge.dart';
-import 'dart_translation_excel.dart';
 import '../translation/translation_invite_dialog.dart';
-import '../relay/peer_client.dart';
+import '../translation/translation_source_opener.dart';
+import '../ui/shell_theme.dart';
+import '../webview/app_web_view.dart';
+import 'dart_translation_collaboration.dart';
+import 'dart_translation_editor.dart';
+import 'dart_translation_excel.dart';
+import 'dart_translation_merge.dart';
+import 'dart_translation_reader.dart';
 
 class TranslationMaintenancePage extends StatefulWidget {
   const TranslationMaintenancePage({
@@ -42,7 +44,7 @@ class _TranslationMaintenancePageState
   final reader = DartTranslationReader();
   final editor = DartTranslationEditor();
   final riskReader = DartTranslationReader();
-  final access = TranslationDirectoryAccess();
+  final access = ProjectDirectoryAccess();
   final settings = AppSupportPaths.file('translation_maintenance.json');
   ReferenceSearch? search;
   ReferenceSearch? unusedRiskSearch;
@@ -845,7 +847,7 @@ class _TranslationMaintenancePageState
         if (mounted) pendingNotice = null;
       });
     }
-    return TranslationWebView(
+    return AppWebView(
       assetPath: 'assets/translation/maintenance.html',
       state: state,
       onAction: action,

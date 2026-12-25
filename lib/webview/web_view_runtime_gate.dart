@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../app_identity.dart';
+import '../core/app_identity.dart';
 
 /// Native Flutter fallback: never construct HTML pages until WebView2 is ready.
 class WebViewRuntimeGate extends StatefulWidget {

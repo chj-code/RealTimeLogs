@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
+
 import 'package:file_picker/file_picker.dart';
-import '../app_support_paths.dart';
-import '../translation/translation_python.dart';
-import '../translation/translation_directory_access.dart';
-import '../translation/translation_web_view.dart';
+import 'package:flutter/material.dart';
+
+import '../core/app_support_paths.dart';
+import '../core/project_directory_access.dart';
+import '../core/python_environment.dart';
 import '../ui/shell_theme.dart';
+import '../webview/app_web_view.dart';
 import 'build_iot_store.dart';
 import 'packaging_app_info.dart';
 import 'packaging_mcp_client.dart';
@@ -23,7 +25,7 @@ class PackagingPage extends StatefulWidget {
 }
 
 class _PackagingPageState extends State<PackagingPage> {
-  final _access = TranslationDirectoryAccess();
+  final _access = ProjectDirectoryAccess();
   final _settings = AppSupportPaths.file('packaging.json');
   PackagingMcpClient? _client;
   String? _root, _error;
@@ -1246,7 +1248,7 @@ class _PackagingPageState extends State<PackagingPage> {
   }
 
   @override
-  Widget build(BuildContext context) => TranslationWebView(
+  Widget build(BuildContext context) => AppWebView(
     assetPath: 'assets/packaging/index.html',
     state: _state(),
     onAction: _action,

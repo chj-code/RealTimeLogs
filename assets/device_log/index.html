@@ -654,7 +654,7 @@ body.splitting *{cursor:col-resize!important}
         <div class="log-actions">
           <button id="importLog">导入</button>
           <select id="scope" aria-label="复制与导出范围"><option value="filtered">筛选结果</option><option value="all">全部缓存</option></select>
-          <button id="copyRows">复制</button>
+          <button id="noteRows">记笔记</button><button id="copyRows">复制</button>
           <button id="save">导出</button>
           <button id="clear" class="danger">清空</button>
         </div>
@@ -2058,7 +2058,7 @@ $('start').addEventListener('click', () => call('start'));
 $('stop').addEventListener('click', () => call('stop'));
 $('clear').onclick = () => { if (window.confirm('清空当前缓存的日志？已保存的文件不受影响。')) call('clear'); };
 $('scope').onchange = updateScope;
-for (const id of ['save','copyRows']) $(id).onclick = () => call(id,{filtered:$('scope').value === 'filtered'});
+for (const id of ['save','copyRows','noteRows']) $(id).onclick = () => call(id,{filtered:$('scope').value === 'filtered'});
 $('reconnect').onchange = e => call('setReconnect',{value:e.target.checked});
 $('pause').onclick = () => call('pause');
 $('record').onchange = async e => {

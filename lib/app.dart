@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'app_identity.dart';
+import 'core/app_identity.dart';
+import 'shared/note_actions.dart' show NoteActions;
+import 'notes/note_capture.dart';
+import 'net_tools/core/net_system.dart' show NetSystem;
 import 'home/relay_home_page.dart';
 import 'ui/app_toast.dart';
 import 'ui/shell_theme.dart';
@@ -100,7 +103,11 @@ class _FlutterAppConsoleAppState extends State<FlutterAppConsoleApp> {
     return MaterialApp(
       title: appDisplayName,
       debugShowCheckedModeBanner: false,
-      builder: AppToast.builder,
+      builder: (context, child) => NoteActions(
+        capture: captureNote,
+        openUrl: NetSystem.openUrl,
+        child: AppToast.builder(context, child),
+      ),
       theme: ShellTheme.light(_accent),
       darkTheme: ShellTheme.dark(_accent),
       themeMode: _mode,

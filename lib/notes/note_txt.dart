@@ -3,6 +3,64 @@ import 'dart:typed_data';
 
 import 'note_store.dart';
 
+const noteCodeFiles = {
+  'dart': 'dart',
+  'py': 'python',
+  'js': 'javascript',
+  'ts': 'typescript',
+  'java': 'java',
+  'kt': 'kotlin',
+  'swift': 'swift',
+  'cpp': 'cpp',
+  'c': 'c',
+  'cs': 'csharp',
+  'go': 'go',
+  'rs': 'rust',
+  'sh': 'bash',
+  'sql': 'sql',
+  'xml': 'xml',
+  'html': 'xml',
+  'css': 'css',
+  'yaml': 'yaml',
+  'yml': 'yaml',
+  'json': 'json',
+};
+final noteDocumentTypes = [
+  'md',
+  'markdown',
+  'txt',
+  'log',
+  ...noteCodeFiles.keys,
+];
+
+Note importDocument(String name, Uint8List bytes) {
+  final plain = importTxt(name, bytes);
+  final index = name.lastIndexOf('.');
+  if (index < 0) return plain;
+  final ext = name.substring(index + 1).toLowerCase();
+  final title = name.substring(0, index);
+  if (ext == 'md' || ext == 'markdown') {
+    return plain.change(title: title, format: NoteFormat.markdown);
+  }
+  final language = noteCodeFiles[ext];
+  if (language == null) return plain;
+  return plain.change(
+    title: title,
+    format: NoteFormat.code,
+    language: language,
+  );
+}
+
+String documentExtension(Note note) => switch (note.format) {
+  NoteFormat.markdown => 'md',
+  NoteFormat.code =>
+    noteCodeFiles.keys
+            .where((e) => noteCodeFiles[e] == note.language)
+            .firstOrNull ??
+        'txt',
+  _ => 'txt',
+};
+
 /// 导入为独立笔记，不保存外部文件路径。无法确定编码时拒绝替换无效字符。
 Note importTxt(String name, Uint8List bytes) {
   final title = name.replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '');
@@ -32,11 +90,16 @@ Note importTxt(String name, Uint8List bytes) {
   );
 }
 
-String txtFileName(Note note) {
+String txtFileName(Note note) => noteFileName(note, 'txt');
+
+String noteFileName(Note note, String extension) {
   var name = note.label
       .replaceAll(RegExp(r'[\x00-\x1f<>:"/\\|?*]'), '_')
-      .replaceFirst(RegExp(r'\.txt$', caseSensitive: false), '')
-      .trim();
+      .trim()
+      .replaceFirst(
+        RegExp(r'\.' + RegExp.escape(extension) + r'$', caseSensitive: false),
+        '',
+      );
   name = String.fromCharCodes(name.runes.take(60));
   if (name.isEmpty) name = '笔记';
   if (RegExp(
@@ -45,5 +108,5 @@ String txtFileName(Note note) {
   ).hasMatch(name)) {
     name = '_$name';
   }
-  return '$name.txt';
+  return '$name.$extension';
 }

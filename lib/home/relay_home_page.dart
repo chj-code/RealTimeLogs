@@ -1,10 +1,5 @@
-import '../app_identity.dart';
-import '../app_features.dart';
-import '../translation/translation_python.dart';
-import '../ui/python_environment_button.dart';
-import '../ui/app_help.dart';
-import '../ui/app_toast.dart';
 import 'dart:async';
+import '../notes/note_capture.dart';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
@@ -20,33 +15,38 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../analytics/analytics_document_store.dart';
-import '../app_process_registry.dart';
-import '../app_support_paths.dart';
-import '../build_metadata.dart';
-import '../console_log/console_log.dart';
-import '../console_log/console_log_settings.dart';
-import '../replay/replay_settings_dialog.dart';
-import '../replay/replay_window.dart';
-import '../relay/peer_client.dart';
-import '../relay/relay_server.dart';
-import '../relay/lan_address.dart';
-import '../ui/lan_address_button.dart';
-import '../translation_maintenance/dart_translation_collaboration.dart';
-import '../translation_maintenance/dart_translation_collaboration_page.dart';
-import '../translation/translation_collaborator_window.dart';
-import '../translation_maintenance/translation_maintenance_page.dart';
-import '../packaging/packaging_page.dart';
+import '../core/app_features.dart';
+import '../core/app_identity.dart';
+import '../core/app_process_registry.dart';
+import '../core/app_support_paths.dart';
+import '../core/build_metadata.dart';
+import '../core/logging/console_log.dart';
+import '../core/python_environment.dart';
 import '../device_log/device_log_page.dart';
 import '../net_tools/net_tools_page.dart';
-import '../net_tools/tools_query.dart';
-import '../net_tools/mqtt_archive.dart';
-import '../net_tools/protocol_tools_page.dart';
-import '../ui/device_panel.dart';
+import '../notes/note_page.dart';
+import '../packaging/packaging_page.dart';
+import '../protocol_tools/protocol_tools_page.dart';
+import '../relay/peer_client.dart';
+import '../relay/relay_server.dart';
+import '../relay/ui/device_panel.dart';
+import '../relay/ui/lan_address_button.dart';
+import '../replay/replay_settings_dialog.dart';
+import '../replay/replay_window.dart';
+import '../shared/diagnostics/report_book.dart';
+import '../shared/lan_address.dart';
+import '../tools/tools_page.dart';
+import '../translation/translation_collaborator_window.dart';
+import '../translation_maintenance/dart_translation_collaboration.dart';
+import '../translation_maintenance/dart_translation_collaboration_page.dart';
+import '../translation_maintenance/translation_maintenance_page.dart';
+import '../ui/app_help.dart';
+import '../ui/app_toast.dart';
+import '../ui/python_environment_button.dart';
 import '../ui/shell_theme.dart';
 import '../webview/app_web_view_environment.dart';
 import '../webview/windows_web_input.dart';
-
-import '../notes/note_page.dart';
+import 'console_log_settings.dart';
 import 'panel_window.dart';
 import 'panel_workspace.dart';
 
@@ -249,10 +249,55 @@ class _RelayHomePageState extends State<RelayHomePage>
     }
   }
 
+  final _toolsKey = GlobalKey<ToolsPageState>();
   final _notesKey = GlobalKey<NotePageState>();
   final _deviceLogKey = GlobalKey<DeviceLogPageState>();
   final _reports = AppFeatures.netTools ? NetworkReports() : null;
   final _netToolsKey = GlobalKey<NetToolsPageState>();
+  final _protocolKey = GlobalKey<ProtocolToolsPageState>();
+  void _sendExcerpt(String id, String text) {
+    if (id != 'http' && id != 'mqtt') {
+      _toolsKey.currentState?.receiveNote(id, text);
+      return;
+    }
+    final target = id == 'http' ? ConsolePanel.network : ConsolePanel.protocols;
+    if (_solo != null || _reports == null) {
+      _notify('请在主窗口中使用网络或协议调试');
+      return;
+    }
+    final raw = text.trim();
+    if (id == 'http') {
+      final address = InternetAddress.tryParse(raw);
+      final uri = address == null
+          ? Uri.tryParse(raw)
+          : Uri(scheme: 'http', host: address.address);
+      if (uri == null ||
+          !['http', 'https'].contains(uri.scheme) ||
+          uri.host.isEmpty) {
+        _notify('请选中一条 HTTP 地址或 IP');
+        return;
+      }
+      _openTab(target);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final page = _netToolsKey.currentState;
+        if (page == null) {
+          if (mounted) _notify('请在主窗口中打开网络工具');
+          return;
+        }
+        page.openHttp({'method': 'GET', 'url': uri.toString()});
+      });
+    } else {
+      _openTab(target);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final page = _protocolKey.currentState;
+        if (page == null) {
+          if (mounted) _notify('请在主窗口中打开协议调试');
+          return;
+        }
+        page.openTopic(raw);
+      });
+    }
+  }
 
   Future<Map> _parseNetworkCurl(String text) async {
     final web = _webController;
@@ -427,6 +472,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Future<bool> _saveNotes() async {
+    if (await _toolsKey.currentState?.flush() == false) return false;
     final page = _notesKey.currentState;
     if (page == null || await page.flush()) return true;
     if (mounted) {
@@ -437,6 +483,7 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Future<bool> _lockNotes() async {
+    if (await _toolsKey.currentState?.flush() == false) return false;
     final page = _notesKey.currentState;
     if (page == null || await page.flushAndLock()) return true;
     if (mounted) {
@@ -470,7 +517,7 @@ class _RelayHomePageState extends State<RelayHomePage>
         if (notes != null && !await notes.flush()) {
           throw StateError('笔记尚未保存');
         }
-        if (AppFeatures.netTools) await MqttArchive.shared.flush();
+        if (AppFeatures.netTools) await ProtocolToolsPage.flushLogs();
         await windowManager.setPreventClose(false);
         await windowManager.destroy();
       } catch (error) {
@@ -1475,9 +1522,11 @@ class _RelayHomePageState extends State<RelayHomePage>
           active: _visible(ConsolePanel.device),
         ),
       if (!AppFeatures.logsOnly)
-        ConsolePanel.notes: NotePage(
-          key: _notesKey,
+        ConsolePanel.notes: ToolsPage(
+          key: _toolsKey,
           active: _visible(ConsolePanel.notes),
+          notes: (active) =>
+              NotePage(key: _notesKey, active: active, onSend: _sendExcerpt),
         ),
       if (_reports case final reports?) ...{
         ConsolePanel.network: NetToolsPage(
@@ -1486,7 +1535,10 @@ class _RelayHomePageState extends State<RelayHomePage>
           parseCurl: _parseNetworkCurl,
           reports: reports,
         ),
-        ConsolePanel.protocols: ProtocolToolsPage(book: reports.book),
+        ConsolePanel.protocols: ProtocolToolsPage(
+          key: _protocolKey,
+          book: reports.book,
+        ),
       },
     };
     if (_solo != null) {
@@ -1517,15 +1569,19 @@ class _RelayHomePageState extends State<RelayHomePage>
   }
 
   Widget _pageTab(ConsolePanel tab, {VoidCallback? onPressed}) {
-    final button = _titleNavTab(
+    Widget button([MenuController? menu]) => _titleNavTab(
       label: tab.label,
       selected: _tab == tab,
-      onPressed: onPressed ?? () => _openTab(tab),
+      onPressed: () {
+        // 锚点自身的点击不会触发菜单的外部点击关闭逻辑。
+        if (menu != null && menu.isOpen) menu.close();
+        (onPressed ?? () => _openTab(tab))();
+      },
     );
     if (_solo != null ||
         TranslationCollaboratorWindow.enabled ||
         AppFeatures.logsOnly) {
-      return button;
+      return button();
     }
     final canSplit = _second == null && tab != _tab;
     return MenuAnchor(
@@ -1555,9 +1611,8 @@ class _RelayHomePageState extends State<RelayHomePage>
         behavior: HitTestBehavior.opaque,
         onSecondaryTapUp: (details) =>
             controller.open(position: details.localPosition),
-        child: child,
+        child: button(controller),
       ),
-      child: button,
     );
   }
 
@@ -1575,9 +1630,11 @@ class _RelayHomePageState extends State<RelayHomePage>
       style: TextButton.styleFrom(
         foregroundColor: color,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 28),
+        // 标签覆盖整行，避免桌面紧凑密度将文字上下的点击区缩掉。
+        minimumSize: const Size(0, _titleBarHeight),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
+        visualDensity: VisualDensity.standard,
+        shape: const RoundedRectangleBorder(),
       ),
       child: Text(
         selected ? '● $label' : label,
@@ -1847,7 +1904,7 @@ class _RelayHomePageState extends State<RelayHomePage>
           color: scheme.surface,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(children: tabs),
           ),
         ),
@@ -2989,6 +3046,14 @@ class _RelayHomePageState extends State<RelayHomePage>
                 },
               );
               controller.addJavaScriptHandler(
+                handlerName: 'facNote',
+                callback: (args) async {
+                  if (mounted && args.length == 1 && args.first is String) {
+                    await captureNote(context, 'App 日志', args.first as String);
+                  }
+                },
+              );
+              controller.addJavaScriptHandler(
                 handlerName: 'facSave',
                 callback: _saveExport,
               );
@@ -3072,13 +3137,15 @@ class _RelayHomePageState extends State<RelayHomePage>
               _syncBackState();
             },
             onLoadStop: (controller, url) async {
-              _markViewerReady(port, url);
+              if (!mounted || _viewerPort != port) return;
               unawaited(_checkViewerScript(controller));
               _syncBackState();
               // 页面（重新）加载后告诉它当前是否在监听，监听中才会连接。
               unawaited(_pushLiveState());
-              unawaited(_pushThemeToWeb(widget.light));
               unawaited(_pushAccentToWeb(widget.accent));
+              // 网页缓存的主题可能来自上次运行，先与当前窗口同步再显示。
+              await _pushThemeToWeb(widget.light);
+              _markViewerReady(port, url);
             },
             onReceivedError: (controller, request, error) {
               if (request.isForMainFrame == true) {

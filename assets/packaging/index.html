@@ -762,7 +762,7 @@ dialog::backdrop{background:color-mix(in srgb,#070a10 62%, transparent)}
         <div id="timing" class="timing-row hidden"></div>
         <div id="packageInfo" class="package-info hidden"></div>
       </div>
-      <pre id="log" aria-label="构建实时日志"></pre>
+      <button type="button" id="logNote">保存到记事本</button><pre id="log" aria-label="构建实时日志"></pre>
       <label class="check"><input id="follow" type="checkbox" checked>跟随最新日志</label>
     </section>
   </aside>
@@ -955,6 +955,7 @@ async function notify(text){
   try{if(await window.flutter_inappwebview?.callHandler('facToast',text))return}catch(_){}
   window.alert(text);
 }
+$('logNote').onclick=()=>window.flutter_inappwebview.callHandler('translation',{action:'saveNote',source:'构建日志',text:$('log').textContent});
 async function send(action,extra={}){
   try{
     const result=await window.flutter_inappwebview.callHandler('translation',{action,...extra});

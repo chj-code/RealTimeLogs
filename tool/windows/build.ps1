@@ -10,6 +10,7 @@ $requiredAssets = @(
     'assets/viewer/analytics_document.js',
     'assets/translation/maintenance.html',
     'assets/device_log/index.html',
+    'assets/tools/index.html',
     'tool/device_log_bridge.py'
 )
 foreach ($relative in $requiredAssets) {

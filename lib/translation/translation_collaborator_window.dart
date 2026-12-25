@@ -1,5 +1,6 @@
 import 'dart:io';
-import '../app_features.dart';
+
+import '../core/app_features.dart';
 
 /// A second app process uses the real WebSocket invitation flow and its own drafts.
 class TranslationCollaboratorWindow {

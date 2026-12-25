@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import '../app_support_paths.dart';
-import '../console_log/console_log.dart';
+import '../core/app_support_paths.dart';
+import '../core/logging/console_log.dart';
 
 /// Windows WebView2 环境：自定义用户数据目录并限制磁盘缓存。
 ///

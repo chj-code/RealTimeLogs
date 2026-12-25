@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import '../app_process_registry.dart';
-import '../translation/translation_python.dart';
+
+import '../core/app_process_registry.dart';
+import '../core/python_environment.dart';
 
 /// Local stdio MCP client. Commands are exposed only through named MCP tools.
 class PackagingMcpClient {
@@ -51,7 +52,7 @@ class PackagingMcpClient {
     if (_process != null) throw StateError('已连接项目');
     final script = File('$root/tool/mcp/server.py');
     if (!await script.exists()) throw StateError('此项目缺少 tool/mcp/server.py');
-    final command = await TranslationPython.command(python);
+    final command = await PythonRuntime.command(python);
     final environment = Map<String, String>.from(Platform.environment);
     if (sdk != null && sdk.trim().isNotEmpty) {
       final directory = Directory(sdk.trim()).absolute;

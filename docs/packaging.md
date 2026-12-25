@@ -32,8 +32,8 @@
 
 ## 验证
 
-- `python3 tool/test_packaging_html.py`：Chrome headless，全部服务请求模拟；涵盖配置恢复、预览、Git 确认、取消、部分成功、上传确认及差异分页。
-- `flutter test test/packaging_mcp_test.dart`：临时 Python MCP 服务，验证标准输入输出握手、中文、错误和含空格目录。
+- `python3 tool/tests/web/test_packaging_html.py`：Chrome headless，全部服务请求模拟；涵盖配置恢复、预览、Git 确认、取消、部分成功、上传确认及差异分页。
+- `flutter test test/packaging/packaging_mcp_test.dart`：临时 Python MCP 服务，验证标准输入输出握手、中文、错误和含空格目录。
 - 项目侧 `test/tool/packaging_desktop_test.py`：进度文件、UTF-8 增量读取、确认 token、Windows 分支及重连结果恢复。
 
 ## 界面操作补充

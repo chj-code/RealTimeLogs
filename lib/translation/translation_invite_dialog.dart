@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import '../app_identity.dart';
-import '../relay/peer_client.dart';
+
+import '../core/app_identity.dart';
+import '../shared/peer_target.dart';
 
 class TranslationInvitation {
   const TranslationInvitation(this.target, this.editable);

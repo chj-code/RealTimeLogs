@@ -59,7 +59,15 @@ class MainFlutterWindow: NSWindow {
       super.sendEvent(event)
       return
     }
-    let point = superview.convert(event.locationInWindow, from: nil)
+    // 自绘标签位于透明标题栏内。先激活窗口，让首次左键也能交给 Flutter。
+    // 系统红绿灯、按住 Command 的后台点击和模态面板保留原生行为。
+    let location = event.locationInWindow
+    if !isKeyWindow, event.window === self, attachedSheet == nil,
+       NSApp.modalWindow == nil, !event.modifierFlags.contains(.command),
+       location.x >= 76, location.y >= content.frame.maxY - 38 {
+      makeKeyAndOrderFront(nil)
+    }
+    let point = superview.convert(location, from: nil)
     let web = enclosingWebView(of: content.hitTest(point))
     clickedWebView = web != nil
     super.sendEvent(event)
@@ -174,6 +182,19 @@ class MainFlutterWindow: NSWindow {
   }
 
   private func installTranslationDirectoryChannel(_ controller: FlutterViewController) {
+    let clipboard = FlutterMethodChannel(name: "flutter_app_console/note_image",
+                                         binaryMessenger: controller.engine.binaryMessenger)
+    clipboard.setMethodCallHandler { call, result in
+      guard call.method == "png" else { result(FlutterMethodNotImplemented); return }
+      let board = NSPasteboard.general
+      if let data = board.data(forType: .png) {
+        result(FlutterStandardTypedData(bytes: data))
+      } else if let tiff = board.data(forType: .tiff),
+                let bitmap = NSBitmapImageRep(data: tiff),
+                let data = bitmap.representation(using: .png, properties: [:]) {
+        result(FlutterStandardTypedData(bytes: data))
+      } else { result(nil) }
+    }
     let channel = FlutterMethodChannel(name: "flutter_app_console/translation_directory",
                                       binaryMessenger: controller.engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in

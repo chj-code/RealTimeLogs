@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../console_log/console_log.dart';
+import '../core/logging/console_log.dart';
 import '../webview/app_web_view_environment.dart';
 
 /// 「接口调试」独立窗口：加载分析器服务的 `/replay`，每个请求一个标签。

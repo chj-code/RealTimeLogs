@@ -3,8 +3,9 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
 import '../replay/replay_api.dart';
-import 'lan_address.dart';
+import '../shared/lan_address.dart';
 
 /// 手机设备信息（在线 / 断联均用于桌面端列表展示；仅在线设备可发交互命令）。
 class ConnectedDevice {
@@ -1337,6 +1338,8 @@ class RelayServer {
     Map<dynamic, dynamic> msg,
   ) {
     final req = msg['req']?.toString() ?? '';
+    final request = _pendingRequests[req];
+    if (request != null && request.connectionId != session.connectionId) return;
     switch (type) {
       case 'hello':
         final dev = msg['device'];

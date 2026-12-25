@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../app_features.dart';
-import '../app_support_paths.dart';
+import '../core/app_features.dart';
+import '../core/app_support_paths.dart';
 
 enum ConsolePanel {
   logs('App端日志'),
@@ -15,7 +15,7 @@ enum ConsolePanel {
   packaging('打包上传'),
   network('网络工具'),
   translation('翻译协作'),
-  notes('记事本');
+  notes('工具');
 
   const ConsolePanel(this.label);
   final String label;

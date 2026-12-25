@@ -1,7 +1,9 @@
 import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../translation/translation_python.dart';
+
+import '../core/python_environment.dart';
 
 class PythonEnvironmentButton extends StatelessWidget {
   const PythonEnvironmentButton({super.key, required this.environment});
@@ -109,7 +111,7 @@ class _PythonDialogState extends State<_PythonDialog> {
               onPressed: busy
                   ? null
                   : () => run(() async {
-                      final result = await TranslationPython.probe('python3');
+                      final result = await PythonRuntime.probe('python3');
                       if (mounted) input.text = result.path;
                     }),
               child: const Text('自动查找'),

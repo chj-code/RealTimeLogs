@@ -45,21 +45,22 @@ jobs:
         shell: pwsh
         run: >-
           ./tool/windows/test.ps1
-          test/windows_logs_only_test.dart test/translation_paths_test.dart
-          test/protocol_tools_page_test.dart test/console_log_store_test.dart
+          test/architecture/module_boundaries_test.dart
+          test/platform/windows_logs_only_test.dart test/translation/translation_paths_test.dart
+          test/protocol_tools/protocol_tools_page_test.dart test/core/logging/console_log_store_test.dart
 
       - name: Check desktop input, clipboard and focus switching
         shell: pwsh
         run: >-
           ./tool/windows/test.ps1
-          test/net_input_test.dart test/desktop_editing_test.dart test/notes_test.dart
-          test/net_history_test.dart test/probe_log_test.dart
+          test/net_tools/net_input_test.dart test/ui/desktop_editing_test.dart test/notes/notes_test.dart test/notes/workbench_test.dart
+          test/net_tools/logs/net_history_test.dart test/net_tools/logs/probe_log_test.dart
 
       - name: Check MQTT subscriptions, reconnect, history and clipboard
         shell: pwsh
         run: >-
           ./tool/windows/test.ps1
-          test/mqtt_regression_test.dart test/mqtt_panel_test.dart test/net_tools_lan_mqtt_test.dart
+          test/protocol_tools/mqtt_regression_test.dart test/protocol_tools/mqtt_panel_test.dart test/net_tools/net_tools_lan_mqtt_test.dart
 
       - name: Build Windows package
         shell: pwsh

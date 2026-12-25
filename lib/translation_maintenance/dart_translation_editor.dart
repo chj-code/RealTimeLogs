@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/services.dart';
-import '../app_support_paths.dart';
-import '../translation/translation_python.dart';
+
+import '../core/app_support_paths.dart';
+import '../core/python_environment.dart';
 import 'dart_translation_collaboration.dart';
 
 /// Drafts and saved drafts stay local; save writes source only for manual or enabled direct sync.
@@ -179,11 +181,11 @@ class DartTranslationEditor {
     Process? process;
     try {
       final folder = await _toolsDir();
-      final command = await TranslationPython.command(python);
+      final command = await PythonRuntime.command(python);
       process = await Process.start(
         command.first,
         [...command.skip(1), '${folder.path}/save.py'],
-        environment: TranslationPython.environment,
+        environment: PythonRuntime.environment,
         workingDirectory: root,
       );
       final output = process.stdout.transform(utf8.decoder).join();

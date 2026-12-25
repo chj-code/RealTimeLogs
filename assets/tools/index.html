@@ -1,0 +1,3327 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>工具</title><style>
+:root{
+  color-scheme:light;
+  --bg:#f4f7fb;--panel:#fff;--panel2:#eef3f9;--text:#1c2430;--muted:#6b7685;--line:#d9e0ea;--line-soft:#e8edf4;
+  --accent:#2f7cf6;--accent-bg:#e8f2ff;
+  --bad:#e5484d;--good:#1a7f37;--warn:#c27c00;
+  --jk:#0b5cad;--js:#1a7f37;--jn:#b35900;--jb:#8250df;--jp:#6b7685;
+  --add-bg:#e6ffec;--add-hl:#9ff0b4;--del-bg:#ffebe9;--del-hl:#ffb3ad;--empty:#f3f5f8;
+  --hit:#fff3b0;--hit-cur:#ffd23f;
+  --mono:"SF Mono",SFMono-Regular,Menlo,Consolas,"JetBrains Mono","Liberation Mono",monospace;
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#12161d;--panel:#1a2029;--panel2:#222a35;--text:#e6ebf2;--muted:#93a0b2;--line:#2e3744;--line-soft:#26303c;
+  --accent:#7eb0ff;--accent-bg:#1a2f55;
+  --bad:#ff6b6f;--good:#7ee2a8;--warn:#e0a045;
+  --jk:#79c0ff;--js:#8fd99a;--jn:#ffa657;--jb:#d2a8ff;--jp:#8b97a8;
+  --add-bg:rgba(46,160,67,.16);--add-hl:rgba(46,160,67,.45);--del-bg:rgba(248,81,73,.16);--del-hl:rgba(248,81,73,.45);--empty:#1d232d;
+  --hit:rgba(255,214,10,.28);--hit-cur:rgba(255,190,10,.6);
+}
+*{box-sizing:border-box}
+html,body{height:100%;width:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{font:13px/1.5 "SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);position:fixed;inset:0;display:flex;flex-direction:column}
+input,select,button,textarea{font:inherit;color:var(--text)}
+input,select{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:5px 9px;min-width:0}
+input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:-1px}
+button{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:5px 11px;cursor:pointer;white-space:nowrap;transition:border-color .15s,background .15s,color .15s}
+button:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 40%,var(--line));background:var(--accent-bg);color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 86%,#000);color:#fff}
+button.danger{color:var(--bad)}
+button.mini{padding:2px 8px;font-size:12px;border-radius:7px}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.mono{font-family:var(--mono)}
+.sp{flex:1}
+.ok{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+
+.tool{display:none;flex:1;min-height:0;flex-direction:column}
+.tool.on{display:flex}
+.bar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.bar .title{font-size:14px;font-weight:750;margin-right:4px}
+.seg{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--line-soft);border-radius:9px;background:var(--panel2)}
+.seg button{border:none;background:transparent;padding:3px 10px;border-radius:7px;font-size:12px;color:var(--muted);font-weight:600}
+.seg button.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 2px #0002}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none}
+.chk input{margin:0;accent-color:var(--accent)}
+.panes{flex:1;min-height:0;display:flex}
+.pane{flex:1 1 50%;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel)}
+.pane-h{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line-soft);background:var(--panel2);font-size:12px;min-height:36px}
+.pane-h b{font-size:12.5px}
+.pane-f{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 10px;border-top:1px solid var(--line-soft);background:var(--panel2);font-size:12px;min-height:30px}
+.split{flex:none;width:6px;cursor:col-resize;background:var(--line-soft);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.split:hover,.split.drag{background:color-mix(in srgb,var(--accent) 35%,var(--line-soft))}
+textarea.code{flex:1;min-height:0;width:100%;resize:none;border:none;background:var(--panel);padding:10px 12px;font:12.5px/1.6 var(--mono);white-space:pre;overflow:auto;tab-size:2}
+textarea.code.wrap{white-space:pre-wrap;word-break:break-all}
+textarea.box{width:100%;resize:vertical;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 10px;font:12.5px/1.6 var(--mono);min-height:90px}
+.scroll{flex:1;min-height:0;overflow:auto;padding:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.card h3{margin:0 0 10px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.card h3 .sp{flex:1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.row > input:not([type=checkbox]):not([type=color]):not([type=range]){flex:1}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.kv > .k{color:var(--muted);font-size:12px;white-space:nowrap}
+.kv > .v{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere;padding:3px 7px;border-radius:6px;background:var(--panel2);min-height:24px}
+.kv > .v.match{background:color-mix(in srgb,var(--good) 18%,var(--panel));color:var(--good);font-weight:700}
+.kv > button{padding:1px 8px;font-size:12px}
+.note{font-size:12px;color:var(--muted);margin:6px 0 0}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:650;border:1px solid var(--line);background:var(--panel)}
+.pill.ok{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,var(--line));background:color-mix(in srgb,var(--good) 10%,var(--panel))}
+.pill.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line));background:color-mix(in srgb,var(--bad) 9%,var(--panel))}
+.pill.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,var(--line));background:color-mix(in srgb,var(--warn) 10%,var(--panel))}
+.empty-tip{padding:40px 20px;text-align:center;color:var(--muted)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1c2430e6;color:#fff;padding:7px 14px;border-radius:9px;font-size:12.5px;pointer-events:none;opacity:0;transition:opacity .2s;z-index:50}
+#toast.on{opacity:1}
+
+/* JSON */
+.jv{position:relative;flex:1;min-height:0;overflow:auto;background:var(--panel);font:12.5px/20px var(--mono);outline:none}
+.jv-sizer{width:1px}
+.jv-rows{position:absolute;top:0;left:0;min-width:100%}
+.r{display:flex;height:20px;white-space:pre;cursor:default}
+.r:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.r.sel{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.r.hit .cd{background:linear-gradient(var(--hit),var(--hit))}
+.r.cur{box-shadow:inset 3px 0 0 var(--accent)}
+.gut{position:sticky;left:0;z-index:1;display:inline-flex;flex:none;background:var(--panel2);border-right:1px solid var(--line-soft);user-select:none}
+.r.sel .gut{background:color-mix(in srgb,var(--accent) 18%,var(--panel2))}
+.ln{display:inline-block;min-width:var(--lnw,4ch);padding:0 6px 0 8px;text-align:right;color:var(--muted);font-size:11.5px}
+.fg{display:inline-block;width:16px;text-align:center;color:var(--muted);cursor:pointer;font-size:10px}
+.fg:hover{color:var(--accent)}
+.cd{padding-right:24px}
+.cd mark{background:var(--hit-cur);color:inherit;border-radius:2px}
+.jk{color:var(--jk)}.js{color:var(--js)}.jn{color:var(--jn)}.jb{color:var(--jb)}.jz{color:var(--jb);font-style:italic}.jp{color:var(--jp)}
+.jsum{color:var(--muted);background:var(--panel2);border:1px solid var(--line-soft);border-radius:5px;padding:0 5px;margin:0 3px;cursor:pointer;font-size:11px}
+.jsum:hover{color:var(--accent);border-color:var(--accent)}
+.jmore{color:var(--muted);font-size:11px;margin-left:4px}
+.jbadge{font:600 10px/14px system-ui,sans-serif;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:4px;padding:0 4px;margin-left:6px;cursor:pointer;vertical-align:1px}
+.jbadge:hover{background:var(--accent-bg)}
+.jedit{font:12.5px/18px var(--mono);padding:0 4px;border:1px solid var(--accent);border-radius:4px;background:var(--panel);min-width:320px;height:19px}
+.jv .empty-tip{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px}
+#jsonPath{font-family:var(--mono)}
+#jsonPathText{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+.stale{position:absolute;top:8px;right:14px;z-index:3;font-size:12px}
+.search{display:inline-flex;align-items:center;gap:4px}
+.search input{width:170px;min-width:90px;flex-shrink:1;padding:3px 8px;font-size:12px}
+
+/* JSON 配色仅覆盖语法标记，跟随宿主明暗切换 */
+#jsonView[data-palette=ocean]{--jk:#1555ab;--js:#007778;--jn:#b04d19;--jb:#7146bf}
+#jsonView[data-palette=forest]{--jk:#076544;--js:#486c09;--jn:#8a438f;--jb:#a34324}
+#jsonView[data-palette=violet]{--jk:#7739b7;--js:#1954ae;--jn:#b01961;--jb:#00716b}
+#jsonView[data-palette=amber]{--jk:#974401;--js:#963350;--jn:#1656a5;--jb:#336c36}
+:root[data-theme=dark] #jsonView[data-palette=ocean]{--jk:#72bcff;--js:#62e6dd;--jn:#ffb684;--jb:#cbacff}
+:root[data-theme=dark] #jsonView[data-palette=forest]{--jk:#65dfaa;--js:#badc79;--jn:#e4a2ee;--jb:#ffab91}
+:root[data-theme=dark] #jsonView[data-palette=violet]{--jk:#ce9bff;--js:#8abdff;--jn:#ff99ca;--jb:#74dac5}
+:root[data-theme=dark] #jsonView[data-palette=amber]{--jk:#ffbd65;--js:#ff9da8;--jn:#86caff;--jb:#a3d993}
+
+/* 行号和差异底色只绘制可见行，输入仍由原生 textarea 处理 */
+.editor{position:relative;display:flex;flex:1;min-height:100px;overflow:hidden;--gutter:42px}
+.editor textarea.code{position:relative;min-width:0;line-height:20px;background:transparent;border:0;border-radius:0;margin:0;appearance:none}
+.editor textarea.code:focus{outline:none}
+.editor:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
+.numbers{width:var(--gutter);flex:none;border-right:1px solid var(--line-soft);background:var(--panel2);font:11.5px/20px var(--mono);color:var(--muted);overflow:hidden}
+.numbers div{text-align:right;padding-right:8px}
+.numbers,.marks{user-select:none;pointer-events:none}
+.marks{position:absolute;top:0;left:var(--gutter);overflow:hidden;font:12.5px/20px var(--mono);tab-size:2}
+.marks .dt{padding:0 12px;height:20px;white-space:pre;color:transparent}
+.marks .dt.cur{box-shadow:inset 3px 0 var(--accent)}
+.numbers .cur{color:var(--accent);font-weight:700}
+.editor.wrapped .numbers{display:none}
+.editor.wrapped{--gutter:0px}
+.pane-h .muted{overflow-wrap:anywhere}
+.bar select,.bar input,.pane-h input,.btns,.row>*,.card input{max-width:100%;min-width:0}
+.btns,.card h3{flex-wrap:wrap}
+.bar,.pane-h,.pane-f{overflow-wrap:anywhere}
+.pane,.tool,.bar,.pane-h,.scroll{min-width:0}
+.pane-h .search{max-width:100%}
+.search input{min-width:50px}
+.panes>.pane{overflow:auto}
+.jv{min-height:125px}
+@media(max-width:460px){
+ .bar .sp,.pane-h .sp,.pane-f .sp{display:none}
+ .bar button{padding:4px 7px}
+ .panes>.pane{min-height:310px}
+ .kv{grid-template-columns:minmax(0,1fr)}
+ .btns{gap:4px}
+}
+
+/* 文本对比 */
+.diff-inputs{flex:1;display:flex;min-height:220px}
+.diff-inputs .pane{overflow:auto}
+.diff-inputs .pane-h{min-height:46px}
+.diff-inputs .pane-h b{white-space:nowrap}
+.diff-inputs .editor{min-height:140px}
+.diff-out{flex:1;min-height:0;overflow:auto;background:var(--panel);font:12.5px/1.6 var(--mono)}
+.dr,.du{display:grid;min-height:20px}
+.dr{grid-template-columns:var(--dn,4ch) minmax(0,1fr) var(--dn,4ch) minmax(0,1fr)}
+.du{grid-template-columns:var(--dn,4ch) var(--dn,4ch) 18px minmax(0,1fr)}
+.dn{color:var(--muted);font-size:11.5px;text-align:right;padding:0 8px 0 4px;background:var(--panel2);user-select:none;border-right:1px solid var(--line-soft)}
+.dt{white-space:pre-wrap;word-break:break-all;padding:0 10px;min-width:0}
+.dr .dt:nth-child(2){border-right:1px solid var(--line)}
+.dg{text-align:center;color:var(--muted);user-select:none}
+.dt.del,.du.del .dt,.du.del .dg{background:var(--del-bg)}
+.dt.ins,.du.ins .dt,.du.ins .dg{background:var(--add-bg)}
+.dt.emp{background:repeating-linear-gradient(135deg,var(--empty),var(--empty) 5px,transparent 5px,transparent 10px)}
+.dt.del .hx,.du.del .hx{background:var(--del-hl);border-radius:2px}
+.dt.ins .hx,.du.ins .hx{background:var(--add-hl);border-radius:2px}
+.dr.cur .dn,.du.cur .dn{background:color-mix(in srgb,var(--accent) 30%,var(--panel2));color:var(--text)}
+.dfold{padding:3px 12px;font-size:12px;color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--panel2));border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);cursor:pointer;user-select:none;font-family:system-ui,sans-serif}
+.dfold:hover{background:var(--accent-bg)}
+.dbanner{padding:10px 14px;font-family:system-ui,sans-serif;font-size:12.5px;border-bottom:1px solid var(--line-soft)}
+.dstat{font-size:12px;font-weight:650}
+.dstat .a{color:var(--good)}.dstat .d{color:var(--bad)}
+
+/* 正则 */
+.re-line{display:flex;align-items:center;gap:6px;flex:1;min-width:280px}
+.re-line input{flex:1;font-family:var(--mono)}
+.re-slash{font:600 15px var(--mono);color:var(--muted)}
+.re-view{flex:1;min-height:0;overflow:auto;padding:10px 12px;font:12.5px/1.6 var(--mono);white-space:pre-wrap;word-break:break-all;background:var(--panel)}
+.re-view mark{border-radius:3px;color:inherit;background:color-mix(in srgb,var(--accent) 28%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
+.re-view mark.m1{background:color-mix(in srgb,#e0a045 35%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,#e0a045 60%,transparent)}
+.re-list{flex:none;max-height:36%;overflow:auto;border-top:1px solid var(--line-soft);font:12px/1.5 var(--mono);padding:6px 10px;background:var(--panel2)}
+.re-list div{padding:2px 0;border-bottom:1px dashed var(--line-soft);overflow-wrap:anywhere}
+.re-list .g{color:var(--muted)}
+
+/* 颜色 */
+.swatch{height:96px;border-radius:10px;border:1px solid var(--line);background-image:linear-gradient(45deg,#ccc 25%,transparent 25%),linear-gradient(-45deg,#ccc 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ccc 75%),linear-gradient(-45deg,transparent 75%,#ccc 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;position:relative;overflow:hidden;margin-bottom:10px}
+.swatch > div{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-around;font-weight:700;font-size:15px}
+input[type=color]{width:42px;height:32px;padding:2px;border-radius:8px}
+
+/* URL 参数表 */
+.ptable{width:100%;border-collapse:collapse;font-size:12.5px}
+.ptable td{padding:3px 4px;border-bottom:1px solid var(--line-soft)}
+.ptable input{width:100%;font-family:var(--mono);font-size:12px;padding:3px 7px}
+.ptable td:last-child{width:1%}
+.jpre{margin:0;font:12.5px/1.55 var(--mono);white-space:pre-wrap;word-break:break-all;background:var(--panel2);border-radius:8px;padding:10px 12px;max-height:420px;overflow:auto}
+.jpre .jk{color:var(--jk)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.btns .lbl{font-size:12px;color:var(--muted);margin-right:2px}
+.groupsep{width:1px;height:20px;background:var(--line);margin:0 4px}
+@media(max-width:720px){
+  .tool.on{overflow:auto}
+  .bar,.pane-h,.pane-f{gap:5px;padding:5px 7px}
+  .panes{flex-direction:column;min-height:510px;gap:6px}
+  .panes>.pane{flex:1 0 245px!important}
+  .panes>.split{display:none}
+  .card h3{flex-wrap:wrap}
+  .scroll{padding:8px;min-height:200px}
+  .diff-inputs{min-height:460px;flex-direction:column}
+  .diff-inputs .pane{flex:1 0 225px!important}
+  .diff-inputs .split{display:none}
+  .diff-out{min-height:180px}
+  .search{max-width:100%}
+  .search input{flex:1;min-width:45px}
+  .bar>input,.pane-h>input{max-width:100%}
+  .kv{gap:4px 6px}
+  .seg{max-width:100%;overflow-x:auto}
+}
+@media(max-height:450px){
+  .tool.on{overflow:auto}
+  .panes{min-height:285px}
+  .diff-out{min-height:150px}
+  .scroll{min-height:215px}
+}
+#quickBar{flex:none;display:flex;align-items:center;gap:5px;padding:4px 8px;border-top:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+#quickBar select{font-size:12px;padding:2px 5px}
+#saveState{border:none;background:transparent;color:var(--muted)}
+#saveState[data-state=error]{color:var(--bad);font-weight:bold}
+#editorMeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:28%}
+#searchBar{max-height:30vh;overflow:auto}
+#searchBar input{flex:1 1 120px}
+dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;max-width:90%}
+dialog::backdrop{background:#0005}
+@media(max-width:520px){#editorMeta{display:none}#quickBar{gap:3px;padding:3px}#quickBar select{max-width:85px}}
+</style></head><body>
+
+<!-- ===================== JSON ===================== -->
+<section class="tool" id="t-json">
+  <div class="bar">
+    <span class="title">JSON 格式化</span>
+    <select id="jsonPalette" aria-label="JSON 配色" title="语法配色，自动适配深浅色" data-keep>
+      <option value="auto">默认配色</option><option value="ocean">海洋蓝</option>
+      <option value="forest">松林绿</option><option value="violet">紫罗兰</option>
+      <option value="amber">琥珀橙</option>
+    </select>
+    <label class="chk" title="按滚动进度双向跟随，单行原文可横向滚动"><input type="checkbox" id="jsonSync" data-keep checked>同步滚动</label>
+    <div class="seg" id="jsonIndentSeg"><button data-indent="2">2 空格</button><button data-indent="4">4 空格</button><button data-indent="tab">Tab</button></div>
+    <label class="chk" title="对象的键按字母顺序排列，便于比对"><input type="checkbox" id="jsonSort" data-keep>键排序</label>
+    <span class="sp"></span>
+    <button id="jsonFormatNow" class="primary" title="⌘/Ctrl+Enter">格式化</button>
+    <button id="jsonMinify" title="左侧改为单行压缩 JSON">压缩</button>
+    <button id="jsonLines" title="逐行校验 JSON，合并为一个数组。空行自动跳过">逐行合并</button>
+    <button id="jsonCopyLines" title="把数组中的每一项复制成独立的一行 JSON">复制 JSONL</button>
+    <button id="jsonEscape" title="左侧改为 JSON 字符串字面量（带转义）">转义</button>
+    <button id="jsonUnescape" title="把转义过的 JSON 字符串还原">去除转义</button>
+    <button id="jsonWriteBack" title="用右侧格式化结果替换左侧原文">写回左侧</button>
+    <button id="jsonSave" title="把格式化结果保存为文件">保存</button>
+    <button id="jsonUndo" title="撤销右侧编辑 / 写回（⌘/Ctrl+Z）" disabled>撤销</button>
+  </div>
+  <div class="panes">
+    <div class="pane" id="jsonLeft">
+      <div class="pane-h">
+        <b>原始文本</b><span class="muted" id="jsonInInfo"></span><span class="sp"></span>
+        <label class="chk"><input type="checkbox" id="jsonWrap" data-keep>自动换行</label>
+        <button class="mini" id="jsonOpen">打开文件</button>
+        <button class="mini" id="jsonPaste">粘贴</button>
+        <button class="mini" id="jsonSample">示例</button>
+        <button class="mini" id="jsonClear">清空</button>
+      </div>
+      <textarea id="jsonIn" class="code" spellcheck="false" autocomplete="off" data-keep placeholder="粘贴或输入 JSON，也可以把文件拖进来。&#10;支持被转义成字符串的 JSON，以及 JS 对象 / Python dict（点「尝试修复」）。&#10;⌘/Ctrl+Enter 立即格式化。"></textarea>
+      <div class="pane-f" id="jsonStatus"><span class="muted">等待输入</span></div>
+    </div>
+    <div class="split" data-split="json"></div>
+    <div class="pane" id="jsonRight">
+      <div class="pane-h">
+        <b>格式化</b>
+        <button class="mini" data-fold="all" title="全部展开">展开</button>
+        <button class="mini" data-fold="1" title="只显示第一层">折叠</button>
+        <button class="mini" data-fold="2">2 级</button>
+        <button class="mini" data-fold="3">3 级</button>
+        <button class="mini" data-fold="4" title="展开到第 4 级">4 级</button>
+        <span class="sp"></span>
+        <span class="search"><input id="jsonFind" placeholder="搜索键或值（⌘/Ctrl+F）" spellcheck="false"><span class="muted small" id="jsonFindInfo"></span><button class="mini" id="jsonFindPrev" title="上一个（Shift+Enter）">↑</button><button class="mini" id="jsonFindNext" title="下一个（Enter）">↓</button></span>
+        <button class="mini" id="jsonCopy">复制</button>
+        <button class="mini" id="jsonCopyMin">复制压缩</button>
+      </div>
+      <div class="jv" id="jsonView" tabindex="0">
+        <div class="jv-sizer" id="jsonSizer"></div>
+        <div class="jv-rows" id="jsonRows"></div>
+        <div class="empty-tip" id="jsonEmpty"><div>左侧输入 JSON 后在这里显示</div><div class="small">点 ▾ 折叠 · 双击值或键编辑 · ↑↓←→ 浏览 · Delete 删除 · Alt+点击 ▾ 递归折叠</div></div>
+        <span class="pill warn stale hidden" id="jsonStale">左侧有错误，这里是上次有效的结果</span>
+      </div>
+      <div class="pane-f" id="jsonPath">
+        <span id="jsonPathText" class="muted">未选择节点</span><span class="muted" id="jsonPathMeta"></span><span class="sp"></span>
+        <button class="mini" id="jsonCopyPath" disabled>复制路径</button>
+        <button class="mini" id="jsonCopyValue" disabled>复制值</button>
+        <button class="mini" id="jsonEditBtn" disabled title="Enter">编辑</button>
+        <button class="mini" id="jsonAddBtn" disabled title="对象/数组内添加子项，否则在后面添加同级项">添加</button>
+        <button class="mini danger" id="jsonDelBtn" disabled title="Delete">删除</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 文本对比 ===================== -->
+<section class="tool" id="t-diff">
+  <div class="bar">
+    <span class="title">文本对比</span>
+    <div class="seg" id="diffModeSeg"><button data-dmode="edit">对照编辑</button><button data-dmode="split" title="对齐增删行，可折叠相同片段">对齐查看</button><button data-dmode="unified">行内查看</button></div>
+    <label class="chk" id="diffSyncLabel"><input type="checkbox" id="diffSync" checked data-keep>同步滚动</label>
+    <label class="chk"><input type="checkbox" id="diffWs" data-keep>忽略空白</label>
+    <label class="chk"><input type="checkbox" id="diffCase" data-keep>忽略大小写</label>
+    <label class="chk" id="diffJsonLabel" title="查看时先按键排序格式化再比较，保留原始文本"><input type="checkbox" id="diffJson" data-keep>JSON 规范化</label>
+    <label class="chk" id="diffFoldLabel"><input type="checkbox" id="diffFold" data-keep checked>折叠相同行</label>
+    <span class="sp"></span>
+    <span class="dstat" id="diffStats"></span>
+    <button id="diffPrev" title="上一处差异（Alt+↑）">↑ 上一处</button>
+    <button id="diffNext" title="下一处差异（Alt+↓）">↓ 下一处</button>
+    <button id="mergeLeft" title="将当前差异从右侧合入左侧">← 合入左侧</button>
+    <button id="mergeRight" title="将当前差异从左侧合入右侧">合入右侧 →</button>
+    <button id="diffSwap">交换左右</button>
+    <button id="diffPatch" title="按原文复制全部差异，不忽略空白和大小写，文件名为 text.txt">复制补丁</button>
+    <button id="diffSave" title="按原文导出全部差异，文件名为 text.txt">保存补丁</button>
+  </div>
+  <div class="diff-inputs" id="diffInputs">
+    <div class="pane">
+      <div class="pane-h"><b>原文本</b><span class="muted" id="diffAInfo"></span><span class="sp"></span><button class="mini" data-dopen="A">打开文件</button><button class="mini" data-dpaste="A">粘贴</button><button class="mini" data-dclear="A">清空</button></div>
+      <textarea id="diffA" class="code" spellcheck="false" data-keep placeholder="原文本（左）"></textarea>
+    </div>
+    <div class="split" data-split="diff"></div>
+    <div class="pane">
+      <div class="pane-h"><b>修改后</b><span class="muted" id="diffBInfo"></span><span class="sp"></span><button class="mini" data-dopen="B">打开文件</button><button class="mini" data-dpaste="B">粘贴</button><button class="mini" data-dclear="B">清空</button></div>
+      <textarea id="diffB" class="code" spellcheck="false" data-keep placeholder="修改后文本（右）"></textarea>
+    </div>
+  </div>
+  <div class="diff-out hidden" id="diffOut"></div>
+</section>
+
+<!-- ===================== 编解码 ===================== -->
+<section class="tool" id="t-codec">
+  <div class="bar">
+    <span class="title">编解码</span>
+    <div class="seg" id="codecSeg">
+      <button data-codec="base64">Base64</button><button data-codec="base64url">Base64URL</button><button data-codec="url">URL</button>
+      <button data-codec="html">HTML 实体</button><button data-codec="unicode">Unicode</button><button data-codec="hex">Hex</button><button data-codec="jsonstr">字符串转义</button>
+    </div>
+    <label class="chk" title="每行单独转换，出错时保留原文并显示行号"><input id="codecBatch" type="checkbox" data-keep>逐行处理</label>
+    <div class="seg" id="codecDirSeg"><button data-cdir="enc">编码</button><button data-cdir="dec">解码</button></div>
+    <span id="codecOpts" class="btns"></span>
+    <span class="sp"></span>
+    <button id="codecSwap" title="把结果放回输入，并切换编码/解码方向">⇅ 结果作为输入</button>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-h"><b>输入</b><span class="muted" id="codecInInfo"></span><span class="sp"></span><button class="mini" id="codecPaste">粘贴</button><button class="mini" id="codecClear">清空</button></div>
+      <textarea id="codecIn" class="code wrap" spellcheck="false" data-keep placeholder="输入要编码或解码的内容"></textarea>
+    </div>
+    <div class="split" data-split="codec"></div>
+    <div class="pane">
+      <div class="pane-h"><b>结果</b><span class="muted" id="codecOutInfo"></span><span class="sp"></span><button class="mini" id="codecCopy">复制</button><button class="mini" id="codecSave">保存结果</button></div>
+      <textarea id="codecOut" class="code wrap" spellcheck="false" readonly></textarea>
+      <div class="pane-f" id="codecStatus"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 时间戳 ===================== -->
+<section class="tool" id="t-time">
+  <div class="bar"><span class="title">时间戳</span><span class="sp"></span><label class="chk">时区 <select id="timeZone" data-keep></select></label></div>
+  <div class="scroll"><div class="cards">
+    <div class="card">
+      <h3>当前时间<span class="sp"></span><button class="mini" id="timePause">暂停</button></h3>
+      <div class="kv">
+        <span class="k">秒</span><span class="v" id="nowS"></span><button data-copy="nowS">复制</button>
+        <span class="k">毫秒</span><span class="v" id="nowMs"></span><button data-copy="nowMs">复制</button>
+        <span class="k">日期时间</span><span class="v" id="nowText"></span><button data-copy="nowText">复制</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>时间戳 → 日期</h3>
+      <div class="row"><input id="tsIn" class="mono" placeholder="如 1767000000 或 1767000000123" data-keep><select id="tsUnit" data-keep><option value="auto">自动识别</option><option value="s">秒</option><option value="ms">毫秒</option><option value="us">微秒</option><option value="ns">纳秒</option></select><button id="tsNow">现在</button></div>
+      <div class="kv" id="tsOut"></div>
+    </div>
+    <div class="card">
+      <h3>日期 → 时间戳</h3>
+      <div class="row"><input id="dateIn" class="mono" placeholder="2026-12-24 17:30:00 / ISO 8601" data-keep><button id="dateNow">现在</button></div>
+      <div class="kv" id="dateOut"></div>
+      <p class="note">不带时区的日期按上方所选时区解释；带 Z 或 +08:00 的 ISO 时间按其自身时区。</p>
+    </div>
+    <div class="card">
+      <h3>批量转换<span class="sp"></span><button class="mini" id="batchClear">清空</button><button class="mini" id="batchCopy">复制结果</button></h3>
+      <textarea id="tsBatch" class="box" spellcheck="false" data-keep placeholder="粘贴含时间戳的日志或多行数字，支持 10、13、16 和 19 位时间戳，结果显示到毫秒"></textarea>
+      <pre class="jpre" id="tsBatchOut" style="margin-top:8px"></pre>
+    </div>
+  </div></div>
+</section>
+
+<!-- ===================== 哈希 ===================== -->
+<section class="tool" id="t-hash">
+  <div class="bar">
+    <span class="title">哈希 / 摘要</span>
+    <label class="chk"><input type="checkbox" id="hashUpper" data-keep>大写</label>
+    <label class="chk"><input type="checkbox" id="hashHmac" data-keep>HMAC</label>
+    <input id="hashKey" placeholder="HMAC 密钥" data-keep spellcheck="false" style="width:200px">
+    <span class="sp"></span>
+    <button id="hashTextBtn" class="hidden">改算文本</button><button id="hashFileBtn">计算文件摘要…</button>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-h"><b>文本</b><span class="muted" id="hashInInfo"></span><span class="sp"></span><button class="mini" id="hashPaste">粘贴</button><button class="mini" id="hashClear">清空</button></div>
+      <textarea id="hashIn" class="code wrap" spellcheck="false" data-keep placeholder="输入文本，按 UTF-8 计算摘要"></textarea>
+    </div>
+    <div class="split" data-split="hash"></div>
+    <div class="pane">
+      <div class="pane-h"><b id="hashTitle">摘要</b><span class="sp"></span><input id="hashExpect" placeholder="粘贴期望值进行比对" spellcheck="false" style="width:260px;font-size:12px;padding:3px 8px"></div>
+      <div class="scroll"><div class="kv" id="hashOut"></div><p class="note" id="hashNote"></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 进制与校验 ===================== -->
+<section class="tool" id="t-radix">
+  <div class="bar"><span class="title">进制与校验</span><span class="muted small">适合协议调试：进制换算、字节解析、CRC 校验</span></div>
+  <div class="scroll"><div class="cards">
+    <div class="card">
+      <h3>进制转换</h3>
+      <div class="row"><input id="radixIn" class="mono" placeholder="255、0xFF、0b1111、-1" data-keep>
+        <select id="radixBase" data-keep><option value="auto">自动</option><option value="10">十进制</option><option value="16">十六进制</option><option value="2">二进制</option><option value="8">八进制</option></select>
+        <select id="radixBits" data-keep><option value="8">8 位</option><option value="16">16 位</option><option value="32" selected>32 位</option><option value="64">64 位</option></select></div>
+      <div class="kv" id="radixOut"></div>
+    </div>
+    <div class="card">
+      <h3>字节解析</h3>
+      <div class="row"><input id="bytesIn" class="mono" placeholder="十六进制字节，如 41 42 0x43 或 414243" data-keep></div>
+      <div class="row"><label>起始偏移 <input id="bytesOffset" type="number" min="0" value="0" data-keep style="width:80px"></label>
+      <label>读取字节 <input id="bytesCount" placeholder="至末尾" type="number" min="1" style="width:85px" data-keep></label><button id="bytesCrc">用此段校验</button></div>
+      <div class="kv" id="bytesOut"></div>
+    </div>
+    <div class="card" style="grid-column:1/-1">
+      <h3>校验和 / CRC</h3>
+      <div class="row"><input id="crcIn" class="mono" placeholder="01 03 00 00 00 0A" data-keep><select id="crcMode" data-keep><option value="hex">按十六进制字节</option><option value="text">按 UTF-8 文本</option></select></div>
+      <div class="kv" id="crcOut" style="grid-template-columns:max-content minmax(0,1fr) minmax(0,1fr) auto"></div>
+      <p class="note">16 位结果第二列为「低字节在前」，Modbus RTU 帧尾使用这一顺序。</p>
+    </div>
+  </div></div>
+</section>
+
+<!-- ===================== 正则 ===================== -->
+<section class="tool" id="t-regex">
+  <div class="bar">
+    <span class="title">正则测试</span>
+    <div class="re-line"><span class="re-slash">/</span><input id="reInput" placeholder="正则表达式" spellcheck="false" data-keep><span class="re-slash">/</span></div>
+    <span class="btns" id="reFlags">
+      <label class="chk" title="全局"><input type="checkbox" data-flag="g" id="reG" data-keep checked>g</label>
+      <label class="chk" title="忽略大小写"><input type="checkbox" data-flag="i" id="reI" data-keep>i</label>
+      <label class="chk" title="多行"><input type="checkbox" data-flag="m" id="reM" data-keep>m</label>
+      <label class="chk" title=". 匹配换行"><input type="checkbox" data-flag="s" id="reS" data-keep>s</label>
+      <label class="chk" title="Unicode"><input type="checkbox" data-flag="u" id="reU" data-keep>u</label>
+    </span>
+    <select id="rePreset"><option value="">常用表达式…</option></select>
+    <span id="reStatus" class="small"></span>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-h"><b>测试文本</b><span class="muted" id="reTextInfo"></span><span class="sp"></span><button class="mini" id="rePaste">粘贴</button></div>
+      <textarea id="reText" class="code wrap" spellcheck="false" data-keep placeholder="在这里输入要匹配的文本"></textarea>
+      <div class="pane-f"><span class="muted">替换为</span><input id="reRepl" class="mono" style="flex:1" placeholder="$1、$<name>、$&" data-keep spellcheck="false"><button class="mini" id="reCopyRepl">复制替换结果</button></div>
+    </div>
+    <div class="split" data-split="regex"></div>
+    <div class="pane">
+      <div class="pane-h"><b>匹配高亮</b><span id="reLimit" class="muted small"></span><button class="mini" id="reCopyMatches">复制匹配项</button><span class="sp"></span><div class="seg" id="reViewSeg"><button data-review="hl">高亮</button><button data-review="repl">替换结果</button></div></div>
+      <div class="re-view" id="reView"></div>
+      <div class="re-list" id="reList"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== JWT ===================== -->
+<section class="tool" id="t-jwt">
+  <div class="bar"><span class="title">JWT 解析</span><span class="muted small">只在本地解码，不校验签名</span><span class="sp"></span><button id="jwtPaste">粘贴</button><button id="jwtClear">清空</button></div>
+  <div class="scroll">
+    <textarea id="jwtIn" class="box" spellcheck="false" data-keep placeholder="粘贴 JWT（xxxxx.yyyyy.zzzzz），可带 Bearer 前缀" style="min-height:80px"></textarea>
+    <div id="jwtStatus" style="margin:8px 0"></div>
+    <div class="cards" id="jwtOut"></div>
+  </div>
+</section>
+
+<!-- ===================== UUID ===================== -->
+<section class="tool" id="t-uuid">
+  <div class="bar"><span class="title">UUID / 随机字符串</span></div>
+  <div class="scroll"><div class="cards">
+    <div class="card">
+      <h3>UUID<span class="sp"></span><button class="mini" id="uuidCopy">复制</button></h3>
+      <div class="row">
+        <select id="uuidVer" data-keep><option value="4">v4 随机</option><option value="7">v7 按时间排序</option></select>
+        <label class="chk">数量 <input id="uuidCount" type="number" min="1" max="1000" value="5" style="width:72px" data-keep></label>
+        <label class="chk"><input type="checkbox" id="uuidUpper" data-keep>大写</label>
+        <label class="chk"><input type="checkbox" id="uuidNoDash" data-keep>去掉连字符</label>
+        <label class="chk"><input type="checkbox" id="uuidBrace" data-keep>花括号</label>
+        <button class="primary" id="uuidGen">生成</button>
+      </div>
+      <textarea id="uuidOut" class="box" spellcheck="false" readonly style="min-height:150px"></textarea>
+      <div class="row" style="margin-top:10px"><input id="uuidParse" class="mono" placeholder="粘贴 UUID 查看版本与时间" spellcheck="false"></div>
+      <div class="kv" id="uuidInfo"></div>
+    </div>
+    <div class="card">
+      <h3>随机字符串<span class="sp"></span><button class="mini" id="randCopy">复制</button></h3>
+      <div class="row">
+        <label class="chk">长度 <input id="randLen" type="number" min="1" max="4096" value="16" style="width:72px" data-keep></label>
+        <label class="chk">数量 <input id="randCount" type="number" min="1" max="500" value="5" style="width:72px" data-keep></label>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="randUpper" data-keep checked>A-Z</label>
+        <label class="chk"><input type="checkbox" id="randLower" data-keep checked>a-z</label>
+        <label class="chk"><input type="checkbox" id="randDigit" data-keep checked>0-9</label>
+        <label class="chk"><input type="checkbox" id="randSym" data-keep>符号</label>
+        <label class="chk"><input type="checkbox" id="randClear" data-keep>排除易混淆字符（0O1lI）</label>
+        <button class="primary" id="randGen">生成</button>
+      </div>
+      <textarea id="randOut" class="box" spellcheck="false" readonly style="min-height:150px"></textarea>
+      <p class="note">使用系统安全随机数（crypto.getRandomValues）。</p>
+    </div>
+  </div></div>
+</section>
+
+<!-- ===================== 文本处理 ===================== -->
+<section class="tool" id="t-text">
+  <div class="bar">
+    <span class="title">文本处理</span>
+    <label class="chk"><input type="checkbox" id="textPreview" data-keep>处理前预览</label>
+    <label class="chk" title="只转换已选文字，保留其余内容"><input type="checkbox" id="textSelection">仅处理选区</label>
+    <span id="selectionInfo" class="muted small"></span>
+    <span class="sp"></span>
+    <span class="muted small" id="textStats"></span>
+  </div>
+  <div class="bar" style="gap:6px">
+    <span class="btns"><span class="lbl">大小写</span><button data-tx="upper">大写</button><button data-tx="lower">小写</button><button data-tx="title">首字母大写</button></span>
+    <span class="groupsep"></span>
+    <span class="btns"><span class="lbl">命名</span><button data-tx="camel">camelCase</button><button data-tx="pascal">PascalCase</button><button data-tx="snake">snake_case</button><button data-tx="kebab">kebab-case</button><button data-tx="const">CONSTANT</button></span>
+    <span class="groupsep"></span>
+    <span class="btns"><span class="lbl">行</span><button data-tx="trim">去首尾空白</button><button data-tx="noblank">去空行</button><button data-tx="dedupe">去重</button><button data-tx="sort">排序</button><button data-tx="sortdesc">倒序排序</button><button data-tx="reverse">反转</button><button data-tx="number">加行号</button></span>
+    <span class="groupsep"></span>
+    <span class="btns"><span class="lbl">转换</span><button data-tx="half">全角→半角</button><button data-tx="full">半角→全角</button></span>
+  </div>
+  <div class="bar" style="gap:6px">
+    <span class="btns"><span class="lbl">合并 / 拆分</span><input id="textSep" value=", " style="width:70px" class="mono" data-keep title="分隔符，\n 表示换行，\t 表示制表符"><button data-tx="join">合并为一行</button><button data-tx="splitsep">按分隔符拆成多行</button></span>
+    <span class="groupsep"></span>
+    <span class="btns"><span class="lbl">每行包裹</span><input id="textPre" value="'" style="width:56px" class="mono" data-keep><span class="muted">内容</span><input id="textSuf" value="'," style="width:56px" class="mono" data-keep><button data-tx="wrap">应用</button></span>
+    <span class="sp"></span>
+    <button id="textPaste">粘贴</button><button id="textClear">清空</button><button id="textUndo" disabled>撤销</button><button id="textCopy">复制</button><button id="textSave">保存文本</button>
+  </div>
+  <div class="panes"><div class="pane"><textarea id="textIn" class="code" spellcheck="false" data-keep placeholder="输入或粘贴文本，点上方按钮处理；可撤销"></textarea></div></div>
+</section>
+
+<!-- ===================== 颜色 ===================== -->
+<section class="tool" id="t-color">
+  <div class="bar"><span class="title">颜色转换</span></div>
+  <div class="scroll"><div class="cards">
+    <div class="card">
+      <h3>输入</h3>
+      <div class="row"><input id="colorIn" class="mono" placeholder="#2F7CF6、rgb(47,124,246)、hsl()、Color(0xFF2F7CF6)、red" data-keep spellcheck="false"><input type="color" id="colorPick"></div>
+      <div class="row"><span class="muted small">透明度</span><input type="range" id="colorAlpha" min="0" max="100" value="100" style="flex:1"><span id="colorAlphaText" class="mono small" style="width:42px;text-align:right">100%</span></div>
+      <div class="row"><span class="muted small">8 位 HEX 按</span><select id="colorHex8" data-keep><option value="css">CSS #RRGGBBAA</option><option value="argb">Android #AARRGGBB</option></select><span class="muted small">解析</span></div>
+      <div class="row"><label>对比度底色 <input type="color" id="colorBg" data-keep value="#ffffff"></label></div>
+      <div class="swatch"><div id="colorSwatch"><span style="color:#fff">Aa 白字</span><span style="color:#000">Aa 黑字</span></div></div>
+      <div id="colorStatus" class="small"></div>
+    </div>
+    <div class="card"><h3>各种格式</h3><div class="kv" id="colorOut"></div></div>
+  </div></div>
+</section>
+
+<!-- ===================== URL ===================== -->
+<section class="tool" id="t-url">
+  <div class="bar"><span class="title">URL 解析</span><span class="sp"></span><button id="urlPaste">粘贴</button><button id="urlClear">清空</button>
+    <textarea id="urlDraft" hidden data-keep></textarea></div>
+  <div class="scroll">
+    <textarea id="urlIn" class="box" spellcheck="false" data-keep placeholder="https://example.com:8080/path/a?id=1&amp;name=%E5%BC%A0%E4%B8%89#top" style="min-height:64px"></textarea>
+    <div id="urlStatus" class="small" style="margin:6px 0 10px"></div>
+    <div class="cards">
+      <div class="card"><h3>组成部分</h3><div class="kv" id="urlParts"></div></div>
+      <div class="card">
+        <h3>查询参数<span class="sp"></span><button class="mini" id="urlAdd">添加参数</button><button class="mini" id="urlReset">还原参数</button><button class="mini" id="urlApply">写回原文</button><button class="mini" id="urlCopyJson">复制为 JSON</button></h3>
+        <table class="ptable" id="urlParams"></table>
+        <div class="kv" style="margin-top:10px"><span class="k">重新组装</span><span class="v" id="urlRebuilt"></span><button data-copy="urlRebuilt">复制</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="searchBar" class="bar hidden">
+  <input id="editQuery" type="search" placeholder="查找原文" aria-label="查找原文">
+  <input id="editReplacement" placeholder="替换为" aria-label="替换为">
+  <button id="findBack">上一项</button><button id="findForward">下一项</button>
+  <button id="replaceOne">替换</button><button id="replaceAll">全部替换</button>
+  <button id="endSearch" title="关闭查找 (Esc)">关闭</button>
+</div>
+<div id="quickBar">
+  <button class="mini" id="saveState" title="立即保存草稿 (⌘/Ctrl+S)">本地草稿</button>
+  <span id="editorMeta" class="small muted"></span><span class="sp"></span>
+  <button class="mini" id="editUndo" title="撤销 (⌘/Ctrl+Z)">撤销</button>
+  <button class="mini" id="editRedo" title="重做 (⌘/Ctrl+Shift+Z)">重做</button>
+  <select id="quickAction" aria-label="编辑与导出">
+    <option value="">编辑与导出</option>
+    <option value="search">查找替换</option><option value="paste">粘贴到光标</option>
+    <option value="copy">复制选区或全文</option><option value="clear">清空</option>
+    <option value="open">导入并替换</option><option value="export">导出原文</option>
+  </select>
+  <select id="sendTo" aria-label="发送到其他工具">
+    <option value="">发送到…</option><option value="notes">记事本</option><option value="jsonIn">JSON</option>
+    <option value="codecIn">编解码</option><option value="tsIn">时间戳</option>
+    <option value="textIn">文本处理</option><option value="diffA">对比左侧</option>
+    <option value="diffB">对比右侧</option><option value="hashIn">哈希</option>
+    <option value="reText">正则</option><option value="urlIn">URL</option>
+  </select>
+</div>
+<dialog id="transformPreview" style="width:min(820px,90vw)">
+  <h3>确认文本处理结果</h3>
+  <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))">
+    <div><b>处理前</b><pre class="jpre" id="beforeText" style="max-height:30vh;overflow:auto"></pre></div>
+    <div><b>处理后</b><pre class="jpre" id="afterText" style="max-height:30vh;overflow:auto"></pre></div>
+  </div>
+  <form method="dialog" style="text-align:right"><button value="cancel" autofocus>取消</button> <button value="ok" class="primary">应用修改</button></form>
+</dialog>
+<dialog id="replaceConfirm"><h3>替换目标内容？</h3><p id="replacePrompt"></p>
+  <form method="dialog" style="text-align:right"><button value="cancel" autofocus>取消</button>
+  <button value="ok" class="primary">确认替换</button></form>
+</dialog>
+<div id="toast"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const enc=new TextEncoder();
+function fmtBytes(n){
+  n=Number(n)||0;
+  if(n<1024)return n+' B';
+  const u=['KB','MB','GB'];let i=-1;
+  do{n/=1024;i++}while(n>=1024&&i<u.length-1);
+  return (n>=100?n.toFixed(0):n>=10?n.toFixed(1):n.toFixed(2))+' '+u[i];
+}
+const fmtNum=n=>Number(n).toLocaleString('en-US');
+function debounce(fn,ms){
+  let t;
+  const f=(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),typeof ms==='function'?ms():ms)};
+  f.cancel=()=>clearTimeout(t);
+  f.now=(...a)=>{f.cancel();return fn(...a)};
+  return f;
+}
+function charCount(s){
+  let count=s.length;
+  if(/[\uD800-\uDBFF]/.test(s)){
+    for(let i=0;i<s.length;i++)if(s.codePointAt(i)>65535){count--;i++}
+  }
+  return count;
+}
+function lineCount(s){
+  let count=1;
+  for(let i=s.indexOf('\n');i>=0;i=s.indexOf('\n',i+1))count++;
+  return count;
+}
+function textInfo(s){
+  const lines=lineCount(s);
+  return s?`${fmtNum(charCount(s))} 字符 · ${fmtNum(lines)} 行`:'';
+}
+
+/* ---------- 宿主桥接 ---------- */
+async function call(action,extra={}){
+  try{
+    if(!window.flutter_inappwebview)return {error:'需要在应用内使用'};
+    return await window.flutter_inappwebview.callHandler('translation',{action,...extra})||{};
+  }catch(e){return {error:String(e)}}
+}
+let toastTimer;
+async function toast(text){
+  try{if(await window.flutter_inappwebview?.callHandler('facToast',text))return}catch(_){}
+  const t=$('toast');t.textContent=text;t.classList.add('on');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),1600);
+}
+async function copy(text,label='已复制'){
+  if(!text){toast('没有可复制的内容');return}
+  const r=await call('copy',{text});
+  if(r.error){
+    const t=document.createElement('textarea');t.value=text;document.body.append(t);t.select();
+    let copied=false;
+    try{copied=document.execCommand('copy')}catch(_){}
+    t.remove();
+    if(!copied){toast('复制失败，请选择文本后手动复制');return}
+  }
+  toast(label);
+}
+async function saveText(name,text){
+  if(!text){toast('没有可保存的内容');return}
+  const r=await call('saveFile',{name,text});
+  if(r.error)toast(r.error);else if(r.saved)toast('已保存');
+}
+$('textSave').onclick=()=>saveText('text.txt',$('textIn').value);
+$('codecSave').onclick=()=>{codecRun();saveText('converted.txt',$('codecOut').value)};
+$('diffSave').onclick=()=>{diffRunSoon.now();saveText('changes.diff',diffPatch())};
+function setValue(node,value){
+  if(node.value!==value)remember(node);
+  node.value=value;
+  node.dispatchEvent(new Event('input',{bubbles:true}));
+}
+async function pasteInto(node){
+  const before=captureEdit(node);
+  const r=await call('paste');
+  if(node.value!==before.value)return toast('输入已改变，请重新粘贴');
+  if(r.text)insertAt(node,r.text,before.start,before.end);
+  else toast(r.error||'剪贴板里没有文本');
+}
+async function openInto(node){
+  const original=node.value;
+  const r=await call('openFile');
+  if(original!==node.value)return toast('输入已改变，请重新打开文件');
+  if(r.error){toast(r.error);return}
+  if(r.text!=null){setValue(node,r.text);toast('已打开 '+r.name)}
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-copy]');
+  if(b)copy($(b.dataset.copy).textContent);
+});
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{
+  e.preventDefault();
+  const target=e.target.closest?.('textarea:not([readonly]),input:not([readonly])');
+  const file=e.dataTransfer?.files?.[0];
+  if(!target||!file)return;
+  if(file.size>64*1024*1024){toast('文件超过 64 MB');return}
+  const original=target.value;
+  file.arrayBuffer().then(buffer=>{
+    if(original!==target.value)return toast('输入已改变，请重新拖入文件');
+    const b=new Uint8Array(buffer);
+    const encoding=b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':'utf-8';
+    const text=new TextDecoder(encoding,{fatal:true}).decode(b);
+    setValue(target,text);toast('已载入 '+file.name);
+  }).catch(()=>toast('读取失败，请使用 UTF-8 或带 BOM 的 UTF-16 文本'));
+});
+// 每个输入框独立撤销。程序替换与手动输入共用历史，连续输入合并为一次。
+const histories=new WeakMap();
+function editable(t){return t instanceof HTMLTextAreaElement && !t.readOnly && t.hasAttribute('data-keep') && t.id!=='urlDraft'}
+function historyFor(t){
+  if(!histories.has(t))histories.set(t,{past:[],future:[],last:0});
+  return histories.get(t);
+}
+function captureEdit(t){return {value:t.value,start:t.selectionStart,end:t.selectionEnd,top:t.scrollTop,left:t.scrollLeft}}
+function trimEdits(items){
+  let size=0;
+  for(let i=items.length-1;i>=0;i--){
+    size+=items[i].value.length;
+    if(i<items.length-1&&(size>8000000||items.length-i>40)){items.splice(0,i+1);break}
+  }
+}
+function historyButtons(t){
+  const h=historyFor(t);
+  const button=t.id==='textIn'?$('textUndo'):t.id==='jsonIn'?$('jsonUndo'):null;
+  if(button)button.disabled=!h.past.length;
+  if(t===editorTarget){$('editUndo').disabled=!h.past.length;$('editRedo').disabled=!h.future.length}
+}
+function remember(t,kind=''){
+  if(!editable(t))return;
+  const h=historyFor(t),now=Date.now();
+  const merge=kind&&kind===h.kind&&now-h.last<650&&h.cursor===t.selectionStart&&t.selectionStart===t.selectionEnd;
+  if(!merge&&h.past.at(-1)?.value!==t.value){h.past.push(captureEdit(t));trimEdits(h.past)}
+  h.last=now;h.kind=kind;h.future.length=0;historyButtons(t);
+}
+function signalInput(t){t.dispatchEvent(new Event('input',{bubbles:true}))}
+function stepHistory(t,redo=false){
+  if(!editable(t))return;
+  const h=historyFor(t),from=redo?h.future:h.past,to=redo?h.past:h.future;
+  while(from.length&&from.at(-1).value===t.value)from.pop();
+  const entry=from.pop();
+  if(!entry){historyButtons(t);return}
+  to.push(captureEdit(t));trimEdits(to);h.kind='';
+  t.value=entry.value;t.focus();t.setSelectionRange(entry.start,entry.end);
+  t.scrollTop=entry.top;t.scrollLeft=entry.left;
+  signalInput(t);historyButtons(t);
+  if(t===jsonIn&&t.value.length<=20e6){J.force=true;jsonRunSoon.now()}
+  if(t.id==='textIn')textStats();
+}
+function insertAt(t,text,start=t.selectionStart,end=t.selectionEnd,mode='end'){
+  remember(t);
+  t.focus();
+  t.setRangeText(text,start,end,mode);
+  signalInput(t);
+}
+document.addEventListener('beforeinput',e=>{
+  const t=e.target;if(!editable(t))return;
+  if(/^history(Undo|Redo)$/.test(e.inputType)&&e.cancelable){
+    e.preventDefault();stepHistory(t,e.inputType==='historyRedo');return;
+  }
+  if(e.isComposing)return;
+  historyFor(t).pending=true;
+  remember(t,/^(insertText|deleteContentBackward|deleteContentForward)$/.test(e.inputType)?e.inputType:'');
+},true);
+document.addEventListener('compositionstart',e=>remember(e.target),true);
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(!editable(t))return;
+  const h=historyFor(t);
+  // WebView 的菜单编辑有时只发 input，没有 beforeinput。
+  if(e.isTrusted&&!e.isComposing&&!h.pending&&h.live&&h.live.value!==t.value&&h.live.value!==h.past.at(-1)?.value){
+    h.past.push(h.live);h.future.length=0;trimEdits(h.past);historyButtons(t);
+  }
+  h.pending=false;
+  if(!e.isComposing)h.live=captureEdit(t);
+  h.cursor=t.selectionStart;
+},true);
+document.addEventListener('keydown',e=>{
+  const t=e.target;
+  if(!editable(t)||e.isComposing||e.altKey)return;
+  if(e.ctrlKey||e.metaKey){
+    if(['z','y'].includes(e.key.toLowerCase())){
+      e.preventDefault();stepHistory(t,e.shiftKey||e.key.toLowerCase()==='y');
+    }
+    return;
+  }
+  if(e.key!=='Tab'||!t.classList.contains('code'))return;
+  e.preventDefault();
+  const start=t.selectionStart,end=t.selectionEnd,v=t.value;
+  const unit=t===jsonIn?indentUnit():'  ';
+  if(!e.shiftKey&&start===end){insertAt(t,unit);return}
+  const indentSize=unit==='\t'?4:unit.length;
+  const a=start?v.lastIndexOf('\n',start-1)+1:0;
+  const last=v.indexOf('\n',end>start&&v[end-1]==='\n'?end-1:end);
+  const b=last<0?v.length:last;
+  const lines=v.slice(a,b).split('\n');
+  const out=lines.map(line=>e.shiftKey?line.replace(new RegExp('^(\\t| {1,'+indentSize+'})'),''):unit+line);
+  if(out.join('\n')!==v.slice(a,b))insertAt(t,out.join('\n'),a,b,'select');
+});
+
+/* ---------- 布局状态与持久化 ---------- */
+const UI={jsonIndent:'2',diffMode:'edit',codec:'base64',codecDir:'enc',reView:'hl',splits:{}};
+const modifiedDuringLoad=new Set();
+document.addEventListener('input',e=>{if(!restored&&e.target.id)modifiedDuringLoad.add(e.target.id)});
+let restored=false,dirty=false,editVersion=0,largeWarning=false;
+function draftStatus(text,error=false){
+  $('saveState').textContent=text;
+  $('saveState').dataset.state=error?'error':'';
+}
+$('saveState').onclick=()=>saveSoon.now();
+// 为上次保存的值预留空间。先应用缩小的字段，再为增长的字段分配预算。
+const draftSizes=new Map(),snapshotSizes=new WeakMap();
+const fieldBytes=v=>typeof v==='string'?enc.encode(JSON.stringify(v)).length:0;
+function snapshot(){
+  const fields={},skipped=[],groups=new Map(),sizes=new Map();
+  let remaining=15*1024*1024;
+  for(const node of document.querySelectorAll('[data-keep]')){
+    const id=node.id,value=node.type==='checkbox'?node.checked:node.value;
+    const key=id==='urlDraft'?'urlIn':id;
+    if(!groups.has(key))groups.set(key,{delta:0,oversize:false,ids:[]});
+    const group=groups.get(key),old=draftSizes.get(id)||0;
+    remaining-=old;
+    if(typeof value==='string'&&value.length>2e6)group.oversize=true;
+    const bytes=group.oversize?0:fieldBytes(value);
+    sizes.set(id,bytes);
+    group.ids.push(id);group.delta+=bytes-old;fields[id]=value;
+  }
+  for(const group of [...groups.values()].sort((a,b)=>Math.min(a.delta,0)-Math.min(b.delta,0))){
+    if(!group.oversize&&group.delta<=Math.max(0,remaining)){remaining-=group.delta;continue}
+    for(const id of group.ids){
+      skipped.push(id);delete fields[id];sizes.delete(id);
+    }
+  }
+  if(skipped.length&&!largeWarning)toast('单项超过 200 万字符或草稿合计超过 15 MB，超出部分仅在内存保留，请及时导出');
+  largeWarning=skipped.length>0;
+  const data={fields,ui:UI,skipped};
+  snapshotSizes.set(data,sizes);
+  return data;
+}
+window.__facPendingTools=()=>{
+  if(!restored&&dirty)return JSON.stringify({loading:true});
+  return restored&&(dirty||largeWarning)?JSON.stringify(snapshot()):'';
+};
+const persist=debounce(async()=>{
+  if(!restored||!dirty)return;
+  const version=editVersion;
+  const data=snapshot();
+  draftStatus('保存中…');
+  const r=await call('save',{data});
+  if(!r.error)for(const [id,bytes] of snapshotSizes.get(data))draftSizes.set(id,bytes);
+  if(version!==editVersion)return;
+  if(r.error){draftStatus('保存失败 · 重试',true);toast('工具内容保存失败，请复制或导出 · '+r.error);return}
+  dirty=false;
+  draftStatus(largeWarning?'超限 · 部分仅在内存':'已保存',largeWarning);
+},800);
+function saveSoon(){draftStatus(largeWarning?'超限 · 待保存':'待保存',largeWarning);dirty=true;editVersion++;persist()}
+saveSoon.now=()=>{dirty=true;editVersion++;return persist.now()};
+document.addEventListener('input',e=>{if(e.target.matches?.('[data-keep]'))saveSoon()});
+document.addEventListener('change',e=>{if(e.target.matches?.('[data-keep]'))saveSoon()});
+function segSync(segId,attr,value){
+  for(const b of $(segId).querySelectorAll(`[data-${attr}]`))b.classList.toggle('on',b.dataset[attr]===value);
+}
+function applySplits(){
+  for(const s of document.querySelectorAll('.split[data-split]')){
+    const r=UI.splits[s.dataset.split];
+    s.previousElementSibling.style.flex=r?`0 0 ${r*100}%`:'';
+  }
+}
+for(const s of document.querySelectorAll('.split[data-split]')){
+  s.addEventListener('pointerdown',e=>{
+    e.preventDefault();s.setPointerCapture(e.pointerId);s.classList.add('drag');
+    const box=s.parentElement.getBoundingClientRect();
+    const move=ev=>{
+      const r=Math.min(.85,Math.max(.15,(ev.clientX-box.left)/box.width));
+      UI.splits[s.dataset.split]=r;s.previousElementSibling.style.flex=`0 0 ${r*100}%`;
+      if(s.dataset.split==='json')jsonRender();
+    };
+    const up=()=>{s.classList.remove('drag');s.removeEventListener('pointermove',move);s.removeEventListener('pointerup',up);saveSoon()};
+    s.addEventListener('pointermove',move);s.addEventListener('pointerup',up);
+  });
+  s.addEventListener('dblclick',()=>{delete UI.splits[s.dataset.split];applySplits();saveSoon();jsonRender()});
+}
+/* ---------- 工具切换 ---------- */
+const TOOLS={};
+let current=null,hostActive=true;
+const initialized=new Set();
+function initTool(id){
+  if(!restored||initialized.has(id))return;
+  TOOLS[id]?.restore?.();
+  initialized.add(id);
+}
+function showTool(id){
+  if(!$('t-'+id))return;
+  if(current===id)return;
+  if(current){
+    TOOLS[current]?.hide?.();
+    if(dirty)persist.now();
+  }
+  current=id;
+  for(const s of document.querySelectorAll('.tool'))s.classList.toggle('on',s.id==='t-'+id);
+  activeEditor();
+  if(restored&&hostActive){initTool(id);TOOLS[id]?.show?.()}
+}
+window.__facSetTheme=theme=>{document.documentElement.dataset.theme=theme==='dark'?'dark':'light'};
+window.__facSetAccent=hex=>{
+  const h=String(hex||'').trim();
+  if(!/^#[0-9a-fA-F]{6}$/.test(h))return;
+  const root=document.documentElement;
+  root.style.setProperty('--accent',h);
+  root.style.setProperty('--accent-bg',`color-mix(in srgb, ${h} 14%, var(--panel))`);
+};
+function labelForNote(id){return ({diff:'文本对比',hash:'哈希',codec:'编解码',text:'文本处理',regex:'正则'})[id]||id}
+let incomingNote=null,lastNoteId=-1;
+async function receiveNote(){
+ const data=incomingNote;
+ if(!data||data.id===lastNoteId||!restored||!hostActive||current!==data.tool)return;
+ const field=$(({json:'jsonIn',time:'tsIn',codec:'codecIn',regex:'reText',url:'urlIn',diff:'diffA',hash:'hashIn',jwt:'jwtIn',text:'textIn',color:'colorIn'})[current]);
+ if(!field)return;
+ lastNoteId=data.id;
+ await call('noteDelivered',{id:data.id});
+ if(field.value&&field.value!==data.text&&!await confirmReplace('当前工具'))return;
+ if(!hostActive||current!==data.tool||incomingNote!==data)return;
+ if(current==='diff'){UI.diffMode='edit';$('diffJson').checked=false;diffLayout()}
+ if(current==='time')$('tsUnit').value='auto';
+ setValue(field,data.text);bindEditor(field);field.focus();
+}
+window.translationHost=state=>{
+  if(state.incoming&&incomingNote?.id!==state.incoming.id)incomingNote=state.incoming;
+  if(state.dark!=null)window.__facSetTheme(state.dark?'dark':'light');
+  if(state.accent)window.__facSetAccent(state.accent);
+  const wasActive=hostActive;
+  hostActive=state.active!==false&&state.tool!=='notes';
+  if(!hostActive){
+    if(current)TOOLS[current]?.hide?.();
+    if(dirty)persist.now();
+    document.activeElement?.blur();
+    return;
+  }
+  if(state.tool&&state.tool!==current)showTool(state.tool);
+  else if(restored&&!wasActive&&current){initTool(current);TOOLS[current]?.show?.()}
+  receiveNote();
+};
+
+/* =====================================================================
+   JSON：保留原始数字文本（大整数不丢精度）的解析器 + 虚拟滚动树
+   ===================================================================== */
+function parseJSON(src){
+  let i=0,count=0,depth=0;
+  const n=src.length;
+  const NUM=/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+  const fail=(msg,at=i)=>{const e=new SyntaxError(msg);e.pos=Math.min(at,n);throw e};
+  const ws=()=>{for(;i<n;i++){const c=src.charCodeAt(i);if(c!==32&&c!==10&&c!==13&&c!==9)break}};
+  function str(){
+    const start=++i;
+    let from=start;
+    for(;;){
+      const q=src.indexOf('"',from);
+      if(q<0)fail('字符串缺少结束引号',start-1);
+      let b=q-1,k=0;
+      while(b>=start&&src.charCodeAt(b)===92){b--;k++}
+      if(k&1){from=q+1;continue}
+      const raw=src.slice(start,q);
+      i=q+1;
+      const bad=raw.search(/[\u0000-\u001f]/);
+      if(bad>=0)fail(raw.charCodeAt(bad)===10?'字符串里有未转义的换行':'字符串里有未转义的控制字符',start+bad);
+      if(raw.indexOf('\\')<0)return raw;
+      try{return JSON.parse('"'+raw+'"')}catch(_){
+        const m=/\\(?:[^"\\\/bfnrtu]|u(?![0-9a-fA-F]{4}))/.exec(raw);
+        fail('无效的转义序列',start+(m?m.index:0));
+      }
+    }
+  }
+  function value(d,key){
+    ws();
+    if(i>=n)fail('内容意外结束');
+    count++;
+    if(d>depth)depth=d;
+    const c=src.charCodeAt(i);
+    if(c===123){
+      const node={t:'o',k:key,c:[]};
+      i++;ws();
+      if(src.charCodeAt(i)===125){i++;return node}
+      for(;;){
+        ws();
+        const ch=src.charCodeAt(i);
+        if(ch!==34)fail(ch===125?'对象末尾多了逗号':i>=n?'对象缺少结束的 }':'对象的键必须是双引号字符串');
+        const k=str();ws();
+        if(src.charCodeAt(i)!==58)fail('键后面缺少冒号');
+        i++;
+        node.c.push(value(d+1,k));
+        ws();
+        const e=src.charCodeAt(i);
+        if(e===44){i++;continue}
+        if(e===125){i++;return node}
+        fail(i>=n?'对象缺少结束的 }':'缺少逗号或 }');
+      }
+    }
+    if(c===91){
+      const node={t:'a',k:key,c:[]};
+      i++;ws();
+      if(src.charCodeAt(i)===93){i++;return node}
+      for(;;){
+        ws();
+        if(src.charCodeAt(i)===93)fail('数组末尾多了逗号');
+        node.c.push(value(d+1,node.c.length));
+        ws();
+        const e=src.charCodeAt(i);
+        if(e===44){i++;continue}
+        if(e===93){i++;return node}
+        fail(i>=n?'数组缺少结束的 ]':'缺少逗号或 ]');
+      }
+    }
+    if(c===34)return {t:'s',k:key,v:str()};
+    if(c===116&&src.startsWith('true',i)){i+=4;return {t:'b',k:key,v:'true'}}
+    if(c===102&&src.startsWith('false',i)){i+=5;return {t:'b',k:key,v:'false'}}
+    if(c===110&&src.startsWith('null',i)){i+=4;return {t:'z',k:key,v:'null'}}
+    NUM.lastIndex=i;
+    const m=NUM.exec(src);
+    if(m&&m[0].length){i+=m[0].length;return {t:'n',k:key,v:m[0]}}
+    if(c===39)fail('字符串必须使用双引号');
+    fail('无法识别的值');
+  }
+  let root;
+  try{root=value(0,null)}catch(e){
+    if(e instanceof RangeError)fail('嵌套层级过深');
+    throw e;
+  }
+  ws();
+  if(i<n)fail('JSON 结束后还有多余内容');
+  return {root,count,depth};
+}
+function posToLineCol(text,pos){
+  let line=1,last=-1;
+  for(let k=text.indexOf('\n');k>=0&&k<pos;k=text.indexOf('\n',k+1)){line++;last=k}
+  return {line,col:pos-last};
+}
+function sortTree(n){
+  if(!n.c)return;
+  if(n.t==='o')n.c.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0);
+  for(const c of n.c)sortTree(c);
+}
+function stringify(node,ind){
+  const out=[];
+  const w=(n,pad)=>{
+    if(n.t==='s'){out.push(JSON.stringify(n.v));return}
+    if(!n.c){out.push(n.v);return}
+    const [o,c]=n.t==='o'?['{','}']:['[',']'];
+    if(!n.c.length){out.push(o+c);return}
+    const len=n.c.length;
+    if(!ind){
+      out.push(o);
+      for(let i=0;i<len;i++){
+        if(i)out.push(',');
+        if(n.t==='o')out.push(JSON.stringify(n.c[i].k),':');
+        w(n.c[i],'');
+      }
+      out.push(c);
+      return;
+    }
+    const p2=pad+ind;
+    out.push(o,'\n');
+    for(let i=0;i<len;i++){
+      out.push(p2);
+      if(n.t==='o')out.push(JSON.stringify(n.c[i].k),': ');
+      w(n.c[i],p2);
+      out.push(i<len-1?',\n':'\n');
+    }
+    out.push(pad,c);
+  };
+  w(node,'');
+  return out.join('');
+}
+/** 宽松修复：注释、尾逗号、单引号、未加引号的键、Python 的 True/False/None。 */
+function repairJSON(src){
+  const out=[];let i=0;const n=src.length;
+  const nextSignificant=from=>{
+    let k=from;
+    for(;;){
+      while(k<n&&/\s/.test(src[k]))k++;
+      if(src.startsWith('//',k)){const e=src.indexOf('\n',k);k=e<0?n:e;continue}
+      if(src.startsWith('/*',k)){const e=src.indexOf('*/',k+2);k=e<0?n:e+2;continue}
+      return src[k];
+    }
+  };
+  while(i<n){
+    const c=src[i];
+    if(c==='"'||c==="'"){
+      let j=i+1,s='';
+      while(j<n&&src[j]!==c){
+        if(src[j]==='\\'&&j+1<n){
+          const e=src[j+1];
+          s+=e==="'"?"'":'\\'+e;j+=2;continue;
+        }
+        if(src[j]==='"')s+='\\"';
+        else if(src[j]==='\n')s+='\\n';
+        else if(src[j]==='\t')s+='\\t';
+        else s+=src[j];
+        j++;
+      }
+      out.push('"'+s+'"');i=j+1;continue;
+    }
+    if(src.startsWith('//',i)){const e=src.indexOf('\n',i);i=e<0?n:e;continue}
+    if(src.startsWith('/*',i)){const e=src.indexOf('*/',i+2);i=e<0?n:e+2;continue}
+    if(c===','){const nx=nextSignificant(i+1);if(nx==='}'||nx===']'||nx===undefined){i++;continue}}
+    if(/[A-Za-z_$]/.test(c)){
+      let j=i;while(j<n&&/[\w$]/.test(src[j]))j++;
+      const word=src.slice(i,j);
+      const lit={True:'true',true:'true',False:'false',false:'false',None:'null',null:'null',undefined:'null',NaN:'null',Infinity:'null'}[word];
+      out.push(nextSignificant(j)===':'?JSON.stringify(word):lit||JSON.stringify(word));
+      i=j;continue;
+    }
+    out.push(c);i++;
+  }
+  return out.join('');
+}
+
+const J={root:null,rows:[],ends:[],lines:[],sel:null,count:0,depth:0,ms:0,error:null,hint:null,q:'',matches:[],matchSet:null,mi:-1,editing:null,src:null};
+const LH=20,MAXV=1500;
+const jsonIn=$('jsonIn'),jv=$('jsonView'),jrows=$('jsonRows');
+// 行号与差异层不修改文本、光标或撤销栈。换行模式下不画固定行高的标尺。
+const lineViews=new Map();
+function paintLines(input){
+  const view=lineViews.get(input);
+  if(!view)return;
+  const {box,numbers,marks}=view;
+  box.classList.toggle('wrapped',input.classList.contains('wrap'));
+  if(box.classList.contains('wrapped')||!box.clientHeight)return;
+  const top=input.scrollTop,start=Math.max(0,Math.floor(top/LH)-1);
+  const stop=Math.min(view.count,start+Math.ceil(input.clientHeight/LH)+3);
+  const y=start*LH+10-top;
+  let labels='',rows='';
+  for(let i=start;i<stop;i++){
+    const mark=marks&&!D.pending&&D.data?visibleChange(input,i):null;
+    const current=mark&&mark.hunk===D.cur?' cur':'';
+    labels+='<div class="'+(mark?mark.kind:'')+current+'">'+(i+1)+'</div>';
+    if(marks)rows+='<div class="dt '+(mark?mark.kind:'')+current+'">'+(mark?.html||'')+'</div>';
+  }
+  numbers.innerHTML='<div style="padding:0;transform:translateY('+y+'px)">'+labels+'</div>';
+  if(marks){
+    marks.style.width=input.clientWidth+'px';marks.style.height=input.clientHeight+'px';
+    marks.innerHTML='<div style="width:'+input.scrollWidth+'px;transform:translate('+(-input.scrollLeft)+'px,'+y+'px)">'+rows+'</div>';
+  }
+}
+function updateLines(input,count){
+  const view=lineViews.get(input);
+  if(!view)return;
+  view.count=count||1;
+  view.box.style.setProperty('--gutter',(22+String(view.count).length*8)+'px');
+  paintLines(input);
+}
+const editorResize=new ResizeObserver(entries=>{
+  for(const entry of entries)paintLines(entry.target);
+});
+for(const input of document.querySelectorAll('textarea.code')){
+  const box=document.createElement('div');
+  box.className='editor';
+  const diff=input.id==='diffA'||input.id==='diffB';
+  box.innerHTML='<div class="numbers" aria-hidden="true"></div>'+(diff?'<div class="marks" aria-hidden="true"></div>':'');
+  input.before(box);box.append(input);
+  lineViews.set(input,{box,numbers:box.firstChild,marks:box.querySelector('.marks'),count:1});
+  input.addEventListener('scroll',()=>paintLines(input),{passive:true});
+  editorResize.observe(input);
+  if(input.classList.contains('wrap')){
+    const label=document.createElement('label');label.className='chk';
+    label.title='关闭自动换行可显示原始行号';
+    label.innerHTML='<input type="checkbox" id="'+input.id+'Wrap" checked data-keep>换行';
+    box.previousElementSibling.append(label);
+    const toggle=label.firstChild;
+    toggle.onchange=()=>{input.classList.toggle('wrap',toggle.checked);paintLines(input)};
+  }
+}
+function followScroll(a,b,enabled,map){
+  const mirrored=new WeakMap();
+  for(const [from,to] of [[a,b],[b,a]]){
+    from.addEventListener('scroll',()=>{
+      // 压缩 JSON 只有一行时，把原文横向滚动与结果纵向滚动关联。
+      const singleLine=a===jsonIn&&lineViews.get(a).count===1&&!a.classList.contains('wrap');
+      const horizontal=singleLine&&from===a,otherHorizontal=singleLine&&to===a;
+      const read=horizontal?'scrollLeft':'scrollTop',write=otherHorizontal?'scrollLeft':'scrollTop';
+      const expected=mirrored.get(from);
+      mirrored.delete(from);
+      if(expected===from[read]||!enabled())return;
+      const max=horizontal?from.scrollWidth-from.clientWidth:from.scrollHeight-from.clientHeight;
+      const dest=otherHorizontal?to.scrollWidth-to.clientWidth:to.scrollHeight-to.clientHeight;
+      if(max<=0||dest<=0)return;
+      const top=Math.max(0,Math.min(max,from[read]));
+      const next=top===0?0:top===max?dest:map?.(from,top)??dest*top/max;
+      if(Math.abs(to[write]-next)<.5)return;
+      to[write]=next;
+      mirrored.set(to,to[write]);
+    },{passive:true});
+  }
+}
+followScroll(jsonIn,jv,()=>current==='json'&&$('jsonSync').checked&&!J.error&&!J.pending&&!J.editing);
+
+const indentUnit=()=>UI.jsonIndent==='tab'?'\t':' '.repeat(+UI.jsonIndent||2);
+const indentWidth=()=>UI.jsonIndent==='tab'?4:(+UI.jsonIndent||2);
+const isBox=n=>n.t==='o'||n.t==='a';
+function measureAll(){
+  J.count=0;J.depth=0;
+  if(!J.root)return;
+  const m=(n,d)=>{
+    n.d=d;J.count++;if(d>J.depth)J.depth=d;
+    if(!isBox(n)||!n.c.length){n.ln=1;return 1}
+    let s=2;
+    for(let i=0;i<n.c.length;i++){const c=n.c[i];c.p=n;c.x=i;if(n.t==='a')c.k=i;s+=m(c,d+1)}
+    n.ln=s;return s;
+  };
+  J.root.p=null;J.root.x=0;m(J.root,0);
+}
+function jsonFlatten(){
+  const nodes=[],ends=[],lines=[];let line=1;
+  const walk=n=>{
+    nodes.push(n);ends.push(0);lines.push(line);
+    if(isBox(n)&&n.c.length){
+      if(n.f){line+=n.ln;return}
+      line++;
+      for(const c of n.c)walk(c);
+      nodes.push(n);ends.push(1);lines.push(line);
+    }
+    line++;
+  };
+  if(J.root)walk(J.root);
+  J.rows=nodes;J.ends=ends;J.lines=lines;
+  jv.style.setProperty('--lnw',String(Math.max(3,String(line).length))+'ch');
+}
+function foldLevel(level){
+  if(!J.root)return;
+  const w=n=>{if(!isBox(n))return;n.f=level!=='all'&&n.d>=level&&n.c.length>0;for(const c of n.c)w(c)};
+  w(J.root);
+}
+function hl(text){
+  const q=J.q;
+  if(!q)return esc(text);
+  const low=text.toLowerCase();
+  let out='',from=0;
+  for(let k=low.indexOf(q);k>=0;k=low.indexOf(q,k+q.length)){
+    out+=esc(text.slice(from,k))+'<mark>'+esc(text.slice(k,k+q.length))+'</mark>';
+    from=k+q.length;
+  }
+  return out+esc(text.slice(from));
+}
+function tsTitle(v){
+  if(!/^1\d{9}(\d{3})?$/.test(v))return '';
+  const ms=v.length===10?+v*1000:+v;
+  return ` title="${esc(fmtZone(ms,''))}"`;
+}
+function valHtml(n){
+  if(n.t==='s'){
+    let raw=JSON.stringify(n.v),more='';
+    if(raw.length>MAXV){more=`<span class="jmore">…共 ${fmtNum(n.v.length)} 字符</span>`;raw=raw.slice(0,MAXV)}
+    const badge=n.v.length>1&&/^\s*[\[{]/.test(n.v)?'<span class="jbadge" data-expand title="把字符串内容解析为 JSON 并展开">JSON</span>':'';
+    return `<span class="js" data-v>${hl(raw)}</span>${more}${badge}`;
+  }
+  const cls=n.t==='n'?'jn':n.t==='b'?'jb':'jz';
+  return `<span class="${cls}" data-v${n.t==='n'?tsTitle(n.v):''}>${hl(n.v)}</span>`;
+}
+function rowHtml(idx){
+  const n=J.rows[idx],end=J.ends[idx];
+  const box=isBox(n);
+  const comma=!n.p||n.x===n.p.c.length-1?'':'<span class="jp">,</span>';
+  let body='';
+  if(end)body=`<span class="jp">${n.t==='o'?'}':']'}</span>${comma}`;
+  else{
+    if(n.p&&n.p.t==='o')body+=`<span class="jk" data-k>${hl(JSON.stringify(n.k))}</span><span class="jp">: </span>`;
+    if(box){
+      const [o,c]=n.t==='o'?['{','}']:['[',']'];
+      if(!n.c.length)body+=`<span class="jp">${o}${c}</span>${comma}`;
+      else if(n.f)body+=`<span class="jp">${o}</span><span class="jsum" data-fold>${fmtNum(n.c.length)} ${n.t==='o'?'个键':'项'}</span><span class="jp">${c}</span>${comma}`;
+      else body+=`<span class="jp">${o}</span>`;
+    }else body+=valHtml(n)+comma;
+  }
+  const fold=box&&n.c.length&&!end?`<span class="fg" data-fold title="折叠/展开（Alt+点击递归）">${n.f?'▶':'▼'}</span>`:'<span class="fg"></span>';
+  const cls='r'+(n===J.sel?' sel':'')+(!end&&J.matchSet?.has(n)?' hit':'')+(!end&&n===J.matches[J.mi]?' cur':'');
+  return `<div class="${cls}" data-i="${idx}"><span class="gut"><span class="ln">${J.lines[idx]}</span>${fold}</span><span class="cd" style="padding-left:${(n.d*indentWidth())+.5}ch">${body}</span></div>`;
+}
+let jsonRaf=0;
+function jsonRender(){cancelAnimationFrame(jsonRaf);jsonRaf=requestAnimationFrame(jsonPaint)}
+function jsonPaint(){
+  if(J.editing)return;
+  const total=J.rows.length;
+  $('jsonSizer').style.height=total*LH+'px';
+  $('jsonEmpty').classList.toggle('hidden',total>0);
+  $('jsonStale').classList.toggle('hidden',!(J.error&&J.root));
+  if(!total){jrows.innerHTML='';return}
+  const top=jv.scrollTop,h=jv.clientHeight||600;
+  const s=Math.max(0,Math.floor(top/LH)-30),e=Math.min(total,Math.ceil((top+h)/LH)+30);
+  let html='';
+  for(let i=s;i<e;i++)html+=rowHtml(i);
+  jrows.style.transform=`translateY(${s*LH}px)`;
+  jrows.innerHTML=html;
+}
+jv.addEventListener('scroll',()=>{
+  if(J.editing&&Math.abs(jv.scrollTop-J.editing.top)>LH*3)J.editing.commit();
+  jsonRender();
+});
+function jsonStatus(){
+  const box=$('jsonStatus');
+  const text=jsonIn.value;
+  const count=lineCount(text);
+  updateLines(jsonIn,count);
+  $('jsonInInfo').textContent=text?fmtNum(charCount(text))+' 字符 · '+fmtNum(count)+' 行 · '+fmtBytes(enc.encode(text).length):'';
+  if(!text.trim()){box.innerHTML='<span class="muted">等待输入</span>';return}
+  if(J.error){
+    const {line,col}=posToLineCol(text,J.error.pos);
+    let html=`<span class="pill bad">✗ 无效</span><span>第 ${line} 行第 ${col} 列：${esc(J.error.msg)}</span><button class="mini" id="jsonGoErr">定位</button>`;
+    if(J.hint==='unescape')html+='<button class="mini primary" id="jsonDoUnescape">看起来是转义过的 JSON，点此去除转义</button>';
+    else html+='<button class="mini" id="jsonRepair" title="处理注释、尾逗号、单引号、未加引号的键、True/False/None">尝试修复</button>';
+    box.innerHTML=html;
+    return;
+  }
+  if(J.pending){box.innerHTML=`<span class="muted">${esc(J.pending)}</span>`;return}
+  let html=`<span class="pill ok">✓ 有效 JSON</span><span class="muted">${fmtNum(J.count)} 个节点 · 最大深度 ${J.depth} · 解析 ${J.ms<1?'<1':Math.round(J.ms)} ms</span>`;
+  if(J.hint==='escaped')html+='<button class="mini primary" id="jsonDoUnescape">内容是转义后的 JSON 字符串，点此展开</button>';
+  box.innerHTML=html;
+}
+$('jsonStatus').addEventListener('click',e=>{
+  if(e.target.id==='jsonGoErr')jsonGotoError();
+  if(e.target.id==='jsonRepair')jsonRepair();
+  if(e.target.id==='jsonDoUnescape')jsonUnescape();
+});
+function jsonGotoError(){
+  if(!J.error)return;
+  const pos=J.error.pos,text=jsonIn.value;
+  const {line}=posToLineCol(text,pos);
+  jsonIn.focus();
+  jsonIn.setSelectionRange(pos,Math.min(text.length,pos+1));
+  const lh=parseFloat(getComputedStyle(jsonIn).lineHeight)||20;
+  jsonIn.scrollTop=Math.max(0,(line-4)*lh);
+}
+function jsonParseText(text){
+  const r=parseJSON(text);
+  if($('jsonSort').checked)sortTree(r.root);
+  return r;
+}
+function jsonRun(){
+  J.pending=null;
+  const text=jsonIn.value;
+  if(text===J.src&&!J.force)return;
+  J.force=false;J.src=text;J.hint=null;
+  if(!text.trim()){J.root=null;J.error=null;J.sel=null;jsonFlatten();jsonFind(false);jsonStatus();jsonSelectionUi();jsonPaint();return}
+  const t0=performance.now();
+  try{
+    const r=jsonParseText(text);
+    const keepFolds=J.root&&J.keepFoldsFrom===text;
+    J.root=r.root;J.error=null;J.sel=null;
+    measureAll();
+    if(!keepFolds&&J.count>200000)foldLevel(3);
+    J.ms=performance.now()-t0;
+    if(J.root.t==='s'&&/^\s*[\[{]/.test(J.root.v)){try{parseJSON(J.root.v);J.hint='escaped'}catch(_){}}
+  }catch(e){
+    J.error={msg:e.message,pos:e.pos??0};
+    if(text.includes('\\"')){
+      try{const inner=JSON.parse('"'+text.trim().replace(/^"|"$/g,'')+'"');parseJSON(inner);J.hint='unescape'}catch(_){}
+    }
+  }
+  jsonFlatten();jsonFind(false);jsonStatus();jsonSelectionUi();jsonPaint();
+}
+const jsonDelay=()=>{const n=jsonIn.value.length;return n<2e5?120:n<2e6?400:900};
+const jsonRunSoon=debounce(jsonRun,jsonDelay);
+jsonIn.addEventListener('input',()=>{
+  if(jsonIn.value.length>20e6){
+    jsonRunSoon.cancel();J.error=null;J.sel=null;jsonSelectionUi();
+    J.pending='内容较大（'+fmtBytes(jsonIn.value.length)+'），按 ⌘/Ctrl+Enter 或点「格式化」解析';
+    jsonStatus();return;
+  }
+  jsonRunSoon();
+});
+jsonIn.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();$('jsonFormatNow').click()}
+});
+function setJsonText(text,{undo=true}={}){
+  if(undo)jsonPushUndo();
+  jsonIn.value=text;
+  historyFor(jsonIn).live=captureEdit(jsonIn);
+  saveSoon();
+}
+function jsonPushUndo(){remember(jsonIn)}
+function jsonUndo(){stepHistory(jsonIn)}
+function jsonFormatted(min){return J.root?stringify(J.root,min?'':indentUnit()):''}
+function requireRoot(){
+  if(J.src!==jsonIn.value)jsonRunSoon.now();
+  if(J.root&&!J.error)return true;
+  toast(J.error?'左侧 JSON 有错误，先修正后再操作':'请先输入 JSON');
+  return false;
+}
+$('jsonFormatNow').onclick=()=>{
+  J.force=true;jsonRunSoon.now();
+  if(J.root&&!J.error&&jsonIn.value.trim()){setJsonText(jsonFormatted());J.src=jsonIn.value;J.keepFoldsFrom=jsonIn.value;jsonStatus()}
+};
+$('jsonMinify').onclick=()=>{if(!requireRoot())return;setJsonText(jsonFormatted(true));J.src=jsonIn.value;jsonStatus()};
+$('jsonLines').onclick=()=>{
+  const entries=[];
+  let start=0;
+  for(const [index,line] of jsonIn.value.split('\n').entries()){
+    if(line.trim()){
+      try{entries.push(stringify(parseJSON(line).root,''))}
+      catch(e){
+        const at=start+(e.pos||0);
+        jsonIn.focus();jsonIn.setSelectionRange(at,at+1);
+        toast(`第${index+1}行第${(e.pos||0)+1}列 · ${e.message}`);return;
+      }
+    }
+    start+=line.length+1;
+  }
+  if(!entries.length){toast('请输入每行一条的 JSON');return}
+  const array='['+entries.join(',')+']';
+  const root=jsonParseText(array).root;
+  setJsonText(stringify(root,indentUnit()));jsonRunSoon.now();
+  toast(`已合并 ${entries.length} 条记录，可撤销`);
+};
+$('jsonCopyLines').onclick=()=>{
+  if(!requireRoot())return;
+  if(J.root.t!=='a'||!J.root.c.length){toast('请先输入非空 JSON 数组');return}
+  copy(J.root.c.map(n=>stringify(n,'')).join('\n'),'已复制 JSONL');
+};
+$('jsonEscape').onclick=()=>{
+  if(J.src!==jsonIn.value)jsonRunSoon.now();
+  const text=jsonIn.value;
+  if(!text)return;
+  setJsonText(JSON.stringify(J.root&&!J.error?jsonFormatted(true):text));
+  J.force=true;jsonRun();
+};
+function jsonUnescape(){
+  const text=jsonIn.value.trim();
+  if(!text)return;
+  let out=null;
+  try{const v=JSON.parse(text);if(typeof v==='string')out=v}catch(_){}
+  if(out==null){try{out=JSON.parse('"'+text.replace(/^"|"$/g,'')+'"')}catch(_){}}
+  if(out==null){toast('没有可去除的转义');return}
+  try{const r=jsonParseText(out);J.root=r.root;measureAll();out=stringify(r.root,indentUnit())}catch(_){}
+  setJsonText(out);J.force=true;jsonRun();
+}
+$('jsonUnescape').onclick=jsonUnescape;
+function jsonRepair(){
+  const fixed=repairJSON(jsonIn.value);
+  try{
+    const r=jsonParseText(fixed);
+    J.root=r.root;measureAll();
+    setJsonText(stringify(r.root,indentUnit()));J.force=true;jsonRun();
+    toast('已修复为标准 JSON');
+  }catch(e){toast('无法自动修复：'+e.message)}
+}
+$('jsonUndo').onclick=jsonUndo;
+$('jsonClear').onclick=()=>{setJsonText('');J.force=true;jsonRun()};
+$('jsonPaste').onclick=()=>pasteInto(jsonIn);
+$('jsonOpen').onclick=()=>openInto(jsonIn);
+$('jsonSample').onclick=()=>{
+  setJsonText(JSON.stringify({device:{id:9007199254740993123,name:'Kitchen Sensor',online:true,firmware:'2.4.1',lastSeen:1767000000123},
+    readings:[{type:'temperature',value:23.5,unit:'°C'},{type:'humidity',value:61,unit:'%'}],
+    payload:'{"cmd":"set","params":{"brightness":80,"color":"#ffaa00"}}',tags:['zigbee','room:kitchen'],owner:null},null,2).replace('9007199254740993000','9007199254740993123'));
+  J.force=true;jsonRun();
+};
+$('jsonPalette').onchange=()=>jv.dataset.palette=$('jsonPalette').value;
+$('jsonWrap').onchange=()=>{
+  jsonIn.classList.toggle('wrap',$('jsonWrap').checked);
+  paintLines(jsonIn);
+};
+$('jsonSort').addEventListener('change',()=>{J.force=true;jsonRun()});
+for(const b of $('jsonIndentSeg').querySelectorAll('[data-indent]')){
+  b.onclick=()=>{UI.jsonIndent=b.dataset.indent;segSync('jsonIndentSeg','indent',UI.jsonIndent);saveSoon();jsonPaint()};
+}
+for(const b of document.querySelectorAll('[data-fold]:not(.fg):not(.jsum)')){
+  if(!b.closest('.pane-h'))continue;
+  b.onclick=()=>{foldLevel(b.dataset.fold==='all'?'all':+b.dataset.fold);jsonFlatten();jv.scrollTop=0;jsonPaint()};
+}
+$('jsonCopy').onclick=()=>requireRoot()&&copy(jsonFormatted(),'已复制格式化 JSON');
+$('jsonCopyMin').onclick=()=>requireRoot()&&copy(jsonFormatted(true),'已复制压缩 JSON');
+$('jsonWriteBack').onclick=()=>{if(!requireRoot())return;setJsonText(jsonFormatted());J.src=jsonIn.value;jsonStatus();toast('已写回左侧')};
+$('jsonSave').onclick=()=>{if(requireRoot())saveText('formatted.json',jsonFormatted())};
+
+function pathOf(n){
+  const parts=[];
+  for(let x=n;x&&x.p;x=x.p)parts.push(x.p.t==='a'?`[${x.x}]`:(/^[A-Za-z_$][\w$]*$/.test(x.k)?'.'+x.k:`[${JSON.stringify(x.k)}]`));
+  return '$'+parts.reverse().join('');
+}
+function nodeText(n){return n.t==='s'?n.v:isBox(n)?stringify(n,indentUnit()):n.v}
+function jsonSelectionUi(){
+  const n=J.sel;
+  for(const id of ['jsonCopyPath','jsonCopyValue','jsonEditBtn','jsonAddBtn','jsonDelBtn'])$(id).disabled=!n||!!J.error;
+  if(!n){$('jsonPathText').textContent='未选择节点';$('jsonPathMeta').textContent='';return}
+  $('jsonPathText').textContent=pathOf(n);
+  $('jsonPathText').title=pathOf(n);
+  const type={o:'对象',a:'数组',s:'字符串',n:'数字',b:'布尔',z:'null'}[n.t];
+  $('jsonPathMeta').textContent=' · '+type+(isBox(n)?` · ${fmtNum(n.c.length)} ${n.t==='o'?'个键':'项'}`:n.t==='s'?` · ${fmtNum(n.v.length)} 字符`:'');
+}
+function selectNode(n){J.sel=n;jsonSelectionUi();jsonPaint()}
+function rowIndex(n){return J.rows.indexOf(n)}
+function scrollToRow(idx,center){
+  if(idx<0)return;
+  const top=idx*LH,h=jv.clientHeight||600;
+  if(center)jv.scrollTop=Math.max(0,top-h/2+LH);
+  else if(top<jv.scrollTop)jv.scrollTop=top;
+  else if(top+LH>jv.scrollTop+h)jv.scrollTop=top+LH-h;
+}
+function reveal(n,center=true){
+  let changed=false;
+  for(let p=n.p;p;p=p.p)if(p.f){p.f=false;changed=true}
+  if(changed)jsonFlatten();
+  J.sel=n;jsonSelectionUi();
+  scrollToRow(rowIndex(n),center);
+  jsonPaint();
+}
+function toggleFold(n,deep){
+  const to=!n.f;
+  if(deep){const w=x=>{if(isBox(x)&&x.c.length){x.f=to;x.c.forEach(w)}};w(n)}
+  else n.f=to;
+  jsonFlatten();jsonPaint();
+}
+jrows.addEventListener('mousedown',e=>{if(e.detail>1)e.preventDefault()});
+jrows.addEventListener('click',e=>{
+  const r=e.target.closest('.r');if(!r||J.editing)return;
+  const n=J.rows[+r.dataset.i];
+  if(e.target.closest('[data-fold]')){toggleFold(n,e.altKey);return}
+  if(e.target.closest('[data-expand]')){expandString(n);return}
+  selectNode(n);jv.focus({preventScroll:true});
+});
+jrows.addEventListener('dblclick',e=>{
+  const r=e.target.closest('.r');if(!r||J.error)return;
+  const i=+r.dataset.i,n=J.rows[i];
+  if(e.target.closest('[data-fold]'))return;
+  if(e.target.closest('[data-k]'))editNode(n,'key');
+  else if(!J.ends[i]&&!isBox(n))editNode(n,'value');
+});
+function afterEdit(sel,msg){
+  jsonPushUndo();
+  measureAll();jsonFlatten();
+  jsonIn.value=J.root?stringify(J.root,indentUnit()):'';
+  historyFor(jsonIn).live=captureEdit(jsonIn);
+  J.src=jsonIn.value;J.error=null;J.hint=null;
+  saveSoon();
+  J.sel=sel&&J.root?sel:null;
+  jsonFind(false);jsonStatus();jsonSelectionUi();
+  if(J.sel)reveal(J.sel,false);else jsonPaint();
+  if(msg)toast(msg);
+}
+function replaceNode(n,node){
+  node.k=n.k;
+  if(!n.p)J.root=node;
+  else n.p.c[n.x]=node;
+  return node;
+}
+function editNode(n,mode){
+  if(J.error||J.src!==jsonIn.value)return;
+  if(mode==='key'&&!(n.p&&n.p.t==='o'))mode='value';
+  if(mode==='value'&&isBox(n)){toast('对象和数组请展开后编辑其中的值，或在左侧直接修改');return}
+  reveal(n,false);
+  const row=jrows.querySelector(`.r[data-i="${rowIndex(n)}"]`);
+  if(!row)return;
+  const cd=row.querySelector('.cd');
+  const input=document.createElement('input');
+  input.className='jedit';input.spellcheck=false;
+  input.value=mode==='key'?n.k:(n.t==='s'?JSON.stringify(n.v):n.v);
+  input.style.width=Math.min(900,Math.max(320,input.value.length*8+30))+'px';
+  if(mode==='key'){cd.innerHTML='';cd.append(input);cd.insertAdjacentHTML('beforeend','<span class="jp">: </span>'+(isBox(n)?`<span class="jp">${n.t==='o'?'{…}':'[…]'}</span>`:valHtml(n)))}
+  else{const key=cd.querySelector('[data-k]');cd.innerHTML=key?key.outerHTML+'<span class="jp">: </span>':'';cd.append(input)}
+  let done=false;
+  const finish=save=>{
+    if(done)return;
+    if(save&&mode==='key'){
+      const k=input.value;
+      if(k!==n.k&&n.p.c.some(c=>c!==n&&c.k===k)){toast('已存在同名的键');input.focus();return}
+      done=true;J.editing=null;
+      if(k===n.k){jsonPaint();return}
+      n.k=k;afterEdit(n,'');
+      return;
+    }
+    done=true;J.editing=null;
+    if(!save){jsonPaint();jv.focus({preventScroll:true});return}
+    const txt=input.value;
+    let node;
+    try{node=parseJSON(txt).root}catch(_){node={t:'s',v:txt}}
+    if(node.t===n.t&&node.v===n.v){jsonPaint();jv.focus({preventScroll:true});return}
+    afterEdit(replaceNode(n,node),'');
+    jv.focus({preventScroll:true});
+  };
+  J.editing={commit:()=>finish(true),top:jv.scrollTop};
+  input.addEventListener('keydown',e=>{
+    e.stopPropagation();
+    if(e.key==='Enter'){e.preventDefault();finish(true)}
+    if(e.key==='Escape'){e.preventDefault();finish(false)}
+  });
+  input.addEventListener('blur',()=>finish(true));
+  input.focus();
+  if(mode==='value'&&n.t==='s')input.setSelectionRange(1,input.value.length-1);else input.select();
+}
+function deleteNode(n){
+  if(!n||J.error||J.src!==jsonIn.value)return;
+  if(!n.p){
+    jsonPushUndo();
+    J.root=null;J.sel=null;jsonIn.value='';J.src='';saveSoon();
+    jsonFlatten();jsonFind(false);jsonStatus();jsonSelectionUi();jsonPaint();
+    toast('已清空');
+    return;
+  }
+  const parent=n.p,idx=n.x;
+  parent.c.splice(idx,1);
+  const next=parent.c[idx]||parent.c[idx-1]||parent;
+  afterEdit(next,'已删除 '+(parent.t==='o'?JSON.stringify(n.k):`[${idx}]`));
+}
+function addNode(n){
+  if(!n||J.error||J.src!==jsonIn.value)return;
+  let parent,at;
+  if(isBox(n)){parent=n;at=n.c.length;n.f=false}
+  else if(n.p){parent=n.p;at=n.x+1}
+  else{toast('根节点不是对象或数组，无法添加');return}
+  const node={t:'s',v:''};
+  if(parent.t==='o'){let k='key',i=1;while(parent.c.some(c=>c.k===k))k='key'+(i++);node.k=k}
+  parent.c.splice(at,0,node);
+  afterEdit(node,'');
+  editNode(node,parent.t==='o'?'key':'value');
+}
+function expandString(n){
+  if(J.error||J.src!==jsonIn.value)return;
+  try{
+    const r=parseJSON(n.v);
+    if($('jsonSort').checked)sortTree(r.root);
+    afterEdit(replaceNode(n,r.root),'已把字符串展开为 JSON（写回后它会变成对象/数组）');
+  }catch(e){toast('字符串内容不是有效 JSON：'+e.message)}
+}
+$('jsonCopyPath').onclick=()=>J.sel&&copy(pathOf(J.sel),'已复制路径');
+$('jsonCopyValue').onclick=()=>J.sel&&copy(nodeText(J.sel),'已复制值');
+$('jsonEditBtn').onclick=()=>J.sel&&editNode(J.sel,isBox(J.sel)?'key':'value');
+$('jsonDelBtn').onclick=()=>deleteNode(J.sel);
+$('jsonAddBtn').onclick=()=>addNode(J.sel);
+jv.addEventListener('keydown',e=>{
+  if(J.editing)return;
+  const mod=e.metaKey||e.ctrlKey,key=e.key;
+  if(mod&&key.toLowerCase()==='z'){e.preventDefault();stepHistory(jsonIn,e.shiftKey);return}
+  if(mod&&key.toLowerCase()==='f'){e.preventDefault();$('jsonFind').focus();$('jsonFind').select();return}
+  if(mod&&key.toLowerCase()==='c'&&J.sel&&!getSelection().toString()){e.preventDefault();copy(nodeText(J.sel),'已复制值');return}
+  if(!J.rows.length)return;
+  let n=J.sel;
+  if(!n){if(/^Arrow/.test(key)){e.preventDefault();selectNode(J.rows[0])}return}
+  const idx=rowIndex(n);
+  const step=d=>{let k=idx+d;while(k>=0&&k<J.rows.length&&J.ends[k])k+=d;if(k>=0&&k<J.rows.length){J.sel=J.rows[k];jsonSelectionUi();scrollToRow(k);jsonPaint()}};
+  switch(key){
+    case 'ArrowDown':e.preventDefault();step(1);break;
+    case 'ArrowUp':e.preventDefault();step(-1);break;
+    case 'ArrowLeft':e.preventDefault();
+      if(isBox(n)&&n.c.length&&!n.f)toggleFold(n,false);else if(n.p)reveal(n.p,false);break;
+    case 'ArrowRight':e.preventDefault();
+      if(isBox(n)&&n.f)toggleFold(n,false);else if(isBox(n)&&n.c.length)reveal(n.c[0],false);break;
+    case ' ':e.preventDefault();if(isBox(n)&&n.c.length)toggleFold(n,false);break;
+    case 'Enter':e.preventDefault();isBox(n)?n.c.length&&toggleFold(n,false):editNode(n,'value');break;
+    case 'F2':e.preventDefault();editNode(n,'key');break;
+    case 'Delete':case 'Backspace':e.preventDefault();deleteNode(n);break;
+    case 'Home':e.preventDefault();selectNode(J.rows[0]);jv.scrollTop=0;break;
+    case 'End':e.preventDefault();{let k=J.rows.length-1;while(k>0&&J.ends[k])k--;J.sel=J.rows[k];jsonSelectionUi();scrollToRow(k);jsonPaint()}break;
+  }
+});
+function jsonFind(jump){
+  const q=$('jsonFind').value.trim().toLowerCase();
+  J.q=q;J.matches=[];J.matchSet=null;J.mi=-1;
+  if(q&&J.root){
+    const out=[];
+    const w=n=>{
+      if(out.length>=50000)return;
+      if((typeof n.k==='string'&&n.k.toLowerCase().includes(q))||(!isBox(n)&&String(n.v).toLowerCase().includes(q)))out.push(n);
+      if(n.c)for(const c of n.c)w(c);
+    };
+    w(J.root);
+    J.matches=out;J.matchSet=new Set(out);
+  }
+  $('jsonFindInfo').textContent=q?(J.matches.length?`0/${fmtNum(J.matches.length)}`:'无结果'):'';
+  if(jump&&J.matches.length)jsonFindGo(0);else jsonPaint();
+}
+function jsonFindGo(i){
+  const len=J.matches.length;
+  if(!len)return;
+  J.mi=((i%len)+len)%len;
+  $('jsonFindInfo').textContent=`${J.mi+1}/${fmtNum(len)}`;
+  reveal(J.matches[J.mi]);
+}
+const jsonFindSoon=debounce(()=>jsonFind(true),200);
+$('jsonFind').addEventListener('input',jsonFindSoon);
+$('jsonFind').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();if(J.q!==$('jsonFind').value.trim().toLowerCase())jsonFind(true);else jsonFindGo(J.mi+(e.shiftKey?-1:1))}
+  if(e.key==='Escape'){$('jsonFind').value='';jsonFind(false);jv.focus()}
+});
+$('jsonFindNext').onclick=()=>jsonFindGo(J.mi+1);
+$('jsonFindPrev').onclick=()=>jsonFindGo(J.mi-1);
+document.addEventListener('keydown',e=>{
+  if(current!=='json'||!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=='f')return;
+  if(e.defaultPrevented)return;
+  e.preventDefault();$('jsonFind').focus();$('jsonFind').select();
+});
+TOOLS.json={
+  show(){jsonPaint()},
+  restore(){
+    segSync('jsonIndentSeg','indent',UI.jsonIndent);
+    jv.dataset.palette=$('jsonPalette').value;
+    jsonIn.classList.toggle('wrap',$('jsonWrap').checked);
+    J.force=true;jsonRun();
+  },
+};
+new ResizeObserver(()=>{if(current==='json')jsonRender()}).observe(jv);
+
+/* =====================================================================
+   文本对比：Myers 差异算法（二分中点 + 预算上限）+ 词级高亮
+   ===================================================================== */
+function lcsPairs(a,b,budget=2e7){
+  const pairs=[];
+  const bisect=(a0,a1,b0,b1)=>{
+    const N=a1-a0,M=b1-b0,max=Math.ceil((N+M)/2),off=max,len=2*max+2;
+    const v1=new Int32Array(len).fill(-1),v2=new Int32Array(len).fill(-1);
+    v1[off+1]=0;v2[off+1]=0;
+    const delta=N-M,front=(delta&1)!==0;
+    let k1s=0,k1e=0,k2s=0,k2e=0;
+    for(let d=0;d<max;d++){
+      if(budget<=0)return null;
+      for(let k1=-d+k1s;k1<=d-k1e;k1+=2){
+        const o=off+k1;
+        let x1=k1===-d||(k1!==d&&v1[o-1]<v1[o+1])?v1[o+1]:v1[o-1]+1;
+        let y1=x1-k1;
+        while(x1<N&&y1<M&&a[a0+x1]===b[b0+y1]){x1++;y1++}
+        budget--;
+        v1[o]=x1;
+        if(x1>N)k1e+=2;
+        else if(y1>M)k1s+=2;
+        else if(front){
+          const o2=off+delta-k1;
+          if(o2>=0&&o2<len&&v2[o2]!==-1&&x1>=N-v2[o2])return [a0+x1,b0+y1];
+        }
+      }
+      for(let k2=-d+k2s;k2<=d-k2e;k2+=2){
+        const o=off+k2;
+        let x2=k2===-d||(k2!==d&&v2[o-1]<v2[o+1])?v2[o+1]:v2[o-1]+1;
+        let y2=x2-k2;
+        while(x2<N&&y2<M&&a[a1-1-x2]===b[b1-1-y2]){x2++;y2++}
+        budget--;
+        v2[o]=x2;
+        if(x2>N)k2e+=2;
+        else if(y2>M)k2s+=2;
+        else if(!front){
+          const o1=off+delta-k2;
+          if(o1>=0&&o1<len&&v1[o1]!==-1){
+            const x1=v1[o1],y1=off+x1-o1;
+            if(x1>=N-x2)return [a0+x1,b0+y1];
+          }
+        }
+      }
+    }
+    return null;
+  };
+  const trim=(a0,a1,b0,b1)=>{
+    while(a0<a1&&b0<b1&&a[a0]===b[b0]){pairs.push(a0,b0);a0++;b0++}
+    let ea=a1,eb=b1;
+    while(ea>a0&&eb>b0&&a[ea-1]===b[eb-1]){ea--;eb--}
+    for(let i=ea,j=eb;i<a1;i++,j++)pairs.push(i,j);
+  };
+  // 预算耗尽后的降级：以两侧都唯一的行为锚点（patience diff），LIS 对齐，锚点间只做首尾匹配
+  const anchor=(a0,a1,b0,b1)=>{
+    const cnt=new Map();
+    for(let i=a0;i<a1;i++){const c=cnt.get(a[i]);cnt.set(a[i],c===undefined?1:2)}
+    const posB=new Map();
+    for(let j=b0;j<b1;j++){const c=cnt.get(b[j]);if(c===1)posB.set(b[j],posB.has(b[j])?-1:j)}
+    const as=[],bs=[];
+    for(let i=a0;i<a1;i++){const j=posB.get(a[i]);if(j!==undefined&&j>=0&&cnt.get(a[i])===1){as.push(i);bs.push(j)}}
+    const tails=[],prev=new Int32Array(as.length);
+    for(let k=0;k<bs.length;k++){
+      let lo=0,hi=tails.length;
+      while(lo<hi){const m=(lo+hi)>>1;if(bs[tails[m]]<bs[k])lo=m+1;else hi=m}
+      prev[k]=lo>0?tails[lo-1]:-1;tails[lo]=k;
+    }
+    const seq=[];
+    for(let k=tails.length?tails[tails.length-1]:-1;k>=0;k=prev[k])seq.push(k);
+    let pa=a0,pb=b0;
+    for(let s=seq.length-1;s>=0;s--){const k=seq[s];trim(pa,as[k],pb,bs[k]);pairs.push(as[k],bs[k]);pa=as[k]+1;pb=bs[k]+1}
+    trim(pa,a1,pb,b1);
+  };
+  const rec=(a0,a1,b0,b1)=>{
+    while(a0<a1&&b0<b1&&a[a0]===b[b0]){pairs.push(a0,b0);a0++;b0++}
+    let ea=a1,eb=b1;
+    while(ea>a0&&eb>b0&&a[ea-1]===b[eb-1]){ea--;eb--}
+    if(a0<ea&&b0<eb){
+      const sp=bisect(a0,ea,b0,eb);
+      if(!sp&&budget<=0)anchor(a0,ea,b0,eb);
+      else if(sp&&!(sp[0]===a0&&sp[1]===b0)&&!(sp[0]===ea&&sp[1]===eb)){rec(a0,sp[0],b0,sp[1]);rec(sp[0],ea,sp[1],eb)}
+    }
+    for(let i=ea,j=eb;i<a1;i++,j++)pairs.push(i,j);
+  };
+  rec(0,a.length,0,b.length);
+  return pairs;
+}
+const splitLines=t=>t===''?[]:t.split(/\r\n|\r|\n/);
+const D={blocks:[],cache:new Map(),pending:false,hunks:0,cur:-1,expanded:new Set(),lastKey:''};
+function diffNorm(){
+  const ws=$('diffWs').checked,ic=$('diffCase').checked;
+  return s=>{if(ws)s=s.replace(/\s+/g,' ').trim();if(ic)s=s.toLowerCase();return s};
+}
+function normJson(t){
+  if(!t.trim())return '';
+  try{const r=parseJSON(t).root;sortTree(r);return stringify(r,'  ')}catch(_){return null}
+}
+const TOK=/[A-Za-z0-9_]+|\s+|[^A-Za-z0-9_\s]/g;
+function inlineDiff(a,b,norm){
+  if(a.length+b.length>8000)return [esc(a),esc(b)];
+  const ta=a.match(TOK)||[],tb=b.match(TOK)||[];
+  const ids=new Map();
+  const id=s=>{const k=/^\s+$/.test(s)&&$('diffWs').checked?' ':norm(s);let v=ids.get(k);if(v===undefined){v=ids.size;ids.set(k,v)}return v};
+  const ia=Int32Array.from(ta,id),ib=Int32Array.from(tb,id);
+  const pairs=lcsPairs(ia,ib,2e5);
+  const ma=new Uint8Array(ta.length),mb=new Uint8Array(tb.length);
+  let same=0;
+  for(let p=0;p<pairs.length;p+=2){ma[pairs[p]]=1;mb[pairs[p+1]]=1;same+=ta[pairs[p]].length}
+  if(same*2<(a.length+b.length)*.3)return [esc(a),esc(b)];
+  const build=(toks,mark)=>{
+    let out='',open=false;
+    toks.forEach((t,i)=>{
+      if(!mark[i]&&!open){out+='<span class="hx">';open=true}
+      if(mark[i]&&open){out+='</span>';open=false}
+      out+=esc(t);
+    });
+    return out+(open?'</span>':'');
+  };
+  return [build(ta,ma),build(tb,mb)];
+}
+function diffCompute(patch=false){
+  let A=$('diffA').value,B=$('diffB').value,note='';
+  if(!patch&&$('diffJson').checked&&(A.trim()||B.trim())){
+    const fa=normJson(A),fb=normJson(B);
+    if(fa!=null&&fb!=null){A=fa;B=fb}
+    else note=`JSON 规范化未生效：${fa==null?'原文本':'修改后'}不是有效 JSON`;
+  }
+  // 补丁比较原文的物理行，保留结尾换行信息，避免将末尾空串当成额外的一行。
+  const lines=patch?t=>t.match(/[^\n]*\n|[^\n]+$/g)||[]:splitLines;
+  const la=lines(A),lb=lines(B);
+  const norm=patch?s=>s:diffNorm();
+  const ids=new Map();
+  const intern=arr=>Int32Array.from(arr,s=>{const k=norm(s);let v=ids.get(k);if(v===undefined){v=ids.size;ids.set(k,v)}return v});
+  const pairs=lcsPairs(intern(la),intern(lb));
+  const ops=[];
+  let ai=0,bj=0;
+  for(let p=0;p<=pairs.length;p+=2){
+    const pa=p<pairs.length?pairs[p]:la.length,pb=p<pairs.length?pairs[p+1]:lb.length;
+    if(ai<pa||bj<pb)ops.push({t:'chg',a0:ai,a1:pa,b0:bj,b1:pb});
+    if(p<pairs.length){ops.push({t:'eq',a:pa,b:pb});ai=pa+1;bj=pb+1}
+  }
+  return {la,lb,ops,note,norm};
+}
+function diffLayout(){
+  const editing=UI.diffMode==='edit';
+  $('diffInputs').classList.toggle('hidden',!editing);
+  if(current==='diff'){
+    if(!editing)bindEditor(null);
+    else if(!editorTarget)bindEditor($('diffA'));
+  }
+  for(const id of ['mergeLeft','mergeRight'])$(id).classList.toggle('hidden',!editing);
+  $('diffOut').classList.toggle('hidden',editing);
+  $('diffFoldLabel').classList.toggle('hidden',editing);
+  $('diffSyncLabel').classList.toggle('hidden',!editing);
+  segSync('diffModeSeg','dmode',UI.diffMode);
+}
+function blockBefore(side,line){
+  let lo=0,hi=D.blocks.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(D.blocks[mid][side+'0']<=line)lo=mid+1;else hi=mid;
+  }
+  return lo-1;
+}
+// 大文件只计算可见行的词级差异，不为整份文档创建 HTML 和 DOM。
+function visibleChange(input,line){
+  const left=input.id==='diffA',side=left?'a':'b';
+  const hunk=blockBefore(side,line),op=D.blocks[hunk];
+  if(!op||line>=op[side+'1'])return null;
+  const offset=line-op[side+'0'];
+  const i=op.a0+offset,j=op.b0+offset;
+  let html='';
+  if(i<op.a1&&j<op.b1){
+    let spans=D.cache.get(i);
+    if(!spans){
+      spans=inlineDiff(D.data.la[i],D.data.lb[j],D.data.norm);
+      if(D.cache.size>=256)D.cache.clear();
+      D.cache.set(i,spans);
+    }
+    html=spans[left?0:1];
+  }
+  return {kind:left?'del':'ins',html,hunk};
+}
+function drawDiffEditors(){
+  const {la,lb}=D.data;
+  D.adds=0;D.dels=0;
+  for(const op of D.blocks){D.adds+=op.b1-op.b0;D.dels+=op.a1-op.a0}
+  updateLines($('diffA'),la.length);updateLines($('diffB'),lb.length);
+  $('diffOut').replaceChildren();
+  displayDiffStats(D.adds,D.dels);
+}
+function displayDiffStats(adds,dels){
+  $('diffStats').innerHTML=D.hunks
+    ?'<span class="a">+'+fmtNum(adds)+'</span> <span class="d">−'+fmtNum(dels)+'</span> · '+(D.cur<0?'':(D.cur+1)+'/')+D.hunks+' 处差异'
+    :$('diffA').value||$('diffB').value?'<span class="ok">无差异</span>':'';
+  for(const id of ['diffPrev','diffNext','diffPatch','diffSave','mergeLeft','mergeRight'])$(id).disabled=!D.hunks;
+}
+// 以已匹配的相同行为锚点；增删区间内按各自实际行数换算。
+function mapDiffScroll(input,top){
+  const [a,b]=input.id==='diffA'?['a','b']:['b','a'];
+  const line=top/LH;
+  const op=D.blocks[blockBefore(a,line)];
+  if(!op)return top;
+  if(line>=op[a+'1'])return top+LH*(op[b+'1']-op[a+'1']);
+  return LH*(op[b+'0']+(line-op[a+'0'])*(op[b+'1']-op[b+'0'])/(op[a+'1']-op[a+'0']));
+}
+followScroll($('diffA'),$('diffB'),()=>current==='diff'&&UI.diffMode==='edit'&&$('diffSync').checked&&!D.pending,mapDiffScroll);
+function diffRun(){
+  diffRunSoon.cancel();D.pending=false;D.cache.clear();
+  diffLayout();
+  const out=$('diffOut');
+  const A=$('diffA').value,B=$('diffB').value;
+  $('diffAInfo').textContent=textInfo(A);$('diffBInfo').textContent=textInfo(B);
+  if(!A&&!B){
+    D.data=null;D.blocks=[];D.cur=-1;D.lastKey='';D.hunks=0;D.expanded.clear();
+    for(const id of ['diffA','diffB'])updateLines($(id),1);
+    out.innerHTML='<div class="empty-tip">切换到「对照编辑」输入两段文本</div>';
+    displayDiffStats(0,0);return;
+  }
+  const key=[A,B,$('diffWs').checked,$('diffCase').checked,$('diffJson').checked].join('\u0000');
+  if(key!==D.lastKey){D.expanded.clear();D.cur=-1;D.lastKey=key}
+  const {la,lb,ops,note,norm}=diffCompute();
+  D.data={la,lb,ops,norm};
+  D.blocks=ops.filter(op=>op.t==='chg');D.hunks=D.blocks.length;
+  if(UI.diffMode==='edit'){drawDiffEditors();return}
+  const split=UI.diffMode==='split',fold=$('diffFold').checked,CTX=3;
+  const digits=String(Math.max(la.length,lb.length,1)).length;
+  out.style.setProperty('--dn',(digits+2)+'ch');
+  let html='',adds=0,dels=0,h=-1;
+  const eqRow=(i,j)=>split
+    ?`<div class="dr"><span class="dn">${i+1}</span><span class="dt">${esc(la[i])}</span><span class="dn">${j+1}</span><span class="dt">${esc(lb[j])}</span></div>`
+    :`<div class="du"><span class="dn">${i+1}</span><span class="dn">${j+1}</span><span class="dg"> </span><span class="dt">${esc(la[i])}</span></div>`;
+  for(let k=0;k<ops.length;){
+    const op=ops[k];
+    if(op.t==='eq'){
+      let e=k;while(e<ops.length&&ops[e].t==='eq')e++;
+      const run=ops.slice(k,e);
+      const head=k>0?CTX:0,tail=e<ops.length?CTX:0;
+      const runKey=run[0].a;
+      if(fold&&run.length>head+tail+2&&!D.expanded.has(runKey)){
+        for(let r=0;r<head;r++)html+=eqRow(run[r].a,run[r].b);
+        const hidden=run.length-head-tail;
+        html+=`<div class="dfold" data-run="${runKey}">⋯ 展开 ${fmtNum(hidden)} 行相同内容</div>`;
+        for(let r=run.length-tail;r<run.length;r++)html+=eqRow(run[r].a,run[r].b);
+      }else for(const r of run)html+=eqRow(r.a,r.b);
+      k=e;continue;
+    }
+    h++;
+    const dn=op.a1-op.a0,in_=op.b1-op.b0;
+    dels+=dn;adds+=in_;
+    const pair=Math.min(dn,in_);
+    const marks=[];
+    for(let r=0;r<pair;r++)marks.push(inlineDiff(la[op.a0+r],lb[op.b0+r],norm));
+    const tag=`data-hk="${h}"`;
+    if(split){
+      for(let r=0;r<Math.max(dn,in_);r++){
+        const hasA=r<dn,hasB=r<in_;
+        const ah=hasA?(r<pair?marks[r][0]:esc(la[op.a0+r])):'',bh=hasB?(r<pair?marks[r][1]:esc(lb[op.b0+r])):'';
+        html+=`<div class="dr" ${tag}><span class="dn">${hasA?op.a0+r+1:''}</span><span class="dt ${hasA?'del':'emp'}">${ah}</span><span class="dn">${hasB?op.b0+r+1:''}</span><span class="dt ${hasB?'ins':'emp'}">${bh}</span></div>`;
+      }
+    }else{
+      for(let r=0;r<dn;r++)html+=`<div class="du del" ${tag}><span class="dn">${op.a0+r+1}</span><span class="dn"></span><span class="dg">−</span><span class="dt">${r<pair?marks[r][0]:esc(la[op.a0+r])}</span></div>`;
+      for(let r=0;r<in_;r++)html+=`<div class="du ins" ${tag}><span class="dn"></span><span class="dn">${op.b0+r+1}</span><span class="dg">+</span><span class="dt">${r<pair?marks[r][1]:esc(lb[op.b0+r])}</span></div>`;
+    }
+    k++;
+  }
+  D.hunks=h+1;
+  if(D.cur>=D.hunks)D.cur=-1;
+  let banner='';
+  if(note)banner+=`<div class="dbanner warn">${esc(note)}</div>`;
+  if(!D.hunks){
+    const ignored=[$('diffWs').checked&&'空白',$('diffCase').checked&&'大小写',$('diffJson').checked&&!note&&'JSON 键顺序与格式'].filter(Boolean);
+    banner+=`<div class="dbanner ok">✓ 两段文本完全相同${ignored.length?`（已忽略${ignored.join('、')}差异）`:''}</div>`;
+  }
+  out.innerHTML=banner+html;
+  displayDiffStats(adds,dels);
+  if(D.cur>=0)diffMark();
+}
+const diffRunSoon=debounce(diffRun,()=>($('diffA').value.length+$('diffB').value.length)<2e5?150:500);
+for(const id of ['diffA','diffB'])$(id).addEventListener('input',()=>{
+  if(!D.pending){
+    D.pending=true;
+    for(const field of [$('diffA'),$('diffB')]){
+      paintLines(field);
+    }
+  }
+  diffRunSoon();
+});
+$('diffJson').addEventListener('change',()=>{
+  if($('diffJson').checked&&UI.diffMode==='edit')UI.diffMode='split';
+});
+for(const id of ['diffWs','diffCase','diffJson','diffFold'])$(id).addEventListener('change',()=>diffRun());
+$('diffOut').addEventListener('click',e=>{
+  const f=e.target.closest('.dfold');
+  if(f){D.expanded.add(+f.dataset.run);diffRun()}
+});
+function diffMark(){
+  for(const r of $('diffOut').querySelectorAll('.cur'))r.classList.remove('cur');
+  const rows=$('diffOut').querySelectorAll(`[data-hk="${D.cur}"]`);
+  rows.forEach(r=>r.classList.add('cur'));
+  return rows[0];
+}
+function diffGo(d){
+  if(D.pending)diffRun();
+  if(!D.hunks)return;
+  D.cur=D.cur<0?(d>0?0:D.hunks-1):(D.cur+d+D.hunks)%D.hunks;
+  if(UI.diffMode==='edit'){
+    const block=D.blocks[D.cur];
+    for(const side of ['A','B']){
+      const field=$('diff'+side);
+      field.scrollTop=block[side.toLowerCase()+'0']*LH-field.clientHeight/2+LH;
+      paintLines(field);
+    }
+    displayDiffStats(D.adds,D.dels);
+    return;
+  }
+  const first=diffMark();
+  first?.scrollIntoView({block:'center'});
+}
+$('diffNext').onclick=()=>diffGo(1);
+$('diffPrev').onclick=()=>diffGo(-1);
+document.addEventListener('keydown',e=>{
+  if(current!=='diff'||!e.altKey||(e.key!=='ArrowDown'&&e.key!=='ArrowUp'))return;
+  e.preventDefault();diffGo(e.key==='ArrowDown'?1:-1);
+});
+function mergeBlock(side){
+  if(D.pending)diffRun();
+  if(UI.diffMode!=='edit'||!D.hunks)return;
+  const i=Math.max(0,D.cur),block=D.blocks[i],other=side==='a'?'b':'a';
+  const dest=D.data['l'+side],source=D.data['l'+other];
+  const rows=dest.slice(0,block[side+'0']).concat(source.slice(block[other+'0'],block[other+'1']),dest.slice(block[side+'1']));
+  const t=$('diff'+side.toUpperCase());
+  setValue(t,rows.join('\n'));t.focus();
+  diffRun();
+  if(D.hunks){D.cur=Math.min(i,D.hunks-1)-1;diffGo(1)}
+  toast('已合入'+(side==='a'?'左侧':'右侧')+'，可撤销');
+}
+$('mergeLeft').onclick=()=>mergeBlock('a');
+$('mergeRight').onclick=()=>mergeBlock('b');
+$('diffSwap').onclick=()=>{remember($('diffA'));remember($('diffB'));const a=$('diffA').value;$('diffA').value=$('diffB').value;$('diffB').value=a;saveSoon();diffRun()};
+for(const seg of document.querySelectorAll('#diffModeSeg [data-dmode]')){
+  seg.onclick=()=>{
+    UI.diffMode=seg.dataset.dmode;
+    if(UI.diffMode==='edit')$('diffJson').checked=false;
+    saveSoon();diffRun();
+  };
+}
+document.querySelector('#t-diff').addEventListener('click',e=>{
+  const b=e.target.closest('[data-dopen],[data-dpaste],[data-dclear]');
+  if(!b)return;
+  const side=$('diff'+(b.dataset.dopen||b.dataset.dpaste||b.dataset.dclear));
+  if(b.dataset.dopen)openInto(side);
+  else if(b.dataset.dpaste)pasteInto(side);
+  else setValue(side,'');
+});
+function diffPatch(){
+  if(!D.data||!D.hunks)return '';
+  const {la,lb,ops}=diffCompute(true),CTX=3;
+  const lines=['--- a/text.txt','+++ b/text.txt'];
+  const items=[];
+  let pa=0,pb=0;
+  const push=(t,s)=>{items.push({t,s,pa,pb});if(t!=='+')pa++;if(t!=='-')pb++};
+  for(const op of ops){
+    if(op.t==='eq')push(' ',la[op.a]);
+    else{
+      for(let i=op.a0;i<op.a1;i++)push('-',la[i]);
+      for(let j=op.b0;j<op.b1;j++)push('+',lb[j]);
+    }
+  }
+  const changes=[];
+  items.forEach((it,i)=>{if(it.t!==' ')changes.push(i)});
+  for(let k=0;k<changes.length;k++){
+    const s=changes[k];
+    let e=s;
+    while(k+1<changes.length&&changes[k+1]-e<=2*CTX+1)e=changes[++k];
+    const chunk=items.slice(Math.max(0,s-CTX),Math.min(items.length,e+CTX+1));
+    const an=chunk.filter(x=>x.t!=='+').length,bn=chunk.filter(x=>x.t!=='-').length;
+    const f=chunk[0];
+    lines.push(`@@ -${an?f.pa+1:f.pa},${an} +${bn?f.pb+1:f.pb},${bn} @@`);
+    for(const it of chunk){
+      if(it.s.endsWith('\n'))lines.push(it.t+it.s.slice(0,-1));
+      else lines.push(it.t+it.s,'\\ No newline at end of file');
+    }
+  }
+  return lines.join('\n')+'\n';
+}
+$('diffPatch').onclick=()=>{diffRunSoon.now();copy(diffPatch(),'已复制 unified diff')};
+TOOLS.diff={
+  show(){diffRun()},
+  restore(){segSync('diffModeSeg','dmode',UI.diffMode)},
+};
+
+/* =====================================================================
+   编解码
+   ===================================================================== */
+const CODEC_OPTS={
+  url:'<label class="chk"><input type="checkbox" id="codecPlus">空格写作 +</label><label class="chk"><input type="checkbox" id="codecUri">保留 URL 结构字符（encodeURI）</label>',
+  hex:'<label class="chk"><input type="checkbox" id="codecHexSpace">字节间加空格</label><label class="chk"><input type="checkbox" id="codecHexUpper">大写</label>',
+  unicode:'<label class="chk"><input type="checkbox" id="codecUniAll">ASCII 也转义</label>',
+  html:'<label class="chk"><input type="checkbox" id="codecHtmlAll">非 ASCII 也转义</label>',
+  jsonstr:'<label class="chk"><input type="checkbox" id="codecQuote">编码结果带引号</label>',
+};
+const codecOptState={};
+function bytesToB64(bytes){
+  let bin='';
+  for(let i=0;i<bytes.length;i+=0x8000)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+  return btoa(bin);
+}
+function b64ToBytes(s){
+  let t=s.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  if(/[^A-Za-z0-9+/=]/.test(t))throw Error('包含 Base64 以外的字符');
+  t=t.replace(/=+$/,'');
+  if(t.length%4===1)throw Error('Base64 长度不正确');
+  t+='='.repeat((4-t.length%4)%4);
+  const bin=atob(t);
+  const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
+  return out;
+}
+function bytesToHex(bytes,space,upper){
+  let s=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(space?' ':'');
+  return upper?s.toUpperCase():s;
+}
+function hexToBytes(s){
+  const t=s.replace(/0x/gi,'').replace(/[\s,;:\-]/g,'');
+  if(/[^0-9a-fA-F]/.test(t))throw Error('包含十六进制以外的字符');
+  if(t.length%2)throw Error('十六进制位数应为偶数');
+  const out=new Uint8Array(t.length/2);
+  for(let i=0;i<out.length;i++)out[i]=parseInt(t.substr(i*2,2),16);
+  return out;
+}
+function bytesToText(bytes){
+  try{return {text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)}}
+  catch(_){return {text:bytesToHex(bytes,true,true),note:'解码结果不是有效的 UTF-8 文本，已按十六进制字节显示'}}
+}
+const opt=id=>!!$(id)?.checked;
+function codecApply(kind,dir,s){
+  if(!s)return {text:''};
+  switch(kind){
+    case 'base64':case 'base64url':{
+      if(dir==='enc'){let r=bytesToB64(enc.encode(s));if(kind==='base64url')r=r.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');return {text:r}}
+      return bytesToText(b64ToBytes(s));
+    }
+    case 'url':{
+      if(dir==='enc'){let r=opt('codecUri')?encodeURI(s):encodeURIComponent(s);if(opt('codecPlus'))r=r.replace(/\+/g,'%2B').replace(/%20/g,'+');return {text:r}}
+      const t=opt('codecPlus')?s.replace(/\+/g,' '):s;
+      try{return {text:decodeURIComponent(t)}}catch(_){throw Error('包含无效的百分号编码（%XX）')}
+    }
+    case 'html':{
+      if(dir==='enc'){
+        let r=s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        if(opt('codecHtmlAll'))r=r.replace(/[^\x00-\x7f]/gu,c=>`&#${c.codePointAt(0)};`);
+        return {text:r};
+      }
+      const t=document.createElement('textarea');t.innerHTML=s;return {text:t.value};
+    }
+    case 'unicode':{
+      if(dir==='enc'){
+        const all=opt('codecUniAll');
+        let r='';
+        for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);r+=c>127||all?'\\u'+c.toString(16).padStart(4,'0'):s[i]}
+        return {text:r};
+      }
+      return {text:s.replace(/\\u\{([0-9a-fA-F]{1,6})\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|&#x([0-9a-fA-F]+);|&#(\d+);/g,(m,a,b,c,d,e)=>String.fromCodePoint(parseInt(a||b||c||d,16)||+e))};
+    }
+    case 'hex':{
+      if(dir==='enc')return {text:bytesToHex(enc.encode(s),opt('codecHexSpace'),opt('codecHexUpper'))};
+      return bytesToText(hexToBytes(s));
+    }
+    case 'jsonstr':{
+      if(dir==='enc'){const r=JSON.stringify(s);return {text:opt('codecQuote')?r:r.slice(1,-1)}}
+      const t=s.trim();
+      try{return {text:JSON.parse(/^".*"$/s.test(t)?t:'"'+t+'"')}}catch(_){throw Error('不是有效的转义字符串')}
+    }
+  }
+  return {text:s};
+}
+function batchCodec(s){
+  let binary=0;
+  const lines=s.split('\n').map((line,i)=>{
+    try{
+      const result=codecApply(UI.codec,UI.codecDir,line);
+      if(result.note)binary++;
+      return result.text;
+    }catch(error){throw Error('第 '+(i+1)+' 行 · '+error.message)}
+  });
+  return {text:lines.join('\n'),note:binary?binary+' 行为二进制，已按 HEX 显示':''};
+}
+function codecRun(){
+  const s=$('codecIn').value;
+  $('codecInInfo').textContent=textInfo(s);
+  updateLines($('codecIn'),lineCount(s));
+  try{
+    const r=$('codecBatch').checked?batchCodec(s):codecApply(UI.codec,UI.codecDir,s);
+    $('codecOut').value=r.text;
+    $('codecOutInfo').textContent=textInfo(r.text);
+    updateLines($('codecOut'),lineCount(r.text));
+    $('codecStatus').innerHTML=r.note?`<span class="warn">${esc(r.note)}</span>`:s?'<span class="ok">✓ 转换成功</span>':'';
+  }catch(e){
+    updateLines($('codecOut'),1);
+    $('codecOut').value='';$('codecOutInfo').textContent='';
+    $('codecStatus').innerHTML=`<span class="bad">✗ ${esc(e.message)}</span>`;
+  }
+}
+function codecSync(){
+  segSync('codecSeg','codec',UI.codec);segSync('codecDirSeg','cdir',UI.codecDir);
+  for(const n of $('codecOpts').querySelectorAll('input'))codecOptState[n.id]=n.checked;
+  $('codecOpts').innerHTML=CODEC_OPTS[UI.codec]||'';
+  for(const n of $('codecOpts').querySelectorAll('input')){n.checked=!!codecOptState[n.id];n.onchange=()=>{codecOptState[n.id]=n.checked;UI.codecOpts={...codecOptState};saveSoon();codecRun()}}
+  codecRun();
+}
+for(const b of document.querySelectorAll('#codecSeg [data-codec]'))b.onclick=()=>{UI.codec=b.dataset.codec;saveSoon();codecSync()};
+for(const b of document.querySelectorAll('#codecDirSeg [data-cdir]'))b.onclick=()=>{UI.codecDir=b.dataset.cdir;saveSoon();codecSync()};
+$('codecIn').addEventListener('input',debounce(codecRun,80));
+$('codecBatch').onchange=codecRun;
+$('codecSwap').onclick=()=>{
+  codecRun();
+  const out=$('codecOut').value;
+  if(!out)return;
+  remember($('codecIn'));$('codecIn').value=out;UI.codecDir=UI.codecDir==='enc'?'dec':'enc';saveSoon();codecSync();
+};
+$('codecCopy').onclick=()=>{codecRun();copy($('codecOut').value)};
+$('codecPaste').onclick=()=>pasteInto($('codecIn'));
+$('codecClear').onclick=()=>setValue($('codecIn'),'');
+TOOLS.codec={restore(){Object.assign(codecOptState,UI.codecOpts||{});codecSync()}};
+
+/* =====================================================================
+   时间戳
+   ===================================================================== */
+const ZONES=[['','本机时区'],['UTC','UTC'],['Asia/Shanghai','北京 Asia/Shanghai'],['Asia/Tokyo','东京 Asia/Tokyo'],['Asia/Singapore','新加坡 Asia/Singapore'],['Asia/Kolkata','印度 Asia/Kolkata'],['Europe/London','伦敦 Europe/London'],['Europe/Berlin','柏林 Europe/Berlin'],['America/New_York','纽约 America/New_York'],['America/Los_Angeles','洛杉矶 America/Los_Angeles'],['Australia/Sydney','悉尼 Australia/Sydney']];
+$('timeZone').innerHTML=ZONES.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+const zoneFmt={};
+function zoneParts(t,tz){
+  const f=zoneFmt[tz]||(zoneFmt[tz]=new Intl.DateTimeFormat('en-US',{timeZone:tz||undefined,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',weekday:'short'}));
+  const o={};
+  for(const p of f.formatToParts(new Date(t)))o[p.type]=p.value;
+  if(o.hour==='24')o.hour='00';
+  return o;
+}
+function fmtZone(t,tz,ms=true){
+  const o=zoneParts(t,tz);
+  return `${o.year}-${o.month}-${o.day} ${o.hour}:${o.minute}:${o.second}`+(ms?'.'+String(((Math.floor(t)%1000)+1000)%1000).padStart(3,'0'):'');
+}
+function zoneOffset(t,tz){
+  if(!tz)return -new Date(t).getTimezoneOffset();
+  const o=zoneParts(t,tz);
+  return Math.round((Date.UTC(+o.year,+o.month-1,+o.day,+o.hour,+o.minute,+o.second)-Math.floor(t/1000)*1000)/60000);
+}
+function offsetLabel(min){const a=Math.abs(min);return `UTC${min<0?'-':'+'}${String(Math.floor(a/60)).padStart(2,'0')}:${String(a%60).padStart(2,'0')}`}
+const WEEK={Sun:'星期日',Mon:'星期一',Tue:'星期二',Wed:'星期三',Thu:'星期四',Fri:'星期五',Sat:'星期六'};
+function relative(t){
+  const d=t-Date.now(),a=Math.abs(d);
+  for(const [u,l] of [[31536e6,'年'],[2592e6,'个月'],[864e5,'天'],[36e5,'小时'],[6e4,'分钟'],[1e3,'秒']])if(a>=u)return `${Math.floor(a/u)} ${l}${d<0?'前':'后'}`;
+  return '刚刚';
+}
+function parseTimestamp(raw,unit){
+  const s=raw.trim().replace(/[,_\s]/g,'');
+  if(!/^-?\d+(\.\d+)?$/.test(s))return null;
+  const digits=s.replace(/^-/,'').split('.')[0].length;
+  let u=unit;
+  if(u==='auto')u=digits<=11?'s':digits<=14?'ms':digits<=17?'us':'ns';
+  let ms;
+  if((u==='us'||u==='ns')&&!s.includes('.'))ms=Number(BigInt(s)/(u==='us'?1000n:1000000n));
+  else ms=Number(s)*({s:1000,ms:1,us:1e-3,ns:1e-6}[u]);
+  if(!isFinite(ms)||Math.abs(ms)>8.64e15)return null;
+  return {ms,u};
+}
+function zonedToEpoch(y,M,d,h,mi,s,ms,tz){
+  if(!tz)return new Date(y,M-1,d,h,mi,s,ms).getTime();
+  const guess=Date.UTC(y,M-1,d,h,mi,s,ms);
+  const off=zoneOffset(guess,tz);
+  let t=guess-off*6e4;
+  const off2=zoneOffset(t,tz);
+  if(off2!==off)t=guess-off2*6e4;
+  return t;
+}
+function parseDateText(raw,tz){
+  const s=raw.trim();
+  if(!s)return null;
+  const m=s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T]+(\d{1,2})(?:[:时](\d{1,2}))?(?:[:分](\d{1,2}))?(?:[.,](\d{1,3})\d*)?秒?)?$/);
+  if(m){
+    const parts=m.slice(1,7).map(v=>Number(v||0));
+    const t=zonedToEpoch(...parts,+((m[7]||'0').padEnd(3,'0')),tz);
+    const o=zoneParts(t,tz);
+    return ['year','month','day','hour','minute','second'].every((k,i)=>+o[k]===parts[i])?t:null;
+  }
+  const iso=s.match(/^(\d{4}-\d\d-\d\d)T/i);
+  if(iso&&parseDateText(iso[1],'UTC')===null)return null;
+  const t=Date.parse(s);
+  return isNaN(t)?null:t;
+}
+const kvRows=rows=>rows.map(([k,v,id])=>`<span class="k">${esc(k)}</span><span class="v"${id?` id="${id}"`:''}>${esc(v)}</span><button data-copy-text="${esc(v)}">复制</button>`).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('[data-copy-text]');if(b)copy(b.dataset.copyText)});
+function timeConvert(){
+  const tz=$('timeZone').value;
+  const zl=ZONES.find(z=>z[0]===tz)?.[1]||tz;
+  const ts=$('tsIn').value;
+  if(!ts.trim())$('tsOut').innerHTML='';
+  else{
+    const r=parseTimestamp(ts,$('tsUnit').value);
+    if(!r)$('tsOut').innerHTML='<span class="k">结果</span><span class="v bad">无法识别的时间戳</span><span></span>';
+    else{
+      const t=r.ms,o=zoneParts(t,tz);
+      $('tsOut').innerHTML=kvRows([
+        ['识别单位',{s:'秒',ms:'毫秒',us:'微秒',ns:'纳秒'}[r.u]],
+        [zl,fmtZone(t,tz)+' '+offsetLabel(zoneOffset(t,tz))],
+        ['UTC',fmtZone(t,'UTC')],
+        ['ISO 8601',new Date(t).toISOString()],
+        ['星期',WEEK[o.weekday]||o.weekday],
+        ['相对现在',relative(t)],
+        ['秒 / 毫秒',`${Math.floor(t/1000)} / ${Math.floor(t)}`],
+      ]);
+    }
+  }
+  const dt=$('dateIn').value;
+  if(!dt.trim())$('dateOut').innerHTML='';
+  else{
+    const t=parseDateText(dt,tz);
+    $('dateOut').innerHTML=t==null?'<span class="k">结果</span><span class="v bad">无法识别的日期</span><span></span>':kvRows([
+      ['秒',String(Math.floor(t/1000))],['毫秒',String(t)],['ISO 8601',new Date(t).toISOString()],[zl,fmtZone(t,tz)+' '+offsetLabel(zoneOffset(t,tz))],['相对现在',relative(t)],
+    ]);
+  }
+  const batch=$('tsBatch').value;
+  $('tsBatchOut').textContent=batch?batch.replace(/(^|[^\d.])(-?\d{19}|-?\d{16}|-?\d{13}|-?\d{10})(?![\d.])/g,(_,prefix,m)=>
+    prefix+m+' ['+fmtZone(parseTimestamp(m,'auto').ms,tz,m.replace(/^-/,'').length!==10)+']'):'';
+  $('tsBatchOut').classList.toggle('hidden',!batch);
+}
+let timeTimer=null,timePaused=false;
+function timeTick(){
+  if(timePaused)return;
+  const t=Date.now(),tz=$('timeZone').value;
+  $('nowS').textContent=Math.floor(t/1000);$('nowMs').textContent=t;$('nowText').textContent=fmtZone(t,tz,false)+' '+offsetLabel(zoneOffset(t,tz));
+}
+$('timePause').onclick=()=>{timePaused=!timePaused;$('timePause').textContent=timePaused?'继续':'暂停';timeTick()};
+for(const id of ['tsIn','dateIn','tsBatch'])$(id).addEventListener('input',debounce(timeConvert,60));
+for(const id of ['tsUnit','timeZone'])$(id).addEventListener('change',()=>{timeConvert();timeTick()});
+$('tsNow').onclick=()=>{
+  const unit=$('tsUnit').value,now=Date.now();
+  const t=unit==='ns'?BigInt(now)*1000000n:unit==='us'?BigInt(now)*1000n:unit==='ms'?now:Math.floor(now/1000);
+  setValue($('tsIn'),String(t));
+};
+$('dateNow').onclick=()=>{setValue($('dateIn'),fmtZone(Date.now(),$('timeZone').value,false))};
+$('batchClear').onclick=()=>{setValue($('tsBatch'),'');timeConvert()};
+$('batchCopy').onclick=()=>{timeConvert();copy($('tsBatchOut').textContent)};
+TOOLS.time={
+  show(){timeTick();clearInterval(timeTimer);timeTimer=setInterval(timeTick,1000);timeConvert()},
+  hide(){clearInterval(timeTimer);timeTimer=null},
+  restore(){},
+};
+
+/* =====================================================================
+   哈希（由宿主用 Dart crypto 计算）
+   ===================================================================== */
+const HASH_NAMES={md5:'MD5',sha1:'SHA-1',sha224:'SHA-224',sha256:'SHA-256',sha384:'SHA-384',sha512:'SHA-512'};
+let hashResult=null,hashSeq=0,hashSourceFile='';
+function changeHashKey(){
+  if(!hashSourceFile){hashRunSoon.now();return}
+  hashRunSoon.cancel();hashSeq++;hashResult=null;hashPaint();
+  $('hashKey').classList.toggle('hidden',!$('hashHmac').checked);
+  $('hashNote').textContent='计算方式已变更，请重新选择文件计算，或点「改算文本」。';
+}
+$('hashTextBtn').onclick=()=>hashRunSoon.now();
+function hashPaint(){
+  const out=$('hashOut');
+  $('hashNote').textContent='';
+  if(!hashResult){out.innerHTML='';return}
+  if(hashResult.error){out.innerHTML=`<span class="k">错误</span><span class="v bad">${esc(hashResult.error)}</span><span></span>`;return}
+  const up=$('hashUpper').checked,expect=$('hashExpect').value.trim().toLowerCase().replace(/\s+/g,'');
+  let matched=false;
+  out.innerHTML=Object.entries(HASH_NAMES).map(([k,label])=>{
+    const raw=hashResult.results?.[k]||'';
+    const v=up?raw.toUpperCase():raw;
+    const hit=expect&&raw===expect;if(hit)matched=true;
+    const name=($('hashHmac').checked?'HMAC-':'')+label;
+    return `<span class="k">${name}</span><span class="v${hit?' match':''}">${esc(v)}</span><button data-copy-text="${esc(v)}">复制</button>`;
+  }).join('');
+  $('hashNote').innerHTML=expect?(matched?'<span class="ok">✓ 与期望值一致</span>':'<span class="bad">✗ 没有与期望值一致的摘要</span>'):'';
+}
+async function hashRun(){
+  const text=$('hashIn').value;
+  updateLines($('hashIn'),lineCount(text));
+  $('hashInInfo').textContent=text?textInfo(text)+' · '+fmtBytes(enc.encode(text).length):'';
+  $('hashKey').classList.toggle('hidden',!$('hashHmac').checked);
+  hashSourceFile='';
+  $('hashTextBtn').classList.add('hidden');
+  $('hashTitle').textContent='文本摘要';
+  const seq=++hashSeq;
+  hashResult=null;hashPaint();
+  if(!text)return;
+  const key=$('hashHmac').checked?$('hashKey').value:null;
+  const r=await call('hash',{text,key});
+  if(seq!==hashSeq)return;
+  hashResult=r.error?{error:r.error}:{results:r.results};
+  hashPaint();
+}
+const hashRunSoon=debounce(hashRun,200);
+$('hashIn').addEventListener('input',()=>{
+  hashSeq++;hashResult=null;hashPaint();
+  if(!$('hashIn').value)hashRunSoon.now();else hashRunSoon();
+});
+$('hashHmac').addEventListener('change',changeHashKey);
+$('hashKey').addEventListener('input',()=>{
+  if(hashSourceFile){changeHashKey();return}
+  hashSeq++;hashResult=null;hashPaint();hashRunSoon();
+});
+$('hashUpper').addEventListener('change',hashPaint);
+$('hashExpect').addEventListener('input',hashPaint);
+$('hashFileBtn').onclick=async()=>{
+  hashRunSoon.cancel();
+  const seq=++hashSeq;
+  const btn=$('hashFileBtn'),label=btn.textContent;
+  btn.disabled=true;btn.textContent='正在读取…';
+  const r=await call('hashFile',{key:$('hashHmac').checked?$('hashKey').value:null});
+  btn.disabled=false;btn.textContent=label;
+  if(seq!==hashSeq)return;
+  if(r.cancelled||r.error){
+    if(r.error)toast(r.error);
+    if(!hashResult&&!hashSourceFile)hashRun();
+    return;
+  }
+  hashSourceFile=r.name;
+  $('hashTextBtn').classList.remove('hidden');
+  hashResult={results:r.results,file:true};
+  $('hashTitle').textContent=`文件：${r.name}（${fmtBytes(r.size)}）`;
+  hashPaint();
+};
+$('hashPaste').onclick=()=>pasteInto($('hashIn'));
+$('hashClear').onclick=()=>setValue($('hashIn'),'');
+TOOLS.hash={show(){if(!hashResult&&!hashSourceFile)hashRun()}};
+
+/* =====================================================================
+   进制 / 字节 / CRC
+   ===================================================================== */
+function parseBig(raw,base){
+  let s=raw.trim().replace(/[_\s,]/g,'');
+  if(!s)return null;
+  let neg=false;
+  if(s[0]==='-'){neg=true;s=s.slice(1)}else if(s[0]==='+')s=s.slice(1);
+  let b=base==='auto'?null:+base;
+  const pre=s.slice(0,2).toLowerCase();
+  const map={'0x':16,'0b':2,'0o':8};
+  if(map[pre]&&(b==null||b===map[pre])){b=map[pre];s=s.slice(2)}
+  if(b==null)b=/[a-f]/i.test(s)||/^0[0-9]*[a-f]/i.test(s)?16:10;
+  const ok={2:/^[01]+$/,8:/^[0-7]+$/,10:/^\d+$/,16:/^[0-9a-f]+$/i}[b];
+  if(!ok.test(s))throw Error(`不是有效的${{2:'二',8:'八',10:'十',16:'十六'}[b]}进制数`);
+  let v=b===10?BigInt(s):BigInt({2:'0b',8:'0o',16:'0x'}[b]+s);
+  return {v:neg?-v:v,b};
+}
+const group=(s,n,sep=' ')=>s.replace(new RegExp(`\\B(?=(.{${n}})+$)`,'g'),sep);
+function radixRun(){
+  const out=$('radixOut');
+  let r;
+  try{r=parseBig($('radixIn').value,$('radixBase').value)}catch(e){out.innerHTML=`<span class="k">错误</span><span class="v bad">${esc(e.message)}</span><span></span>`;return}
+  if(!r){out.innerHTML='';return}
+  const W=BigInt($('radixBits').value),M=1n<<W;
+  const u=((r.v%M)+M)%M;
+  const signed=u>=M/2n?u-M:u;
+  const overflow=r.v>=M||r.v<-(M/2n);
+  const hexU=u.toString(16).toUpperCase().padStart(Number(W)/4,'0');
+  const bytes=hexU.match(/../g);
+  const abs=r.v<0n?-r.v:r.v,sign=r.v<0n?'-':'';
+  out.innerHTML=kvRows([
+    ['识别为',`${r.b} 进制`],
+    ['十进制',r.v.toString()],
+    ['十六进制',sign+'0x'+abs.toString(16).toUpperCase()],
+    ['二进制',sign+group(abs.toString(2),4)],
+    ['八进制',sign+'0o'+abs.toString(8)],
+    [`${W} 位无符号`,u.toString()],
+    [`${W} 位有符号`,signed.toString()],
+    [`${W} 位补码`,'0x'+hexU],
+    ['字节（大端）',bytes.join(' ')],
+    ['字节（小端）',bytes.slice().reverse().join(' ')],
+  ])+(overflow?`<span class="k"></span><span class="v warn">数值超出 ${W} 位范围，按低 ${W} 位截断</span><span></span>`:'');
+}
+for(const id of ['radixIn'])$(id).addEventListener('input',debounce(radixRun,60));
+for(const id of ['radixBase','radixBits'])$(id).addEventListener('change',radixRun);
+let byteSelection='';
+function bytesRun(){
+  byteSelection='';
+  const out=$('bytesOut'),raw=$('bytesIn').value;
+  if(!raw.trim()){out.innerHTML='';return}
+  let b;
+  try{b=hexToBytes(raw)}catch(e){out.innerHTML=`<span class="k">错误</span><span class="v bad">${esc(e.message)}</span><span></span>`;return}
+  const start=$('bytesOffset').valueAsNumber;
+  const count=$('bytesCount').value===''?b.length-start:$('bytesCount').valueAsNumber;
+  if(!Number.isInteger(start)||start<0||!Number.isInteger(count)||count<1||start+count>b.length){
+    out.textContent='共 '+b.length+' 字节，偏移从 0 开始，读取范围不能超过末尾';return;
+  }
+  b=b.slice(start,start+count);byteSelection=bytesToHex(b,true,true);
+  const dv=new DataView(b.buffer);
+  const rows=[['字节数',String(b.length)],['十六进制',byteSelection],['ASCII',Array.from(b,c=>c>=32&&c<127?String.fromCharCode(c):'.').join('')]];
+  const t=bytesToText(b);rows.push(['UTF-8',t.note?'不是有效的 UTF-8':t.text]);
+  rows.push(['Base64',bytesToB64(b)]);
+  if(b.length>=2)rows.push(['Int16 大端 / 小端',`${dv.getInt16(0)} / ${dv.getInt16(0,true)}`],['UInt16 大端 / 小端',`${dv.getUint16(0)} / ${dv.getUint16(0,true)}`]);
+  if(b.length>=4)rows.push(['Int32 大端 / 小端',`${dv.getInt32(0)} / ${dv.getInt32(0,true)}`],['UInt32 大端 / 小端',`${dv.getUint32(0)} / ${dv.getUint32(0,true)}`],['Float32 大端 / 小端',`${+dv.getFloat32(0).toPrecision(9)} / ${+dv.getFloat32(0,true).toPrecision(9)}`]);
+  if(b.length>=8)rows.push(['UInt64 大端 / 小端',`${dv.getBigUint64(0)} / ${dv.getBigUint64(0,true)}`],['Int64 大端 / 小端',`${dv.getBigInt64(0)} / ${dv.getBigInt64(0,true)}`],['Float64 大端 / 小端',`${dv.getFloat64(0)} / ${dv.getFloat64(0,true)}`]);
+  out.innerHTML=kvRows(rows)+(b.length>8?'<span class="k"></span><span class="v muted" style="background:none">数值从所选偏移处开始，按位宽取 2、4 或 8 字节</span><span></span>':'');
+}
+for(const id of ['bytesIn','bytesOffset','bytesCount'])$(id).addEventListener('input',debounce(bytesRun,60));
+$('bytesCrc').onclick=async()=>{
+  bytesRun();if(!byteSelection)return toast('请先输入有效的读取范围');
+  if($('crcIn').value&&!await confirmReplace('CRC 输入框'))return;
+  $('crcMode').value='hex';setValue($('crcIn'),byteSelection);crcRun();$('crcIn').focus();
+};
+const CRCS=[
+  ['CRC-8',{w:8,poly:0x07,init:0,refin:false,refout:false,xorout:0}],
+  ['CRC-8/MAXIM',{w:8,poly:0x31,init:0,refin:true,refout:true,xorout:0}],
+  ['CRC-16/MODBUS',{w:16,poly:0x8005,init:0xFFFF,refin:true,refout:true,xorout:0}],
+  ['CRC-16/CCITT-FALSE',{w:16,poly:0x1021,init:0xFFFF,refin:false,refout:false,xorout:0}],
+  ['CRC-16/XMODEM',{w:16,poly:0x1021,init:0,refin:false,refout:false,xorout:0}],
+  ['CRC-16/KERMIT',{w:16,poly:0x1021,init:0,refin:true,refout:true,xorout:0}],
+  ['CRC-16/ARC (IBM)',{w:16,poly:0x8005,init:0,refin:true,refout:true,xorout:0}],
+  ['CRC-32',{w:32,poly:0x04C11DB7,init:0xFFFFFFFF,refin:true,refout:true,xorout:0xFFFFFFFF}],
+  ['CRC-32/MPEG-2',{w:32,poly:0x04C11DB7,init:0xFFFFFFFF,refin:false,refout:false,xorout:0}],
+];
+function reflect(v,w){let r=0;for(let i=0;i<w;i++){r=(r*2)+(v&1);v>>>=1}return r>>>0}
+function crc(bytes,{w,poly,init,refin,refout,xorout}){
+  const mask=w===32?0xFFFFFFFF:(1<<w)-1,top=w===32?0x80000000:1<<(w-1);
+  let c=init>>>0;
+  for(const byte of bytes){
+    const x=refin?reflect(byte,8):byte;
+    c=(c^(w>=8?x<<(w-8):x))>>>0;
+    for(let k=0;k<8;k++)c=((c&top)?((c<<1)^poly):(c<<1))&mask,c>>>=0;
+  }
+  if(refout)c=reflect(c,w);
+  return ((c^xorout)&mask)>>>0;
+}
+function crcRun(){
+  const out=$('crcOut'),raw=$('crcIn').value;
+  if(!raw.trim()){out.innerHTML='';return}
+  let b;
+  try{b=$('crcMode').value==='hex'?hexToBytes(raw):enc.encode(raw)}catch(e){out.innerHTML=`<span class="k">错误</span><span class="v bad">${esc(e.message)}</span><span></span><span></span>`;return}
+  const hex=(v,w)=>v.toString(16).toUpperCase().padStart(w/4,'0');
+  const rows=CRCS.map(([name,p])=>{
+    const v=crc(b,p),h=hex(v,p.w);
+    const swap=p.w===16?h.slice(2)+' '+h.slice(0,2):p.w===32?h.match(/../g).reverse().join(' '):'';
+    return [name,'0x'+h,swap];
+  });
+  let xor=0,sum=0;for(const x of b){xor^=x;sum+=x}
+  rows.push(['XOR（BCC）','0x'+hex(xor,8),''],['SUM8','0x'+hex(sum&0xFF,8),''],['SUM16','0x'+hex(sum&0xFFFF,16),hex(sum&0xFFFF,16).slice(2)+' '+hex(sum&0xFFFF,16).slice(0,2)]);
+  out.innerHTML=`<span class="k"></span><span class="k">结果</span><span class="k">低字节在前</span><span></span>`+rows.map(([k,v,s])=>`<span class="k">${k}</span><span class="v">${v}</span><span class="v">${s||'—'}</span><button data-copy-text="${v}">复制</button>`).join('');
+}
+$('crcIn').addEventListener('input',debounce(crcRun,60));
+$('crcMode').addEventListener('change',crcRun);
+TOOLS.radix={restore(){radixRun();bytesRun();crcRun()}};
+
+/* =====================================================================
+   正则（在 Worker 中执行，超时可中断灾难性回溯）
+   ===================================================================== */
+const RE_PRESETS=[
+  ['日志时间戳','-?\\b(?:\\d{19}|\\d{16}|\\d{13}|\\d{10})\\b'],
+  ['日志级别','\\b(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\\b'],
+  ['设备频道','device/([^/\\s]+)/(up|down)/([^/\\s]+)'],
+  ['邮箱','[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+'],['中国大陆手机号','1[3-9]\\d{9}'],['IPv4','\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b'],
+  ['URL','https?:\\/\\/[^\\s"\'<>]+'],['MAC 地址','\\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\\b'],['UUID','\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b'],
+  ['日期 YYYY-MM-DD','\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])'],['时间 HH:mm:ss','(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d'],['十六进制颜色','#(?:[0-9a-fA-F]{3}){1,2}\\b'],
+  ['中文字符','[\\u4e00-\\u9fa5]+'],['身份证号','\\b\\d{17}[\\dXx]\\b'],['整数或小数','-?\\d+(?:\\.\\d+)?'],['JSON 键','"([^"\\\\]+)"\\s*:'],
+];
+$('rePreset').innerHTML+=RE_PRESETS.map(([l],i)=>`<option value="${i}">${l}</option>`).join('');
+$('rePreset').onchange=()=>{if(!$('rePreset').value)return;const p=RE_PRESETS[+$('rePreset').value];if(p){setValue($('reInput'),p[1])}$('rePreset').value=''};
+// 每次执行独占一个可中止的 Worker。新输入取代旧任务时也结束旧 Promise。
+function regexJob({p,f,text,repl}){
+  const re=new RegExp(p,f.includes('g')?f:f+'g');
+  const out=[];
+  let m,more=false;
+  while((m=re.exec(text))){
+    if(out.length===5000){more=true;break}
+    out.push({i:m.index,s:m[0],g:m.slice(1),n:m.groups||null});
+    if(!f.includes('g'))break;
+    if(!m[0])re.lastIndex+=re.unicode&&text.codePointAt(re.lastIndex)>0xffff?2:1;
+  }
+  return {ok:true,out,more,replaced:text.replace(new RegExp(p,f),repl)};
+}
+const RE_WORKER=`onmessage=e=>{
+  try{postMessage((${regexJob})(e.data))}
+  catch(err){postMessage({ok:false,error:err.message})}
+}`;
+let reSeq=0,cancelMatch=null;
+function reExec(payload){
+  return new Promise(resolve=>{
+    let worker,url,timer;
+    let done=false;
+    function finish(result){
+      if(done)return;
+      done=true;
+      clearTimeout(timer);
+      worker?.terminate();
+      if(url)URL.revokeObjectURL(url);
+      cancelMatch=null;
+      resolve(result);
+    }
+    const failed=()=>finish({ok:false,error:'无法启动后台匹配，请重新打开工具页'});
+    try{
+      url=URL.createObjectURL(new Blob([RE_WORKER],{type:'text/javascript'}));
+      worker=new Worker(url);
+      cancelMatch=()=>finish(null);
+      worker.onmessage=e=>finish(e.data);
+      worker.onerror=failed;
+      timer=setTimeout(()=>finish({ok:false,error:'匹配超时（超过 2 秒），请简化正则表达式'}),2000);
+      worker.postMessage(payload);
+    }catch(_){failed()}
+  });
+}
+function reFlags(){return [...document.querySelectorAll('#reFlags [data-flag]')].filter(n=>n.checked).map(n=>n.dataset.flag).join('')}
+let reLast=null;
+function invalidateMatch(){
+  reSeq++;cancelMatch?.();reLast=null;$('reLimit').textContent='';
+}
+async function reRun(){
+  reRunSoon.cancel();invalidateMatch();
+  const p=$('reInput').value,text=$('reText').value,repl=$('reRepl').value;
+  $('reTextInfo').textContent=textInfo(text);
+  updateLines($('reText'),lineCount(text));
+  const view=$('reView'),list=$('reList');
+  if(!p){$('reStatus').innerHTML='';view.textContent=text;list.innerHTML='<span class="muted">输入正则表达式后显示匹配</span>';reLast=null;return}
+  const seq=reSeq;
+  $('reStatus').textContent='匹配中…';
+  const r=await reExec({p,f:reFlags(),text,repl});
+  if(!r||seq!==reSeq)return;
+  reLast=r;
+  if(!r.ok){$('reStatus').innerHTML=`<span class="pill bad">✗ ${esc(r.error)}</span>`;view.textContent=text;list.innerHTML='';return}
+  $('reStatus').innerHTML=`<span class="pill ${r.out.length?'ok':'warn'}">${r.out.length?`${fmtNum(r.out.length)}${r.more?'+':''} 处匹配`:'没有匹配'}</span>`;
+  $('reLimit').textContent='列表 '+Math.min(500,r.out.length)+' · 可复制 '+fmtNum(r.out.length)+' 条';
+  if(UI.reView==='repl'){view.textContent=r.replaced??'';}
+  else{
+    const limit=300000;
+    let html='',from=0;
+    r.out.forEach((m,k)=>{
+      if(m.i>=limit)return;
+      html+=esc(text.slice(from,m.i))+`<mark class="m${k%2}" title="#${k+1}">${esc(m.s)||'&#8203;'}</mark>`;
+      from=m.i+m.s.length;
+    });
+    html+=esc(text.slice(from,Math.max(from,limit)));
+    if(text.length>limit)html+=`<span class="muted">\n…文本过长，只高亮前 ${fmtNum(limit)} 字符</span>`;
+    view.innerHTML=html;
+  }
+  list.innerHTML=r.out.slice(0,500).map((m,k)=>{
+    const groups=m.g.map((g,j)=>`<span class="g">$${j+1}=</span>${g==null?'<span class="g">undefined</span>':esc(JSON.stringify(g))}`).join(' ');
+    const named=m.n?Object.entries(m.n).map(([n,v])=>`<span class="g">${esc(n)}=</span>${esc(JSON.stringify(v))}`).join(' '):'';
+    return `<div><span class="g">#${k+1} [${m.i}, ${m.i+m.s.length})</span> ${esc(JSON.stringify(m.s))} ${groups} ${named}</div>`;
+  }).join('')+(r.out.length>500?`<div class="g">只列出前 500 条</div>`:'');
+}
+const reRunSoon=debounce(reRun,120);
+for(const id of ['reInput','reText','reRepl'])$(id).addEventListener('input',()=>{invalidateMatch();reRunSoon()});
+for(const n of document.querySelectorAll('#reFlags input'))n.addEventListener('change',reRun);
+for(const b of document.querySelectorAll('#reViewSeg [data-review]'))b.onclick=()=>{UI.reView=b.dataset.review;segSync('reViewSeg','review',UI.reView);saveSoon();reRun()};
+$('reCopyRepl').onclick=async()=>{if(!reLast)await reRun();if(reLast?.ok)copy(reLast.replaced)};
+$('reCopyMatches').onclick=async()=>{
+  if(!reLast)await reRun();
+  if(reLast?.ok)copy(reLast.out.map(m=>m.s).join('\n'),reLast.more?'已复制前 5000 条匹配项':'已复制匹配项');
+};
+$('rePaste').onclick=()=>pasteInto($('reText'));
+TOOLS.regex={restore(){segSync('reViewSeg','review',UI.reView)},show(){reRun()},hide(){reRunSoon.cancel();invalidateMatch()}};
+
+/* =====================================================================
+   JWT
+   ===================================================================== */
+function prettyJson(s){
+  let out='',last=0;
+  s.replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,(m,str,colon,kw,num,at)=>{
+    out+=esc(s.slice(last,at));
+    out+=str?(colon?`<span class="jk">${esc(str)}</span>${colon}`:`<span class="js">${esc(str)}</span>`):kw?`<span class="jb">${kw}</span>`:`<span class="jn">${num}</span>`;
+    last=at+m.length;return m;
+  });
+  return out+esc(s.slice(last));
+}
+$('jwtClear').onclick=()=>{setValue($('jwtIn'),'');jwtRun()};
+function jwtRun(){
+  const raw=$('jwtIn').value.trim().replace(/^Bearer\s+/i,'');
+  const st=$('jwtStatus'),out=$('jwtOut');
+  if(!raw){st.innerHTML='';out.innerHTML='';return}
+  const parts=raw.split('.');
+  if(parts.length!==3){st.innerHTML='<span class="pill bad">✗ 不是 JWT：应包含用 . 分隔的 3 段</span>';out.innerHTML='';return}
+  const dec=(p,label)=>{
+    try{
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(b64ToBytes(p));
+      const tree=parseJSON(text).root;
+      if(tree.t!=='o')throw Error('需要 JSON 对象');
+      return {data:JSON.parse(text),formatted:stringify(tree,'  ')};
+    }catch(e){throw Error(label+' 解码失败：'+e.message)}
+  };
+  let head,body;
+  try{
+    head=dec(parts[0],'Header');body=dec(parts[1],'Payload');
+    for(const k of ['exp','iat','nbf','auth_time']){
+      const t=body.data[k];
+      if(t!==undefined&&(typeof t!=='number'||!Number.isFinite(t)||Math.abs(t)>8.64e12))throw Error(k+' 需要有效的秒级时间戳');
+    }
+  }catch(e){st.innerHTML=`<span class="pill bad">✗ ${esc(e.message)}</span>`;out.innerHTML='';return}
+  const header=head.data,payload=body.data;
+  const tz=$('timeZone').value;
+  const now=Date.now()/1000;
+  let state='<span class="pill ok">✓ 解码成功</span>';
+  if(typeof payload.exp==='number')state+=payload.exp<=now?` <span class="pill bad">已过期（${relative(payload.exp*1000)}）</span>`:` <span class="pill ok">${relative(payload.exp*1000)}过期</span>`;
+  if(typeof payload.nbf==='number'&&payload.nbf>now)state+=' <span class="pill warn">尚未生效</span>';
+  if(typeof payload.exp==='number'&&payload.exp>now){
+    state+='<span id="jwtRemaining" class="muted" data-exp="'+payload.exp+'"> · 剩余 '+fmtNum(Math.ceil(payload.exp-now))+' 秒</span>';
+  }
+  st.innerHTML=state+' <span class="muted small">算法 '+esc(typeof header.alg==='string'?header.alg:'未知')+'，签名未校验 · '+esc(tz||'本机时区')+'</span>';
+  const claims=[['iat','签发时间'],['nbf','生效时间'],['exp','过期时间'],['auth_time','认证时间']].filter(([k])=>typeof payload[k]==='number')
+    .map(([k,l])=>[`${l}（${k}）`,`${fmtZone(payload[k]*1000,tz,false)} ${offsetLabel(zoneOffset(payload[k]*1000,tz))} · ${relative(payload[k]*1000)}`]);
+  out.innerHTML=`<div class="card"><h3>Header<span class="sp"></span><button class="mini" data-copy-text="${esc(head.formatted)}">复制</button></h3><pre class="jpre">${prettyJson(head.formatted)}</pre></div>
+    <div class="card"><h3>Payload<span class="sp"></span><button class="mini" data-copy-text="${esc(body.formatted)}">复制</button></h3><pre class="jpre">${prettyJson(body.formatted)}</pre>${claims.length?`<div class="kv" style="margin-top:10px">${kvRows(claims)}</div>`:''}</div>
+    <div class="card"><h3>Signature</h3><div class="kv">${kvRows([['原始值',parts[2]||'（无签名）']])}</div></div>`;
+}
+$('jwtIn').addEventListener('input',debounce(jwtRun,80));
+$('jwtPaste').onclick=()=>pasteInto($('jwtIn'));
+let jwtTimer;
+TOOLS.jwt={
+  show(){
+    jwtRun();clearInterval(jwtTimer);
+    jwtTimer=setInterval(()=>{
+      const timer=$('jwtRemaining');if(!timer)return;
+      const seconds=Math.ceil(Number(timer.dataset.exp)-Date.now()/1000);
+      if(seconds<=0)jwtRun();else timer.textContent=' · 剩余 '+fmtNum(seconds)+' 秒';
+    },1000);
+  },
+  hide(){clearInterval(jwtTimer)}
+};
+
+/* =====================================================================
+   UUID / 随机
+   ===================================================================== */
+const fmtUuid=b=>{const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`};
+function uuid4(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&0x0f|0x40;b[8]=b[8]&0x3f|0x80;return fmtUuid(b)}
+let v7Last=0,v7Seq=0;
+function uuid7(){
+  const b=crypto.getRandomValues(new Uint8Array(16));
+  let t=Date.now();
+  if(t<=v7Last){if(++v7Seq===4096){v7Last++;v7Seq=0}t=v7Last}else{v7Last=t;v7Seq=0}
+  b[0]=t/2**40&255;b[1]=t/2**32&255;b[2]=t>>>24&255;b[3]=t>>>16&255;b[4]=t>>>8&255;b[5]=t&255;
+  b[6]=0x70|(v7Seq>>8&0x0f);b[7]=v7Seq&255;b[8]=b[8]&0x3f|0x80;
+  return fmtUuid(b);
+}
+function uuidGen(){
+  const n=+$('uuidCount').value;
+  if(!Number.isInteger(n)||n<1||n>1000){$('uuidOut').value='';boxStats.get($('uuidOut'))();toast('数量请输入 1 到 1000 的整数');return}
+  const list=[];
+  for(let i=0;i<n;i++){
+    let u=$('uuidVer').value==='7'?uuid7():uuid4();
+    if($('uuidNoDash').checked)u=u.replace(/-/g,'');
+    if($('uuidUpper').checked)u=u.toUpperCase();
+    if($('uuidBrace').checked)u='{'+u+'}';
+    list.push(u);
+  }
+  $('uuidOut').value=list.join('\n');boxStats.get($('uuidOut'))();
+}
+function uuidInfo(){
+  const s=$('uuidParse').value.trim().replace(/[{}]/g,'');
+  const out=$('uuidInfo');
+  if(!s){out.innerHTML='';return}
+  const h=s.replace(/-/g,'').toLowerCase();
+  if(!/^[0-9a-f]{32}$/.test(h)){out.innerHTML='<span class="k">结果</span><span class="v bad">不是有效的 UUID</span><span></span>';return}
+  const ver=parseInt(h[12],16),variant=parseInt(h[16],16);
+  const rows=[['版本',`v${ver}`],['变体',variant>=8&&variant<=11?'RFC 4122 / 9562':variant<8?'NCS 保留':'微软/保留']];
+  if(ver===7){const t=parseInt(h.slice(0,12),16);rows.push(['生成时间',fmtZone(t,$('timeZone').value)+' · '+relative(t)])}
+  if(ver===1){const ts=BigInt('0x'+h.slice(13,16)+h.slice(8,12)+h.slice(0,8));const t=Number((ts-0x01B21DD213814000n)/10000n);rows.push(['生成时间',fmtZone(t,$('timeZone').value)])}
+  out.innerHTML=kvRows(rows);
+}
+function randGen(){
+  let chars='';
+  if($('randUpper').checked)chars+='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  if($('randLower').checked)chars+='abcdefghijklmnopqrstuvwxyz';
+  if($('randDigit').checked)chars+='0123456789';
+  if($('randSym').checked)chars+='!@#$%^&*()-_=+[]{};:,.<>?/~';
+  if($('randClear').checked)chars=chars.replace(/[0O1lI]/g,'');
+  if(!chars){$('randOut').value='';boxStats.get($('randOut'))();toast('至少选择一种字符');return}
+  const len=+$('randLen').value,n=+$('randCount').value;
+  if(!Number.isInteger(len)||len<1||len>4096||!Number.isInteger(n)||n<1||n>500){
+    $('randOut').value='';boxStats.get($('randOut'))();toast('长度需为 1 到 4096 的整数，数量需为 1 到 500 的整数');return;
+  }
+  const limit=Math.floor(0x100000000/chars.length)*chars.length;
+  const buf=new Uint32Array(Math.min(16384,Math.ceil(len*n)));
+  let pos=buf.length;
+  function pick(){
+    for(;;){
+      if(pos===buf.length){crypto.getRandomValues(buf);pos=0}
+      const value=buf[pos++];
+      if(value<limit)return chars[value%chars.length];
+    }
+  }
+  const out=[];
+  for(let i=0;i<n;i++){let s='';for(let k=0;k<len;k++)s+=pick();out.push(s)}
+  $('randOut').value=out.join('\n');boxStats.get($('randOut'))();
+}
+$('uuidGen').onclick=uuidGen;$('randGen').onclick=randGen;
+$('uuidCopy').onclick=()=>copy($('uuidOut').value);$('randCopy').onclick=()=>copy($('randOut').value);
+$('uuidParse').addEventListener('input',uuidInfo);
+for(const id of ['uuidVer','uuidUpper','uuidNoDash','uuidBrace'])$(id).addEventListener('change',uuidGen);
+TOOLS.uuid={show(){if(!$('uuidOut').value)uuidGen();if(!$('randOut').value)randGen()}};
+
+/* =====================================================================
+   文本处理
+   ===================================================================== */
+const collator=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
+function words(s){return s.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g,'$1 $2').split(/[^A-Za-z0-9\u4e00-\u9fa5]+/).filter(Boolean)}
+const cap=w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase();
+const sepValue=v=>v.replace(/\\n/g,'\n').replace(/\\t/g,'\t');
+const perLine=(s,f)=>s.split('\n').map(l=>l.trim()?f(l):l).join('\n');
+const TX={
+  upper:s=>s.toUpperCase(),lower:s=>s.toLowerCase(),
+  title:s=>s.replace(/\b([a-z])([a-z]*)/gi,(m,a,b)=>a.toUpperCase()+b.toLowerCase()),
+  camel:s=>perLine(s,l=>words(l).map((w,i)=>i?cap(w):w.toLowerCase()).join('')),
+  pascal:s=>perLine(s,l=>words(l).map(cap).join('')),
+  snake:s=>perLine(s,l=>words(l).map(w=>w.toLowerCase()).join('_')),
+  kebab:s=>perLine(s,l=>words(l).map(w=>w.toLowerCase()).join('-')),
+  const:s=>perLine(s,l=>words(l).map(w=>w.toUpperCase()).join('_')),
+  trim:s=>s.split('\n').map(l=>l.trim()).join('\n'),
+  noblank:s=>s.split('\n').filter(l=>l.trim()).join('\n'),
+  dedupe:s=>[...new Set(s.split('\n'))].join('\n'),
+  sort:s=>s.split('\n').sort(collator.compare).join('\n'),
+  sortdesc:s=>s.split('\n').sort((a,b)=>collator.compare(b,a)).join('\n'),
+  reverse:s=>s.split('\n').reverse().join('\n'),
+  number:s=>{const l=s.split('\n');const w=String(l.length).length;return l.map((x,i)=>String(i+1).padStart(w,' ')+'  '+x).join('\n')},
+  half:s=>s.replace(/[\uFF01-\uFF5E]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\u3000/g,' '),
+  full:s=>s.replace(/[\x21-\x7E]/g,c=>String.fromCharCode(c.charCodeAt(0)+0xFEE0)).replace(/ /g,'\u3000'),
+  join:s=>s.split('\n').filter(l=>l!=='').join(sepValue($('textSep').value)),
+  splitsep:s=>{const sep=sepValue($('textSep').value);const t=sep.trim()||sep;return t?s.split(t).map(x=>x.trim()).join('\n'):s},
+  wrap:s=>s.split('\n').map(l=>l===''?l:sepValue($('textPre').value)+l+sepValue($('textSuf').value)).join('\n'),
+};
+function selectionInfo(){
+  const t=$('textIn');
+  $('selectionInfo').textContent=t.selectionEnd>t.selectionStart
+    ?'选中 '+fmtNum(charCount(t.value.slice(t.selectionStart,t.selectionEnd)))+' 字符':'';
+}
+$('textIn').addEventListener('select',selectionInfo);
+$('textIn').addEventListener('selectionchange',selectionInfo);
+function textStats(){
+  selectionInfo();
+  const s=$('textIn').value;
+  const words=(s.match(/[A-Za-z0-9_]+|[\u4e00-\u9fa5]/g)||[]).length;
+  updateLines($('textIn'),lineCount(s));
+  $('textStats').textContent=s?`${fmtNum(charCount(s))} 字符 · 不含空白 ${fmtNum(charCount(s.replace(/\s/g,'')))} · 词/字 ${fmtNum(words)} · ${fmtNum(lineCount(s))} 行 · UTF-8 ${fmtBytes(enc.encode(s).length)}`:'';
+}
+for(const b of document.querySelectorAll('[data-tx]')){
+  b.onclick=async()=>{
+    const t=$('textIn'),prev=t.value;
+    if(!prev){toast('先输入文本');return}
+    const partial=$('textSelection').checked;
+    const start=partial?t.selectionStart:0,end=partial?t.selectionEnd:prev.length;
+    if(start===end){toast('请先选中需要处理的文字');t.focus();return}
+    const input=prev.slice(start,end),next=TX[b.dataset.tx](input);
+    if(next===input){toast('内容没有变化');return}
+    if($('textPreview').checked){
+      const modal=$('transformPreview');
+      const preview=value=>value.length<=50000?value:value.slice(0,50000)+'\n…仅预览前 5 万字符';
+      $('beforeText').textContent=preview(input);$('afterText').textContent=preview(next);
+      modal.returnValue='';
+      const closed=new Promise(resolve=>modal.addEventListener('close',resolve,{once:true}));
+      modal.showModal();await closed;
+      $('beforeText').textContent=$('afterText').textContent='';
+      if(modal.returnValue!=='ok'||t.value!==prev)return;
+    }
+    remember(t);
+    if(partial){t.setRangeText(next,start,end,'select');t.focus()}
+    else t.value=next;
+    $('textUndo').disabled=false;signalInput(t);textStats();
+  };
+}
+$('textUndo').onclick=()=>stepHistory($('textIn'));
+$('textPaste').onclick=()=>pasteInto($('textIn'));
+$('textClear').onclick=()=>{
+  const field=$('textIn');
+  if(!field.value)return;
+  $('textUndo').disabled=false;setValue(field,'');textStats();
+};
+$('textCopy').onclick=()=>copy($('textIn').value);
+$('textIn').addEventListener('input',debounce(textStats,100));
+TOOLS.text={restore(){textStats()}};
+
+/* =====================================================================
+   颜色
+   ===================================================================== */
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+function rgbToHsl(r,g,b){
+  r/=255;g/=255;b/=255;
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),l=(max+min)/2;
+  let h=0,s=0;
+  if(max!==min){
+    const d=max-min;s=l>.5?d/(2-max-min):d/(max+min);
+    h=max===r?(g-b)/d+(g<b?6:0):max===g?(b-r)/d+2:(r-g)/d+4;h*=60;
+  }
+  return [Math.round(h),Math.round(s*100),Math.round(l*100)];
+}
+function parseColor(raw){
+  const s=raw.trim();
+  if(!s)return null;
+  let m;
+  if((m=s.match(/^(?:Color\(\s*)?0x([0-9a-f]{8})\s*\)?$/i))){const v=m[1];return {a:parseInt(v.slice(0,2),16)/255,r:parseInt(v.slice(2,4),16),g:parseInt(v.slice(4,6),16),b:parseInt(v.slice(6,8),16)}}
+  if((m=s.match(/^Color\.fromARGB\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i)))return {a:+m[1]/255,r:+m[2],g:+m[3],b:+m[4]};
+  if((m=s.match(/^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i))){
+    let h=m[1];
+    if(h.length<=4)h=[...h].map(c=>c+c).join('');
+    if(h.length===6)h+='ff';
+    else if($('colorHex8').value==='argb')h=h.slice(2)+h.slice(0,2);
+    return {r:parseInt(h.slice(0,2),16),g:parseInt(h.slice(2,4),16),b:parseInt(h.slice(4,6),16),a:parseInt(h.slice(6,8),16)/255};
+  }
+  // 交由 CSS 解析器验证命名色及函数，再一次性转为 sRGB，避免递归解析 CSS 序列化结果。
+  if(!/^(?:[a-z]+|(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^()]+\))$/i.test(s)||
+     /^(currentcolor|inherit|initial|unset|revert)$/i.test(s)||!CSS.supports('color',s))return null;
+  const ctx=colorContext;
+  if(!ctx)return null;
+  ctx.clearRect(0,0,1,1);
+  ctx.fillStyle='#010203';
+  ctx.fillStyle=s;
+  const resolved=ctx.fillStyle;
+  ctx.fillStyle='#040506';ctx.fillStyle=s;
+  if(ctx.fillStyle!==resolved)return null;
+  // 半透明色先取不透明 RGB，避免预乘 alpha 导致低透明度通道失真。
+  const rgba=resolved.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+  if(rgba)return {r:+rgba[1],g:+rgba[2],b:+rgba[3],a:Number(rgba[4]??1)};
+  ctx.fillRect(0,0,1,1);
+  const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;
+  return {r,g,b,a:a/255};
+}
+const colorContext=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+function luminance({r,g,b}){const f=v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4};return .2126*f(r)+.7152*f(g)+.0722*f(b)}
+const contrast=(a,b)=>{const x=Math.max(a,b),y=Math.min(a,b);return (x+.05)/(y+.05)};
+function colorPaint(c,fromInput){
+  const out=$('colorOut');
+  if(!c){out.innerHTML='';$('colorSwatch').style.background='transparent';$('colorStatus').innerHTML=$('colorIn').value.trim()?'<span class="bad">✗ 无法识别的颜色</span>':'';return}
+  c={r:clamp(c.r,0,255),g:clamp(c.g,0,255),b:clamp(c.b,0,255),a:clamp(c.a,0,1)};
+  const h2=v=>Math.round(v).toString(16).padStart(2,'0').toUpperCase();
+  const A=h2(c.a*255),hex='#'+h2(c.r)+h2(c.g)+h2(c.b);
+  const [hh,ss,ll]=rgbToHsl(c.r,c.g,c.b);
+  const alpha=+c.a.toFixed(3);
+  $('colorSwatch').style.background=`rgba(${c.r},${c.g},${c.b},${alpha})`;
+  if(fromInput){$('colorPick').value=hex.toLowerCase();$('colorAlpha').value=Math.round(c.a*100)}
+  $('colorAlphaText').textContent=Math.round(c.a*100)+'%';
+  const bg=parseColor($('colorBg').value);
+  $('colorSwatch').parentElement.style.background=$('colorBg').value;
+  const mixed=k=>c[k]*c.a+bg[k]*(1-c.a);
+  const L=luminance({r:mixed('r'),g:mixed('g'),b:mixed('b')});
+  $('colorStatus').innerHTML=`<span class="ok">✓ 已识别</span> <span class="muted">对比度：白字 ${contrast(L,1).toFixed(2)} · 黑字 ${contrast(L,0).toFixed(2)}（正文建议 ≥ 4.5）</span>`;
+  out.innerHTML=kvRows([
+    ['HEX',hex],['HEX8（CSS）',hex+A],
+    ['RGB',alpha<1?`rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`:`rgb(${c.r}, ${c.g}, ${c.b})`],
+    ['HSL',alpha<1?`hsla(${hh}, ${ss}%, ${ll}%, ${alpha})`:`hsl(${hh}, ${ss}%, ${ll}%)`],
+    ['Flutter',`Color(0x${A}${hex.slice(1)})`],['Flutter ARGB',`Color.fromARGB(${Math.round(c.a*255)}, ${c.r}, ${c.g}, ${c.b})`],
+    ['Android',`#${A}${hex.slice(1)}`],
+    ['SwiftUI',`Color(red: ${(c.r/255).toFixed(3)}, green: ${(c.g/255).toFixed(3)}, blue: ${(c.b/255).toFixed(3)}, opacity: ${alpha})`],
+    ['RGB 0-1',`${(c.r/255).toFixed(3)}, ${(c.g/255).toFixed(3)}, ${(c.b/255).toFixed(3)}`],
+  ]);
+}
+let colorCur=null;
+function colorRun(){
+  colorCur=parseColor($('colorIn').value);
+  if(colorCur&&Object.entries(colorCur).some(([k,v])=>!Number.isFinite(v)||v<0||v>(k==='a'?1:255)))colorCur=null;
+  colorPaint(colorCur,true);
+}
+$('colorBg').oninput=colorRun;
+$('colorIn').addEventListener('input',debounce(colorRun,60));
+$('colorHex8').addEventListener('change',colorRun);
+$('colorPick').addEventListener('input',()=>{
+  const h=$('colorPick').value,a=+$('colorAlpha').value/100;
+  $('colorIn').value=a<1?h.toUpperCase()+Math.round(a*255).toString(16).padStart(2,'0').toUpperCase():h.toUpperCase();
+  if(a<1)$('colorHex8').value='css';
+  saveSoon();colorRun();
+});
+$('colorAlpha').addEventListener('input',()=>{
+  const c=colorCur||parseColor($('colorPick').value);if(!c)return;
+  c.a=+$('colorAlpha').value/100;colorCur=c;
+  const h2=v=>Math.round(v).toString(16).padStart(2,'0').toUpperCase();
+  $('colorIn').value='#'+h2(c.r)+h2(c.g)+h2(c.b)+(c.a<1?h2(c.a*255):'');
+  $('colorHex8').value='css';saveSoon();colorPaint(c,false);
+});
+TOOLS.color={restore(){if(!$('colorIn').value)$('colorIn').value='#2F7CF6';colorRun()}};
+
+/* =====================================================================
+   URL
+   ===================================================================== */
+let urlBase=null,urlParams=[],queryOnly=false,relativePath=false;
+let urlPrefix='',urlFragment='',urlOriginal=[],urlIndices=[];
+function urlRun(){
+  const raw=$('urlIn').value.trim();
+  const st=$('urlStatus');
+  urlBase=null;urlParams=[];
+  if(!raw){st.innerHTML='';$('urlParts').innerHTML='';urlTable();return}
+  queryOnly=raw.startsWith('?')||/^[^:/?#=&]*=/.test(raw);
+  const hostPort=/^(?:\[[^\]]+\]|[\w.-]+):\d+(?:[/?#]|$)/.test(raw);
+  const hasScheme=/^[a-z][a-z\d+.-]*:/i.test(raw)&&!hostPort;
+  relativePath=/^(?:\/(?!\/)|\.{1,2}\/|#)/.test(raw);
+  const note=relativePath?'按相对路径解析':queryOnly?'按查询字符串解析':!hasScheme?'未写协议，按 http:// 解析':'';
+  let u;
+  try{
+    const address=queryOnly?'http://localhost/?'+raw.replace(/^\?/,''):hasScheme?raw:'http://'+raw.replace(/^\/\//,'');
+    u=relativePath?new URL(raw,'http://localhost/'):new URL(address);
+  }catch(e){
+    st.innerHTML='<span class="bad">✗ 不是有效的 URL</span>';
+    $('urlParts').innerHTML='';urlTable();return;
+  }
+  urlBase=u;
+  const hashAt=raw.indexOf('#');
+  urlFragment=hashAt<0?'':raw.slice(hashAt);
+  const beforeHash=hashAt<0?raw:raw.slice(0,hashAt);
+  const path=beforeHash.split('?')[0];
+  urlPrefix=queryOnly?'':relativePath||hasScheme?path:'http://'+path.replace(/^\/\//,'');
+  const query=queryOnly?beforeHash.replace(/^\?/,''):beforeHash.slice(path.length+1);
+  urlOriginal=query.split('&').filter(Boolean).map(token=>{
+    const [pair]=new URLSearchParams('&'+token);
+    return {token,pair};
+  });
+  urlIndices=urlOriginal.map((_,i)=>i);
+  urlParams=urlOriginal.map(o=>o.pair.slice());
+  if($('urlDraft').value){
+    try{
+      const draft=JSON.parse($('urlDraft').value);
+      const saved=Array.isArray(draft)?draft:draft.params;
+      if(Array.isArray(saved)&&saved.every(row=>Array.isArray(row)&&row.length===2&&row.every(v=>typeof v==='string'))){
+        urlParams=saved;
+        urlIndices=saved.map((_,i)=>draft.indices?.[i]??i);
+      }
+    }catch(_){$('urlDraft').value=''}
+  }
+  st.innerHTML=`<span class="ok">✓ 已解析</span>${note?` <span class="warn">${note}</span>`:''}`;
+  const safeDecode=s=>{try{return decodeURIComponent(s)}catch(_){return s}};
+  $('urlParts').innerHTML=kvRows(relativePath?[['相对路径',path],['查询字符串',query||'（无）'],['片段',urlFragment.slice(1)||'（无）']]:queryOnly?[['查询字符串',u.search.slice(1)],['片段',safeDecode(u.hash.slice(1))||'（无）']]:[
+    ['协议',u.protocol.replace(/:$/,'')],['主机',u.hostname],['端口',u.port||`（默认 ${{'http:':80,'https:':443,'ws:':80,'wss:':443}[u.protocol]??'—'}）`],
+    ['路径',safeDecode(u.pathname)],['查询字符串',u.search||'（无）'],['片段',u.hash?safeDecode(u.hash.slice(1)):'（无）'],['来源 Origin',u.origin],
+    ...(u.username?[['用户名',safeDecode(u.username)]]:[]),
+  ]);
+  urlTable();
+}
+function urlRebuild(){
+  if(!urlBase){$('urlRebuilt').textContent='';return}
+  const parts=[];
+  for(const [i,[key,value]] of urlParams.entries()){
+    const old=urlOriginal[urlIndices[i]];
+    if(old&&old.pair[0]===key&&old.pair[1]===value){parts.push(old.token);continue}
+    if(!key&&!value)continue;
+    const pair=new URLSearchParams([[key,value]]).toString();
+    parts.push(old&&old.pair[0]===key?old.token.split('=')[0]+pair.slice(pair.indexOf('=')):pair);
+  }
+  const raw=$('urlIn').value.trim();
+  const delimiter=queryOnly&&!raw.startsWith('?')?'':'?';
+  const tail=parts.length?delimiter+parts.join('&'):'';
+  const originalQuery=raw.split('#')[0];
+  const unchanged=queryOnly?originalQuery:originalQuery.slice(originalQuery.split('?')[0].length);
+  $('urlRebuilt').textContent=urlPrefix+($('urlDraft').value?tail:unchanged)+urlFragment;
+  $('urlApply').disabled=$('urlReset').disabled=!$('urlDraft').value;
+}
+function rememberParams(){
+  $('urlDraft').value=JSON.stringify({params:urlParams,indices:urlIndices});
+  saveSoon();
+}
+function urlTable(){
+  $('urlApply').disabled=$('urlReset').disabled=true;
+  const t=$('urlParams');
+  if(!urlBase){t.innerHTML='';$('urlRebuilt').textContent='';return}
+  t.innerHTML=urlParams.length?urlParams.map(([k,v],i)=>`<tr><td><input data-pk="${i}" value="${esc(k)}" spellcheck="false"></td><td><input data-pv="${i}" value="${esc(v)}" spellcheck="false"></td><td><button class="mini danger" data-pdel="${i}">删除</button></td></tr>`).join(''):'<tr><td class="muted" colspan="3">没有查询参数</td></tr>';
+  urlRebuild();
+}
+$('urlParams').addEventListener('input',e=>{
+  const k=e.target.dataset.pk,v=e.target.dataset.pv;
+  if(k!=null)urlParams[+k][0]=e.target.value;
+  if(v!=null)urlParams[+v][1]=e.target.value;
+  rememberParams();
+  urlRebuild();
+});
+$('urlParams').addEventListener('click',e=>{const d=e.target.dataset.pdel;if(d!=null){urlParams.splice(+d,1);urlIndices.splice(+d,1);rememberParams();urlTable()}});
+$('urlAdd').onclick=()=>{if(!urlBase){toast('先输入 URL');return}urlParams.push(['','']);urlIndices.push(-1);rememberParams();urlTable();$('urlParams').querySelector(`[data-pk="${urlParams.length-1}"]`)?.focus()};
+$('urlCopyJson').onclick=()=>{
+  if(!urlBase){toast('请先输入有效的 URL 或查询字符串');return}
+  const o=Object.create(null);
+  for(const [k,v] of urlParams){
+    if(!k&&!v)continue;
+    if(!(k in o))o[k]=v;
+    else if(Array.isArray(o[k]))o[k].push(v);
+    else o[k]=[o[k],v];
+  }
+  copy(JSON.stringify(o,null,2),'已复制参数 JSON');
+};
+$('urlIn').addEventListener('input',()=>{$('urlDraft').value='';urlRun()});
+$('urlReset').onclick=()=>{$('urlDraft').value='';urlRun();saveSoon()};
+$('urlApply').onclick=()=>setValue($('urlIn'),$('urlRebuilt').textContent);
+$('urlClear').onclick=()=>setValue($('urlIn'),'');
+$('urlPaste').onclick=()=>pasteInto($('urlIn'));
+TOOLS.url={restore(){urlRun()}};
+
+/* ---------- 编辑快捷键与滚轮（Windows 宿主回退） ---------- */
+window.__facEdit=(action,text='')=>{
+  const node=document.activeElement;
+  const input=node instanceof HTMLTextAreaElement||(node instanceof HTMLInputElement&&/^(text|url|email|search|password|tel|number)$/.test(node.type));
+  if(input&&node.type==='number'&&action==='paste'){
+    const value=String(text).trim();
+    if(value&&Number.isFinite(Number(value)))setValue(node,value);
+    else toast('请粘贴有效数字');
+    return '';
+  }
+  if(action==='selectAll'){
+    if(input)node.select();
+    else{const range=document.createRange();range.selectNodeContents(document.querySelector('.tool.on')||document.body);const sel=getSelection();sel.removeAllRanges();sel.addRange(range)}
+    return '';
+  }
+  const start=input?node.selectionStart:null,end=input?node.selectionEnd:null;
+  const selected=start!==null?node.value.slice(start,end):getSelection().toString();
+  if(action==='copy'){
+    if(!selected&&current==='json'&&document.activeElement===jv&&J.sel)return nodeText(J.sel);
+    return selected;
+  }
+  if(!input||node.readOnly||node.disabled)return '';
+  if((action==='cut'&&!selected)||(action==='paste'&&!text))return '';
+  if(start===null)return '';
+  insertAt(node,action==='cut'?'':String(text),start,end);
+  return action==='cut'?selected:'';
+};
+let nativeWheelAt=-Infinity;
+document.addEventListener('wheel',()=>{nativeWheelAt=performance.now()},{passive:true});
+window.__facWheel=(x,y,dx,dy)=>{
+  setTimeout(()=>{
+    if(performance.now()-nativeWheelAt<60)return;
+    let node=document.elementFromPoint(x,y);
+    while(node){
+      const st=getComputedStyle(node);
+      const canY=dy>0?node.scrollTop+node.clientHeight<node.scrollHeight:node.scrollTop>0;
+      if(/auto|scroll/.test(st.overflowY)&&dy&&canY){node.scrollBy(dx,dy);return}
+      if(/auto|scroll/.test(st.overflowX)&&dx&&node.scrollWidth>node.clientWidth){node.scrollBy(dx,0);return}
+      node=node.parentElement;
+    }
+  },25);
+};
+
+const boxStats=new Map();
+for(const field of document.querySelectorAll('textarea.box')){
+  const stats=document.createElement('div');
+  stats.className='small muted';
+  field.after(stats);
+  const refresh=()=>{stats.textContent=textInfo(field.value)};
+  boxStats.set(field,refresh);
+  field.addEventListener('input',debounce(refresh,120));
+}
+// 底栏只跟随可见工具。对比页记住最后编辑的一侧。
+let editorTarget=null,sourceField=null;
+const preferred={time:'tsIn',radix:'radixIn',uuid:'uuidOut',color:'colorIn'};
+function fieldMeta(){
+  const t=editorTarget;
+  const count=t&&t.selectionEnd>t.selectionStart?charCount(t.value.slice(t.selectionStart,t.selectionEnd)):0;
+  $('editorMeta').textContent=(t?.id==='diffA'?'左侧 ':t?.id==='diffB'?'右侧 ':'')+(count?'选中 '+fmtNum(count)+' 字符':'');
+}
+function bindEditor(t){
+  sourceField=t;
+  editorTarget=editable(t)?t:null;
+  for(const id of ['editUndo','editRedo','quickAction'])$(id).classList.toggle('hidden',!editorTarget);
+  $('sendTo').disabled=!t;
+  if(editorTarget){historyFor(t).live=captureEdit(t);historyButtons(t)}
+  fieldMeta();
+}
+function activeEditor(){
+  $('searchBar').classList.add('hidden');
+  const tool=$('t-'+current);
+  bindEditor(tool?.querySelector('textarea[data-keep]:not([readonly]):not(#urlDraft)')||$(preferred[current]));
+}
+document.addEventListener('focusin',e=>{
+  const t=e.target;
+  if(!t.closest('.tool.on'))return;
+  if(editable(t)||t.matches('textarea[readonly],input[data-keep]:not([type]),input[type=text][data-keep]'))bindEditor(t);
+});
+document.addEventListener('selectionchange',fieldMeta);
+$('editUndo').onclick=()=>stepHistory(editorTarget);
+$('editRedo').onclick=()=>stepHistory(editorTarget,true);
+function selectedText(t){return t.value.slice(t.selectionStart,t.selectionEnd)||t.value}
+function openSearch(){
+  if(!editorTarget)return;
+  $('searchBar').classList.remove('hidden');
+  const s=editorTarget.value.slice(editorTarget.selectionStart,editorTarget.selectionEnd);
+  if(s&&!s.includes('\n'))$('editQuery').value=s;
+  $('editQuery').focus();$('editQuery').select();
+}
+function findSource(back=false){
+  const t=editorTarget,q=$('editQuery').value;
+  if(!t||!q)return;
+  const v=t.value;
+  let at=back?v.lastIndexOf(q,t.selectionStart-1):v.indexOf(q,t.selectionEnd);
+  if(at<0||(back&&!t.selectionStart))at=back?v.lastIndexOf(q):v.indexOf(q);
+  if(at<0)return toast('未找到匹配内容');
+  t.focus();t.setSelectionRange(at,at+q.length);
+  t.scrollTop=v.slice(0,at).split('\n').length*20-t.clientHeight/2;
+  if(!t.classList.contains('wrap'))t.scrollLeft=(at-v.lastIndexOf('\n',at)-1)*7.5-t.clientWidth/2;
+}
+$('findForward').onclick=()=>findSource();
+$('findBack').onclick=()=>findSource(true);
+$('editQuery').onkeydown=e=>{if(e.key==='Enter')findSource(e.shiftKey)};
+$('endSearch').onclick=()=>{$('searchBar').classList.add('hidden');editorTarget?.focus()};
+$('replaceOne').onclick=()=>{
+  const t=editorTarget,q=$('editQuery').value;
+  if(!t||!q)return;
+  if(t.value.slice(t.selectionStart,t.selectionEnd)!==q)return findSource();
+  insertAt(t,$('editReplacement').value);
+};
+$('replaceAll').onclick=()=>{
+  const t=editorTarget,q=$('editQuery').value,r=$('editReplacement').value;
+  if(!t||!q)return;
+  let count=0;
+  for(let i=t.value.indexOf(q);i>=0;i=t.value.indexOf(q,i+q.length))count++;
+  if(!count)return toast('未找到匹配内容');
+  if(t.value.length+count*(r.length-q.length)>64*1024*1024)return toast('结果过大，请缩小替换范围');
+  setValue(t,t.value.replaceAll(q,()=>r));toast('已替换 '+count+' 处，可撤销');
+};
+$('quickAction').onchange=e=>{
+  const op=e.target.value,t=editorTarget;e.target.value='';
+  if(!t)return;
+  if(op==='search')openSearch();
+  if(op==='copy')copy(selectedText(t));
+  if(op==='paste')pasteInto(t);
+  if(op==='clear')setValue(t,'');
+  if(op==='open')openInto(t);
+  if(op==='export')saveText(t.id+'.txt',t.value);
+};
+function confirmReplace(label){
+  const modal=$('replaceConfirm');
+  $('replacePrompt').textContent=label+'已有内容，继续会覆盖当前输入。';
+  modal.returnValue='';
+  return new Promise(resolve=>{
+    modal.addEventListener('close',()=>resolve(modal.returnValue==='ok'),{once:true});
+    modal.showModal();
+  });
+}
+$('sendTo').onchange=async e=>{
+  const select=e.target,t=$(select.value),label=select.selectedOptions[0].textContent;
+  if(select.value==='notes'){
+   select.value='';
+   const text=sourceField&&selectedText(sourceField);
+   if(!text)return toast('请先输入或选中文字');
+   const result=await call('saveNote',{source:current==='json'?'JSON':labelForNote(current),text});
+   if(result.error)toast(result.error);
+   return;
+  }
+  select.value='';
+  if(!t||!sourceField)return;
+  const value=selectedText(sourceField);
+  if(!value)return toast('请先输入或选中文字');
+  if(t.id==='tsIn'&&!/^-?\d+(\.\d+)?$/.test(value.trim()))return toast('请先选中一个时间戳');
+  if(t.value&&t.value!==value&&!await confirmReplace(label))return;
+  const tool=t.closest('section').id.slice(2);
+  const r=await call('switchTool',{tool});
+  if(r.error)return toast(r.error);
+  showTool(tool);
+  if(tool==='diff'){UI.diffMode='edit';$('diffJson').checked=false;diffLayout()}
+  if(tool==='time')$('tsUnit').value='auto';
+  setValue(t,value);bindEditor(t);t.focus();
+};
+document.addEventListener('keydown',e=>{
+  if(e.isComposing||!hostActive)return;
+  const mod=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
+  if(mod&&k==='s'){e.preventDefault();saveSoon.now()}
+  if(mod&&editorTarget&&(k==='h'||(k==='f'&&current!=='json'))){e.preventDefault();openSearch()}
+  if(k==='escape'&&!$('searchBar').classList.contains('hidden'))$('endSearch').click();
+});
+
+/* ---------- 启动 ---------- */
+(async()=>{
+  if(!window.flutter_inappwebview?.callHandler){
+    await new Promise(resolve=>{
+      window.addEventListener('flutterInAppWebViewPlatformReady',resolve,{once:true});
+      setTimeout(resolve,2000);
+    });
+  }
+  const r=await call('load');
+  if(r.error)toast('读取工具草稿失败 · '+r.error);
+  const data=r.data||{};
+  const fields=data.fields&&typeof data.fields==='object'?data.fields:{};
+  for(const node of document.querySelectorAll('[data-keep]')){
+    if(!(node.id in fields))continue;
+    draftSizes.set(node.id,fieldBytes(fields[node.id]));
+    if(modifiedDuringLoad.has(node.id))continue;
+    const v=fields[node.id];
+    if(node.type==='checkbox'){if(typeof v==='boolean')node.checked=v}
+    else if(typeof v==='string'&&(!(node instanceof HTMLSelectElement)||[...node.options].some(o=>o.value===v)))node.value=v;
+  }
+  const ui=data.ui||{};
+  for(const key of ['jsonIndent','diffMode','codec','codecDir','reView']){
+    const selector={jsonIndent:'indent',diffMode:'dmode',codec:'codec',codecDir:'cdir',reView:'review'}[key];
+    if([...document.querySelectorAll('[data-'+selector+']')].some(n=>n.dataset[selector]===ui[key]))UI[key]=ui[key];
+  }
+  if(ui.codecOpts&&typeof ui.codecOpts==='object')UI.codecOpts=ui.codecOpts;
+  // 始终先提供可编辑原文，避免旧版本保存的只读布局挡住输入。
+  UI.diffMode='edit';$('diffJson').checked=false;
+  for(const box of document.querySelectorAll('.editor .code')){
+    const option=$(box.id+'Wrap');
+    if(option)option.onchange();
+  }
+  for(const s of document.querySelectorAll('[data-split]')){
+    const ratio=ui.splits?.[s.dataset.split];
+    if(Number.isFinite(ratio))UI.splits[s.dataset.split]=Math.max(.15,Math.min(.85,ratio));
+  }
+  applySplits();
+  for(const refresh of boxStats.values())refresh();
+  restored=true;queueMicrotask(receiveNote);
+  if(dirty)saveSoon();
+  if(!current)showTool(location.hash.slice(1)||'json');
+  else if(hostActive){initTool(current);TOOLS[current]?.show?.()}
+})();
+</script>
+</body></html>
